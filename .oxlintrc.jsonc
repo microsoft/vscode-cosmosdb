@@ -26,6 +26,7 @@
     ".config",
     ".coda",
     ".cosmosdb-data/",
+    ".vally/",
     ".github",
     ".vscode-test",
     "bundle-analysis/",

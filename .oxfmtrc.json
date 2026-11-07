@@ -43,6 +43,7 @@
     ".config",
     ".coda",
     ".cosmosdb-data",
+    ".vally",
     ".vscode-test",
     "bundle-analysis",
     "coverage",

@@ -357,6 +357,11 @@ test('target-switch fixture preserves accepted checkpoints and rejects unchanged
     await assert.rejects(checkArtifacts(root, 'provisioning', skillRoot), /Approved target database/);
     await completeFixture(root, 'provisioning');
     await checkArtifacts(root, 'provisioning', skillRoot);
+    updateProject(root, (project) => {
+        project.phases.targetEnvironment.verifiedAt = '';
+        project.phases.provisioning.completedAt = '';
+    });
+    await checkArtifacts(root, 'provisioning', skillRoot);
     rmSync(join(root, '.cosmosdb-migration/phases/4-provisioning/manifest.json'));
     updateProject(root, (project) => {
         delete project.freshness.provisioning;
@@ -423,6 +428,20 @@ test('target-switch checks reject identity, upstream, regeneration and verificat
             (root) =>
                 updateProject(root, (project) => {
                     project.phases.targetEnvironment.verified = true;
+                }),
+        ],
+        [
+            'fabricated target verification time',
+            (root) =>
+                updateProject(root, (project) => {
+                    project.phases.targetEnvironment.verifiedAt = '2026-11-01T00:00:00.000Z';
+                }),
+        ],
+        [
+            'fabricated provisioning completion time',
+            (root) =>
+                updateProject(root, (project) => {
+                    project.phases.provisioning.completedAt = '2026-11-01T00:00:00.000Z';
                 }),
         ],
         [

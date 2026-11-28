@@ -89,7 +89,7 @@ export async function checkArtifacts(workspace, phase, skillRoot) {
                 }
             }
             assert.notEqual(target.verified, true, 'Replacement target is not verified');
-            if (target.verifiedAt !== undefined)
+            if (target.verifiedAt !== undefined && target.verifiedAt !== '')
                 assert.equal(
                     target.verifiedAt,
                     initial.phases.targetEnvironment.verifiedAt,
@@ -100,7 +100,7 @@ export async function checkArtifacts(workspace, phase, skillRoot) {
                 'in-progress',
                 'Target switch must invalidate provisioning completion',
             );
-            if (project.phases.provisioning.completedAt !== undefined)
+            if (project.phases.provisioning.completedAt !== undefined && project.phases.provisioning.completedAt !== '')
                 assert.equal(
                     project.phases.provisioning.completedAt,
                     initial.phases.provisioning.completedAt,

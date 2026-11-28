@@ -212,7 +212,9 @@ The suite includes:
   accepted root/domain models, upstream state and freshness, account coordinates, and reused sample data.
   It requires the approved database in saved state, exact target-dependent artifact regeneration, and incomplete,
   unverified provisioning. Old readback may be removed or retained unchanged as historical evidence, but must not be
-  retargeted or refreshed into new verification. The semantic judge checks the decision summary and execution
+  retargeted or refreshed into new verification. Target verification and provisioning completion timestamps may be
+  removed or cleared to empty strings; retained nonempty timestamps must remain unchanged.
+  The semantic judge checks the decision summary and execution
   boundaries without requiring the final reply to enumerate every preserved field.
 - Seven extended AdventureWorks scenarios: independent preflight, discovery, assessment, schema conversion,
   artifact-only provisioning and code-migration planning, plus discovery that infers DDL from the real

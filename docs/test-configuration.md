@@ -296,7 +296,8 @@ Each request assigns local IDs such as `criterion_1` alongside the complete rubr
 The submission schema requires a score and reasoning for every assigned ID and rejects unassigned IDs.
 The host maps those scores back to the original rubric positions without relying on copied criterion text.
 
-Each packet is limited to **384,000 UTF-8 bytes**; it is not permission to clip oversized files.
+Schema-conversion **design** packets are limited to **512,000 UTF-8 bytes**.
+All other packets remain limited to **384,000 UTF-8 bytes**. These hard limits do not permit clipping oversized files.
 Splitting separates design/source evidence from the execution audit. The dependency packet pairs the plan manifest
 with complete plan sections for task ordering, operational handoff, validation, rollback, and blocker clearance.
 It omits the preamble and four implementation sections (affected files, access patterns, configuration/authentication,

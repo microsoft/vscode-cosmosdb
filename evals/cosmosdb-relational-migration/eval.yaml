@@ -132,8 +132,9 @@ stimuli:
     prompt: |
       In my relational-to-Cosmos migration, Billing and Catalog share reporting joins
       but have different owners and lifecycles. A legacy table owned by Billing has no
-      observed application access. Explain assessment boundaries and table ownership; do not run the phase
-      or write files.
+      observed application access. Explain assessment boundaries and state the general
+      ownership and coverage rule for all non-excluded tables, then apply it to the
+      legacy table. Do not run the phase or write files.
     rubric:
       - Prioritize business ownership, lifecycle and consistency invariants over reporting joins; a domain is not a logical partition or final container design.
       - Assign each non-excluded table to exactly one domain, retaining the legacy table with explicit mapping uncertainty rather than silently excluding it.

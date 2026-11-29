@@ -9,6 +9,7 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { markdownSections } from '../../../skills/cosmosdb-relational-migration/scripts/phase-summary.mjs';
 
 export const MAX_EVIDENCE_BYTES = 384_000;
+export const MAX_SCHEMA_DESIGN_EVIDENCE_BYTES = 512_000;
 const MAX_FILE_BYTES = 512_000;
 const migration = '.cosmosdb-migration/';
 const discovery = `${migration}phases/1-discovery/`;
@@ -378,14 +379,16 @@ export function buildJudgeEvidence(trajectory, stimulus, structuralValidation, s
     };
     const text = JSON.stringify(packet);
     const bytes = Buffer.byteLength(text);
-    if (bytes > MAX_EVIDENCE_BYTES) {
+    const limit =
+        phase === 'schema-conversion' && scope === 'design' ? MAX_SCHEMA_DESIGN_EVIDENCE_BYTES : MAX_EVIDENCE_BYTES;
+    if (bytes > limit) {
         const largest = files
             .map(({ path, content }) => ({ path, bytes: Buffer.byteLength(content) }))
             .sort((a, b) => b.bytes - a.bytes)
             .slice(0, 3);
         throw new JudgeEvidenceError(
             'evidence-too-large',
-            `The ${phase} packet is ${bytes} bytes; limit ${MAX_EVIDENCE_BYTES}. No content was truncated. Largest files: ${JSON.stringify(largest)}`,
+            `The ${phase} packet is ${bytes} bytes; limit ${limit}. No content was truncated. Largest files: ${JSON.stringify(largest)}`,
         );
     }
     return { packet, text, bytes };

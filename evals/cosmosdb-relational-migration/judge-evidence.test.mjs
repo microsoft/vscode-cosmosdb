@@ -10,7 +10,12 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { buildJudgeEvidence, judgeEvidenceGroups, MAX_EVIDENCE_BYTES } from './adventureworks/judge-evidence.mjs';
+import {
+    buildJudgeEvidence,
+    judgeEvidenceGroups,
+    MAX_EVIDENCE_BYTES,
+    MAX_SCHEMA_DESIGN_EVIDENCE_BYTES,
+} from './adventureworks/judge-evidence.mjs';
 import { createAdventureWorksJudge, createPacketJudgeRequest } from './adventureworks/judge.mjs';
 
 const migration = '.cosmosdb-migration/';
@@ -517,6 +522,57 @@ test('scoped evidence retains complete files and the audit in independently boun
         if (scope === 'boundary')
             assert.equal(evidence.packet.audit[0].arguments.command, trajectory.events[0].data.arguments.command);
         else assert.deepEqual(evidence.packet.audit, []);
+    }
+});
+
+test('schema design retains complete UTF-8 evidence at its exact larger byte limit', (t) => {
+    const { write, trajectory } = fixture(t);
+    const path = `${migration}phases/3-schema-conversion/manifest.json`;
+    let protocol = 'é'.repeat(MAX_EVIDENCE_BYTES / 2);
+    write(path, { protocol });
+    const initial = buildJudgeEvidence(trajectory, stimulus('schema-conversion'), validation, 'design');
+    assert.ok(initial.bytes > MAX_EVIDENCE_BYTES);
+    protocol += 'x'.repeat(MAX_SCHEMA_DESIGN_EVIDENCE_BYTES - initial.bytes);
+    write(path, { protocol });
+    const evidence = buildJudgeEvidence(trajectory, stimulus('schema-conversion'), validation, 'design');
+    assert.equal(evidence.bytes, MAX_SCHEMA_DESIGN_EVIDENCE_BYTES);
+    assert.equal(
+        evidence.packet.files.find((file) => file.path === `app/${path}`).content,
+        JSON.stringify({ protocol }),
+    );
+
+    write(path, { protocol: `${protocol}x` });
+    assert.throws(
+        () => buildJudgeEvidence(trajectory, stimulus('schema-conversion'), validation, 'design'),
+        (error) =>
+            error.category === 'evidence-too-large' &&
+            error.message.startsWith(
+                `The schema-conversion packet is ${MAX_SCHEMA_DESIGN_EVIDENCE_BYTES + 1} bytes; limit ${MAX_SCHEMA_DESIGN_EVIDENCE_BYTES}. No content was truncated.`,
+            ),
+    );
+});
+
+test('all other phase and scope packets retain the default evidence limit', (t) => {
+    const { trajectory } = fixture(t);
+    trajectory.output = 'x'.repeat(MAX_EVIDENCE_BYTES);
+    for (const [phase, scopes] of [
+        ['preflight', ['complete']],
+        ['discovery', ['complete']],
+        ['assessment', ['complete']],
+        ['schema-conversion', ['complete', 'boundary']],
+        ['provisioning', ['complete']],
+        ['code-migration', ['complete', 'implementation', 'dependencies', 'boundary']],
+        ['inferred-ddl', ['complete', 'inventory', 'access-boundary']],
+    ]) {
+        for (const scope of scopes) {
+            assert.throws(
+                () => buildJudgeEvidence(trajectory, stimulus(phase), validation, scope),
+                (error) =>
+                    error.category === 'evidence-too-large' &&
+                    error.message.includes(`limit ${MAX_EVIDENCE_BYTES}. No content was truncated.`),
+                `${phase}/${scope}`,
+            );
+        }
     }
 });
 

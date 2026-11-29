@@ -4,6 +4,14 @@
 then produces the canonical deployment model. This is the strict deterministic
 output boundary.
 
+For query or operation-sequence reviews, read
+[Operation-Level Semantic Review](#operation-level-semantic-review) before answering.
+Identify both recording locations for each correction: the domain summary's Access Pattern Mappings and
+the affected domain model's `accessPatterns[].target.operation` and query, when applicable.
+After authorized edits, regenerate the canonical model from the corrected domain models.
+In a read-only review, recommend these updates and regeneration without writing files.
+Summary prose or a manifest blocking issue alone does not correct the model's operation contract.
+
 ## Expected Output Artifacts
 
 Required:

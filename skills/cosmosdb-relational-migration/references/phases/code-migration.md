@@ -209,7 +209,8 @@ For each active task, record:
 
 - A unique, stable `CM-` identifier, concrete action, and affected files or components.
 - Explicit dependencies by task identifier, or `none`; do not rely on list order alone.
-- A completion condition describing the required behavior or verification.
+- A completion condition describing the required behavior or verification at that task's own milestone.
+  Later cleanup, retirement and final-acceptance requirements belong to the tasks that own those milestones.
 - A Markdown checkbox and status: `pending`, `in-progress`, `blocked`, or `complete`.
 - Evidence when complete; when blocked, the reason, next action, and clearance condition.
   Reference the corresponding `Blocker Review` identifier for deferred blockers.
@@ -266,6 +267,12 @@ owning tasks in the existing plan/manifest. Do not require implementation comple
 production-only blockers, or move an unavailable implementation test to operational handoff.
 Test-environment setup is a prerequisite for implementation verification, not a production
 deployment task that waits for that same verification.
+
+Each `Done when` is a task-completion gate, not the whole migration's final acceptance.
+An initial host/client modernization task must finish before dependent implementation begins;
+legacy-provider/context removal belongs to the later cleanup task, not the initial task's completion gate.
+Retain that cleanup as a mandatory final-acceptance requirement at its owning milestone.
+Calling later-task work "final acceptance" does not remove an implied dependency if the earlier task must wait for it.
 
 Before finalizing, expand each task's `Depends on`, `Done when`, and referenced blocker-clearance
 conditions into their evidence-producing tasks. Check the combined dependency graph, not just

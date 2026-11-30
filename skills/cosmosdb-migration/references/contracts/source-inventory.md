@@ -235,7 +235,9 @@ The target schema stays version 1; additions are defined in `schemas/cosmos-mode
   examples prove that step. Relational and composite identities retain their separate-key requirements.
   A source field named `id` is handled the same way; an unrelated existing `id` must be explicitly remapped, not overwritten.
 - Relationship `sourceRelationship` replaces `sourceFK`, never alongside it. Native relational
-  constraints still resolve exactly; target endpoints must match.
+  constraints still resolve exactly; target endpoints must match. Reference and embedded sample keys resolve through
+  exactly one direct attribute mapping per source field, including an explicitly renamed `id`.
+  Derived `source.inputs` lineage does not count as a natural-key mapping.
 - Ownership/reference-registry entries use `sourceDataset` instead of `sourceTable`. Existing
   authoritative/embedded/projection/consolidated distinctions and deterministic root merge remain.
 - Assessment/discovery/domain/pattern lists use `datasets` stable IDs instead of legacy `tables`.

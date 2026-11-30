@@ -108,6 +108,7 @@ function attributeForSource(entity, table, column, resolve) {
     const field = resolveField(table, column, table.legacy === true || !table.fields);
     const matches = entity.attributes.filter(attribute =>
         (attribute.isId !== true || entity.identity?.sourceKey === 'rename') &&
+        attribute.source.inputs === undefined &&
         sourceRefs(attribute.source).some(reference =>
             datasetKey(resolve(reference.dataset)) === datasetKey(table) &&
             (attribute.source.table !== undefined ? reference.field === column : reference.field === field.id)),

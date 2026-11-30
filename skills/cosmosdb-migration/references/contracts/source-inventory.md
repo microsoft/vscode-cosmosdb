@@ -293,6 +293,9 @@ In TTL-enabled containers a standalone item's root `ttl` also needs an explicit 
 Rename an unrelated source field in preserve mode, or set `itemTtl:true` on the document
 decision and map the intended override as an attribute. An override is `-1` (never expire)
 or an integer from 1 through 2147483647 seconds; omit the property to inherit the default.
+Preserve mode also permits a declared `ttl` attribute with `source.generated:"constant"`, a zero-input `constant`
+mapping, and `itemTtl:true`. For example, a constant `-1` opts that document type out of a shared container's default
+expiration without restructuring source content. TTL must be enabled, and the override still passes TTL-value validation.
 Nested properties named `ttl` are ordinary data.
 Fixed routing metadata may be supplied by a generated constant mapping (including a matching `docType` discriminator).
 This can preserve collection namespaces in a composite partition key without re-encoding otherwise compatible IDs.

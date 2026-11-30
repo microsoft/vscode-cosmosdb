@@ -6,7 +6,7 @@ import path from 'node:path';
 import { isMainModule } from './cli-entrypoint.mjs';
 import { showHelp } from './cli-help.mjs';
 import { parseJson, readJsonObject } from './phase-summary.mjs';
-import { DIRECT_IDENTITY_ENCODINGS } from './source-contract.mjs';
+import { DIRECT_IDENTITY_ENCODINGS, entitySource } from './source-contract.mjs';
 import {
     canonicalStringify,
     canonicalizeCosmosModel,
@@ -68,7 +68,7 @@ export function encodeSourceIdentity(entity, components) {
         components.forEach(typedValue);
         if (!['typed-hex-v1', 'native-uuid', 'native-string'].includes(identity.encoding)) throw new Error('Unsupported identity encoding');
         id = DIRECT_IDENTITY_ENCODINGS.has(identity.encoding) ? components[0]
-            : `v1-${typedValue(entity.sourceDataset)}-${typedValue(entity.name)}-${components.map(typedValue).join('-')}`;
+            : `v1-${typedValue(entitySource(entity))}-${typedValue(entity.name)}-${components.map(typedValue).join('-')}`;
         if (identity.encoding === 'native-uuid' && (typeof id !== 'string' || !UUID_PATTERN.test(id))) throw new Error('Native identity must be a UUID');
         if (identity.encoding === 'native-string' && (typeof id !== 'string' || !id.length ||
             /[\/\\?#]/u.test(id) || /\s$/u.test(id))) throw new Error('Native string identity must be a non-empty Cosmos-compatible ID; do not sanitize or truncate it');

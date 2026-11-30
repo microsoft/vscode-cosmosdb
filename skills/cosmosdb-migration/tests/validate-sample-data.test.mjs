@@ -161,6 +161,28 @@ test('accepts model-aligned sample data', () => {
     assert.deepEqual(validateSampleData(model(), samples()), []);
 });
 
+test('typed identities accept legacy table namespaces without changing the encoded ID', () => {
+    for (const sourceProperty of ['sourceTable', 'sourceDataset']) {
+        const definition = model();
+        const entity = definition.containers[0].entities[0];
+        const data = samples();
+        const item = data.sampleData[0].items[0];
+        item.id = resolveItemId(entity, item, { encoding: 'typed-hex-v1' });
+        const source = entity.sourceTable;
+        delete entity.idTemplate;
+        delete entity.sourceTable;
+        entity[sourceProperty] = source;
+        entity.identity = {
+            kind: 'fields', fields: [{ dataset: source, field: 'OrderID' }], encoding: 'typed-hex-v1',
+        };
+        for (const attribute of entity.attributes) {
+            attribute.source = { dataset: source, field: attribute.source.column, type: attribute.source.type };
+        }
+        assert.equal(resolveItemId(entity, item), item.id);
+        assert.deepEqual(validateSampleData(definition, data), []);
+    }
+});
+
 test('indexes source identities once per sample validation without hiding later ambiguity', () => {
     const { definition, data, inventory } = referenceFixture();
     for (let index = 0; index < 200; index++) {

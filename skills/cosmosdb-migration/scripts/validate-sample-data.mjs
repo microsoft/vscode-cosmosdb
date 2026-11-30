@@ -123,8 +123,12 @@ function keyValues(entity, item, table, columns, resolve) {
     return columns.map(column => {
         const attribute = attributeForSource(entity, table, column, resolve);
         const value = item[attribute.target];
-        return value !== undefined && value !== null && isObjectIdSourceType(attribute.source.type)
-            ? objectIdHex(value) : value;
+        if (value !== undefined && value !== null && isObjectIdSourceType(attribute.source.type)) {
+            const nativeValue = typeof value === 'string' && value.trimStart().startsWith('{')
+                ? JSON.parse(value) : value;
+            return objectIdHex(nativeValue);
+        }
+        return value;
     });
 }
 

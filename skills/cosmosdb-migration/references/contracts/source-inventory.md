@@ -238,6 +238,8 @@ The target schema stays version 1; additions are defined in `schemas/cosmos-mode
   constraints still resolve exactly; target endpoints must match. Reference and embedded sample keys resolve through
   exactly one direct attribute mapping per source field, including an explicitly renamed `id`.
   Derived `source.inputs` lineage does not count as a natural-key mapping.
+  ObjectId relationship comparisons accept canonical `$oid` wrappers, hexadecimal strings, and serialized wrappers
+  produced by `json-string`, without changing stored values or relaxing direct item-ID validation.
 - Ownership/reference-registry entries use `sourceDataset` instead of `sourceTable`. Existing
   authoritative/embedded/projection/consolidated distinctions and deterministic root merge remain.
 - Assessment/discovery/domain/pattern lists use `datasets` stable IDs instead of legacy `tables`.

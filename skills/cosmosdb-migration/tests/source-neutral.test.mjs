@@ -1010,3 +1010,69 @@ test('relationship samples use direct natural keys rather than derived input lin
         }]);
     }
 });
+
+test('ObjectId relationship samples compare lossless mapping representations without changing stored values', t => {
+    const operations = [
+        ['json-string', 'copy'],
+        ['copy', 'json-string'],
+        ['json-string', 'extended-json-string'],
+        ['extended-json-string', 'json-string'],
+        ['json-string', 'json-string'],
+    ];
+    for (const strategy of ['reference', 'embed']) for (const [sourceOperation, targetOperation] of operations) {
+        const { data, child, item, samples } = relationshipSampleFixture(t);
+        const parentDataset = data.inventory.datasets[0];
+        parentDataset.fields.push({
+            ...structuredClone(parentDataset.fields[0]), id: 'lookupKey', path: [property('lookupKey')],
+        });
+        data.inventory.relationships[0].to.fields = ['lookupKey'];
+        const parent = data.root.containers[0].entities[0];
+        parent.attributes.push({
+            target: 'lookupKey', source: { dataset: 'orders', field: 'lookupKey', type: 'ObjectId' },
+            type: targetOperation === 'copy' ? 'object' : 'string',
+        });
+        data.item.lookupKey = executeMapping(targetOperation, [value({ $oid: data.item.id })]).value;
+        child.attributes.find(attribute => attribute.target === 'parent').type = sourceOperation === 'copy' ? 'object' : 'string';
+        item.parent = executeMapping(sourceOperation, [value(item.parent)]).value;
+        const relationship = child.relationships[0];
+        relationship.strategy = strategy;
+        if (strategy === 'embed') {
+            relationship.targetProperty = 'parentSnapshot';
+            item.parentSnapshot = structuredClone(data.item);
+        }
+        const before = structuredClone(samples);
+        assert.deepEqual(validateSampleData(data.root, samples, undefined, data.inventory), []);
+        assert.deepEqual(samples, before);
+
+        item.parent = executeMapping(sourceOperation, [value({ $oid: item.id })]).value;
+        const errors = validateSampleData(data.root, samples, undefined, data.inventory);
+        assert.equal(errors.length, 1);
+        assert.match(errors[0].message, strategy === 'reference' ? /no order sample matching/u : /does not match relationship/u);
+    }
+});
+
+test('ObjectId relationship samples reject malformed serialized wrappers', t => {
+    for (const strategy of ['reference', 'embed']) {
+        const { data, child, item, samples } = relationshipSampleFixture(t);
+        child.attributes.find(attribute => attribute.target === 'parent').type = 'string';
+        child.relationships[0].strategy = strategy;
+        if (strategy === 'embed') {
+            child.relationships[0].targetProperty = 'parentSnapshot';
+            item.parentSnapshot = structuredClone(data.item);
+        }
+        const invalidValues = [
+            '{"$oid":',
+            JSON.stringify({ $oid: 'not-an-objectid' }),
+            JSON.stringify({ $oid: data.item.id, extra: true }),
+            JSON.stringify({ $oid: 7 }),
+            JSON.stringify(JSON.stringify({ $oid: data.item.id })),
+            '{}', '[]', 'null',
+        ];
+        for (const invalid of invalidValues) {
+            item.parent = invalid;
+            const errors = validateSampleData(data.root, samples, undefined, data.inventory);
+            assert.equal(errors.length, 1, invalid);
+            assert.equal(errors[0].path, '$.sampleData', invalid);
+        }
+    }
+});

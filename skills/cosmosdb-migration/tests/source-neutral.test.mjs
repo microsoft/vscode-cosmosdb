@@ -947,7 +947,7 @@ test('shared containers detect identity collisions and can preserve source names
     assert.match(validate()[0].message, /identities collide/u);
 });
 
-test('reference samples resolve a renamed ObjectId key against retained native reference values', t => {
+function relationshipSampleFixture(t) {
     const data = nativeDocumentFixture(t, 'objectid-hex', true);
     const childDataset = structuredClone(data.inventory.datasets[0]);
     childDataset.id = 'children';
@@ -971,7 +971,42 @@ test('reference samples resolve a renamed ObjectId key against retained native r
     const item = { id: '507f1f77bcf86cd799439012', tenant: 'a', docType: 'child',
         parent: { $oid: data.item.id.toUpperCase() } };
     const samples = { sampleData: [{ containerName: 'Orders', items: [data.item] }, { containerName: 'Children', items: [item] }] };
+    return { data, child, item, samples };
+}
+
+test('reference samples resolve a renamed ObjectId key against retained native reference values', t => {
+    const { data, item, samples } = relationshipSampleFixture(t);
     assert.deepEqual(validateSampleData(data.root, samples, undefined, data.inventory), []);
     item.parent.$oid = item.id;
     assert(validateSampleData(data.root, samples, undefined, data.inventory).some(error => /no order sample matching/u.test(error.message)));
+});
+
+test('relationship samples use direct natural keys rather than derived input lineage', t => {
+    for (const strategy of ['reference', 'embed']) {
+        const { data, child, item, samples } = relationshipSampleFixture(t);
+        const relationship = child.relationships[0];
+        relationship.strategy = strategy;
+        if (strategy === 'embed') {
+            relationship.targetProperty = 'parentSnapshot';
+            item.parentSnapshot = structuredClone(data.item);
+        }
+        child.attributes.push({
+            target: 'lookupTuple', type: 'array',
+            source: { inputs: [{ dataset: 'children', field: 'parent' }, { dataset: 'children', field: 'tenant' }], type: 'tuple' },
+        });
+        item.lookupTuple = [structuredClone(item.parent), item.tenant];
+        assert.deepEqual(validateSampleData(data.root, samples, undefined, data.inventory), []);
+
+        item.parent.$oid = item.id;
+        const mismatch = validateSampleData(data.root, samples, undefined, data.inventory);
+        assert.equal(mismatch.length, 1);
+        assert.match(mismatch[0].message, strategy === 'reference' ? /no order sample matching/u : /does not match relationship/u);
+
+        item.parent.$oid = data.item.id;
+        child.attributes = child.attributes.filter(attribute => attribute.target !== 'parent');
+        assert.deepEqual(validateSampleData(data.root, samples, undefined, data.inventory), [{
+            path: '$.sampleData',
+            message: 'Entity Child must map native.children.parent to exactly one natural-key field.',
+        }]);
+    }
 });

@@ -222,6 +222,7 @@ The target schema stays version 1; additions are defined in `schemas/cosmos-mode
   or `{kind:"generated-uuid"}`, mutually exclusive with legacy `idTemplate`. Source identity components are preserved
   separately by default. The typed-hex encoding preserves scalar type and component order,
   rejects unsafe integers, never truncates IDs, and retains existing ID byte constraints.
+  Its source namespace is the entity's `sourceDataset` or retained legacy `sourceTable`.
   Prefer `native-string` for a single evidenced string key already compatible with Cosmos item IDs and the
   target uniqueness scope. It retains the exact value and rejects empty, forbidden, oversized, or invalid-Unicode
   values rather than sanitizing them. Shared-container collision risks still require an explicit design.

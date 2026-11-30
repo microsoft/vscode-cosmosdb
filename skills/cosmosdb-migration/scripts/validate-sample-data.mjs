@@ -191,6 +191,16 @@ function validateReferenceRelationship(
     const referencedSamples = samplesByEntity.get(referencedEntity.name) ?? [];
     for (const sample of samplesByEntity.get(sourceEntity.name) ?? []) {
         const sourceValues = keyValues(sourceEntity, sample.item, foreignKey.table, foreignKey.columns, resolve);
+        const absent = sourceValues.length > 0 && sourceValues.every((value, index) => {
+            if (value !== undefined && value !== null) return false;
+            const column = foreignKey.columns[index];
+            const attribute = attributeForSource(sourceEntity, foreignKey.table, column, resolve);
+            const field = resolveField(foreignKey.table, column, foreignKey.table.legacy === true || !foreignKey.table.fields);
+            return value === undefined
+                ? !Object.hasOwn(sample.item, attribute.target) && attribute.optional === true && field.presence !== 'required'
+                : attribute.nullable === true && field.nullable !== false;
+        });
+        if (absent) continue;
         const found = referencedSamples.some(candidate =>
             sameValues(
                 sourceValues,

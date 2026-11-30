@@ -981,6 +981,45 @@ test('reference samples resolve a renamed ObjectId key against retained native r
     assert(validateSampleData(data.root, samples, undefined, data.inventory).some(error => /no order sample matching/u.test(error.message)));
 });
 
+test('containment references require corresponding keys and matching standalone samples', t => {
+    for (const composite of [false, true]) {
+        const { data, child, item, samples } = relationshipSampleFixture(t);
+        const parent = data.root.containers[0].entities[0];
+        parent.relationships = [{ ...child.relationships[0], targetEntity: child.name, type: 'one-to-many' }];
+        delete child.relationships;
+        const relationship = data.inventory.relationships[0];
+        const fromFields = composite ? ['_id', 'tenant'] : ['_id'];
+        const toFields = composite ? ['parent', 'tenant'] : ['parent'];
+        Object.assign(relationship, {
+            kind: 'containment',
+            from: { dataset: 'orders', fields: fromFields },
+            to: { dataset: 'children', fields: toFields },
+        });
+        assert.doesNotThrow(() => validateSourceContract(data.inventory));
+        const before = structuredClone(samples);
+        assert.deepEqual(validateSampleData(data.root, samples, undefined, data.inventory), []);
+        assert.deepEqual(samples, before);
+
+        item.parent.$oid = item.id;
+        assert(validateSampleData(data.root, samples, undefined, data.inventory).some(error => /no child sample matching/u.test(error.message)));
+        item.parent.$oid = data.item.id;
+        if (composite) {
+            item.tenant = 'other-tenant';
+            assert(validateSampleData(data.root, samples, undefined, data.inventory).some(error => /no child sample matching/u.test(error.message)));
+            item.tenant = data.item.tenant;
+        }
+        for (const [from, to] of [[[], []], [fromFields, []], [[], toFields], [fromFields, [...toFields, '_id']]]) {
+            relationship.from.fields = from;
+            relationship.to.fields = to;
+            assert.doesNotThrow(() => validateSourceContract(data.inventory));
+            assert.deepEqual(validateSampleData(data.root, samples, undefined, data.inventory), [{
+                path: '$.sampleData',
+                message: 'Containment without explicit reference keys requires embedding',
+            }]);
+        }
+    }
+});
+
 test('absent native references require permission from both the target attribute and source field', t => {
     for (const state of ['missing', 'null']) {
         const { data, child, item, samples } = relationshipSampleFixture(t);

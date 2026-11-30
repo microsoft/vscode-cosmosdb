@@ -133,6 +133,7 @@ The example uses a fictional document-oriented database engine.
   Kind is `foreign-key | containment | reference | association`. Non-containment endpoints need
   equal-length, non-empty ordered field IDs. Containment can use empty field arrays, but then only
   embedding is supported by sample validation. `constraintName` optionally identifies the exact native FK.
+  Containment modeled as standalone references requires non-empty, equal-length endpoint keys and matching samples.
   Application references/associations are not foreign keys.
 - `semantics[]`: `{id,kind,datasets,description,required,status,evidence}`. Kind is
   `atomicity | concurrency | ordering | expiration | deletion | uniqueness | native`;

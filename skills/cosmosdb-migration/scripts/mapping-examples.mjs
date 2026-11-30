@@ -3,7 +3,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { encodeSourceIdentity, resolveItemId } from './identity-mapping.mjs';
 import { isPartitionKeyValue, readPartitionKeyValue } from './partition-key-values.mjs';
-import { directIdentityField, entitySource, isFieldPathPrefix, sourceRefs, validateFieldPath } from './source-contract.mjs';
+import { directIdentityField, entitySource, isFieldPathPrefix, resolveField, sourceRefs, validateFieldPath } from './source-contract.mjs';
 import { isValidTtl } from './validate-cosmos-model.mjs';
 
 export const DOCUMENT_MAPPING_VERSION = 4;
@@ -313,7 +313,7 @@ export function executeBehaviorExample(example) {
     throw new Error('Unsupported behavior example; this helper does not execute application hooks');
 }
 
-function validateExpirationExamples(semantic, examples, models, evidence) {
+function validateExpirationExamples(semantic, examples, inventory, models, evidence) {
     if (!['fixed', 'sliding'].includes(semantic.expirationBasis)) throw new Error('Preserved expiration requires a fixed or sliding source deadline');
     const declaredTargets = (evidence.sourceDispositions ?? [])
         .filter(disposition => semantic.datasets.includes(entitySource(disposition)))
@@ -347,8 +347,20 @@ function validateExpirationExamples(semantic, examples, models, evidence) {
             const item = documents ? documents.examples[stage.exampleIndex]?.output : identityCase?.item;
             if (!item) throw new Error('Expiration example must reference a mapped target item');
             const override = Object.hasOwn(item, 'ttl');
-            if (!documents && (mapping || override) && !mapping?.examples.some(entry =>
-                isDeepStrictEqual(entry.output, override ? valueState(item.ttl) : missing))) throw new Error('Item ttl is not supported by an executable field mapping');
+            if (!documents && (mapping || override)) {
+                if (!mapping) throw new Error('Item ttl is not supported by an executable field mapping');
+                const inputs = mapping.inputs.map(reference => {
+                    const source = Object.hasOwn(identityCase.sources ?? {}, reference.dataset)
+                        ? identityCase.sources[reference.dataset] : undefined;
+                    if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('Expiration evidence requires source records for TTL mapping inputs');
+                    assertJson(source);
+                    const dataset = inventory.datasets.find(entry => entry.id === reference.dataset);
+                    if (!dataset) throw new Error('Unknown expiration source dataset');
+                    return readFieldValue(source, resolveField(dataset, reference.field).path);
+                });
+                if (!isDeepStrictEqual(executeFieldMapping(mapping, inputs, inventory),
+                    override ? valueState(item.ttl) : missing)) throw new Error('Item ttl does not match the mapping replay for its source inputs');
+            }
             const ttl = override ? item.ttl : target.container.defaultTtl;
             if (!isValidTtl(ttl) || ttl === -1 || stage.lastModifiedSeconds + ttl !== stage.sourceExpiresAtSeconds) throw new Error('Required source expiration is not preserved');
             const id = documents ? item.id : identityCase.id;
@@ -428,7 +440,7 @@ export function validateMappingEvidence(inventory, models, evidence, owners) {
             const operation = { atomicity: 'partition-batch', expiration: 'ttl-relative' }[semantic.kind];
             if (!operation || !Array.isArray(decision.examples) || !decision.examples.length) throw new Error('Required preservation lacks executable evidence; obtain an explicit replacement/waiver decision rather than claim parity');
             if (semantic.kind === 'expiration') {
-                validateExpirationExamples(semantic, decision.examples, models, evidence);
+                validateExpirationExamples(semantic, decision.examples, inventory, models, evidence);
             } else {
                 for (const example of decision.examples) {
                     const actual = executeBehaviorExample(example);

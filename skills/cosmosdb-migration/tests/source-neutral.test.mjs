@@ -379,6 +379,55 @@ test('expiration evidence for non-document sources uses resolved IDs and covers 
     assert.throws(validate, /TTL enabled/u);
 });
 
+test('non-document expiration replays TTL mappings against each referenced source record', t => {
+    const data = fixture(workspace(t));
+    const source = data.evidence.documentMappings[0].examples[0].source;
+    data.inventory.datasets[0].kind = 'other';
+    data.evidence.documentMappings = [];
+    data.model.containers[0].defaultTtl = 30;
+    const field = { ...data.inventory.datasets[0].fields[1], id: 'duration', path: [property('duration')], nativeTypes: ['integer'] };
+    data.inventory.datasets[0].fields.push(field);
+    for (const target of ['duration', 'ttl']) {
+        data.entity.attributes.push({ target, type: 'integer', source: { dataset: 'orders', field: field.id } });
+        data.evidence.fieldMappings.push({ domain: 'Orders', container: 'Orders', entity: 'Order', target, operation: 'copy',
+            inputs: [{ dataset: 'orders', field: field.id }], examples: [30, 10].map(ttl => ({ inputs: [value(ttl)], output: value(ttl) })) });
+    }
+    const cases = [30, 10].map(ttl => ({
+        sources: { orders: { ...source, duration: 30 } },
+        item: { ...data.item, duration: 30, ttl }, id: data.item.id,
+    }));
+    data.evidence.identityExamples[0].cases = cases;
+    const semantic = { id: 'retention', kind: 'expiration', required: true, datasets: ['orders'], expirationBasis: 'fixed' };
+    data.inventory.semantics.push(semantic);
+    const example = { domain: 'Orders', container: 'Orders', entity: 'Order', operation: 'ttl-relative', expected: { equivalent: true },
+        input: { backfill: { exampleIndex: 0, lastModifiedSeconds: 100, sourceExpiresAtSeconds: 130 },
+            update: { exampleIndex: 1, lastModifiedSeconds: 120, sourceExpiresAtSeconds: 130 } } };
+    data.evidence.behaviorDecisions = [{ semantic: 'retention', action: 'preserve',
+        rationale: 'Fixed source deadline', implementation: 'Copy remaining duration', examples: [example] }];
+    const validate = () => validateMappingEvidence(data.inventory, data.models, data.evidence, new Map([['orders', 'Orders']]));
+    assert.throws(validate, /mapping replay/u);
+    cases[1].sources.orders.duration = cases[1].item.duration = 10;
+    assert.doesNotThrow(validate);
+    cases[0].item.ttl = 10;
+    assert.throws(validate, /mapping replay/u);
+    cases[0].item.ttl = 30;
+    delete cases[1].sources.orders;
+    assert.throws(validate, /requires source records/u);
+    cases[1].sources.orders = { ...source, duration: 10 };
+    assert.doesNotThrow(validate);
+
+    const mapping = data.evidence.fieldMappings.find(entry => entry.target === 'ttl');
+    data.entity.attributes.find(attribute => attribute.target === 'ttl').source = { generated: 'constant', type: 'integer' };
+    Object.assign(mapping, { operation: 'constant', inputs: [], constant: 30, examples: [{ inputs: [], output: value(30) }] });
+    for (const entry of cases) {
+        delete entry.sources;
+        entry.item.ttl = 30;
+    }
+    semantic.expirationBasis = 'sliding';
+    example.input.update.sourceExpiresAtSeconds = 150;
+    assert.doesNotThrow(validate);
+});
+
 test('provisioning samples allow only declared, valid root TTL overrides in enabled containers', t => {
     const data = fixture(workspace(t));
     const container = data.root.containers[0];

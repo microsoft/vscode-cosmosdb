@@ -361,7 +361,7 @@ names, array dimensions, order, missing/null distinctions, and unknown propertie
 subtree before and after conversion. Apply the same native-value policy consistently instead of keeping a raw copy
 and a separately converted projection of the same value.
 
-`identityExamples[]` has `{domain,container,entity,cases:[{item,id}]}`. Cover every standalone entity.
+`identityExamples[]` has `{domain,container,entity,cases:[{item,id,sources?}]}`. Cover every standalone entity.
 The helper actually resolves each supplied item's identity and compares the expected ID.
 
 `behaviorDecisions[]` has `{semantic,action,rationale,implementation,approval?,examples?}`.
@@ -379,7 +379,13 @@ for expiration, a `ttl-relative` example for each affected standalone target:
 ```
 
 Each zero-based index selects a verified whole-document output for that entity, or an
-identity case's item for non-document sources (its override must match field-mapping evidence).
+identity case's item for non-document sources. When a non-document target has a TTL field mapping,
+each referenced identity case supplies `sources:{<datasetId>:<source record>}` for every dataset read by that mapping.
+For example, `sources:{"orders":{"duration":10}}` binds the `orders` duration input for that case, not another mapping example.
+The helper reads the inventory's typed field paths from those records, replays the TTL mapping, and requires its output
+to match that case's item override or missing property. Missing source records and mismatched outputs are rejected;
+matching an unrelated field-mapping example is not evidence for the selected write. Constant mappings have no source inputs
+and need no source records. Targets without a TTL mapping can still inherit the modeled container default.
 Include projected and consolidated copies identified by source dispositions or field lineage,
 even when their primary dataset differs. Both writes must have the same resolved item ID
 and complete partition key; use **target write times** and source

@@ -536,8 +536,8 @@ creation, indexing, and throughput. Do not replay `create`, `index set`, or
 produce data-only scripts; select and verify a target before execution.
 
 Only emulator scripts without shared throughput, container-level full-text, or unique-key policies
-include resource operations. They reuse configured names, apply `index set` after
-create-if-missing, and use `--scale=auto --ru=<maxThroughput>` plus
+include resource operations; `defaultTtl` must also be absent. They reuse configured names,
+apply `index set` after create-if-missing, and use `--scale=auto --ru=<maxThroughput>` plus
 `throughput autoscale` for provisioned capacity. Review changes and immutable settings
 first. On a mismatch, resolve the target using
 [Target Names and Existing Data](#target-names-and-existing-data);
@@ -548,8 +548,9 @@ mutation, not incrementally during execution. Treat failed lookups as unresolved
 not evidence of absence.
 
 Emulator models containing `fullTextPolicy`, `uniqueKeyPolicy`, or `defaultTtl` also use seed-only
-scripts. Provision and verify those containers through a supported SDK first;
-Shell's `--index_policy` cannot configure these container-level policies.
+scripts. Provision and verify resources separately before executing the unchanged seed script.
+This generator restriction is not a Shell capability limit. Prefer available Shell tooling;
+consult its documentation and use a supported SDK only for unmet configuration or evidence requirements.
 For unique keys, compare every existing container's policy before mutation. Policies
 are creation-only; a mismatch can be avoided with an approved fresh database using the
 modeled container names. Replacing an existing container instead requires a separate

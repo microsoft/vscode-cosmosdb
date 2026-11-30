@@ -60,6 +60,9 @@ a compatible destination API; this Skill targets NoSQL only.
 - When no application code is supplied, confirm schema-only scope and record
   `applicationAnalysis.codebaseAvailable: false`. Do not invent application details or treat unavailable code
   as unused data. Source analysis, modeling, and provisioning remain available; code migration waits for a codebase.
+  When declining code migration, explicitly tell the engineer that local provisioning artifacts can still be generated
+  on a separate authorized request. Include every item in the
+  [schema-only response checklist](./references/phases/code-migration.md#schema-only-code-migration-requests).
 - `ddl-parser: model | sqlglot` applies **only to selected SQL/DDL**. Follow
   [DDL interpretation](./references/workflow/ddl-interpretation.md) before external parser use.
   First-use permission requests and parser-choice explanations must disclose

@@ -4,11 +4,23 @@ Application code migration is an optional workflow after a validated `schema-con
 model. It can run after artifact-only `provisioning`; provisioning need not be complete
 unless tests require a live target.
 
+## Schema-Only Code-Migration Requests
+
 When `applicationAnalysis.codebaseAvailable` is false, do not generate a plan for invented application files.
-Tell the engineer what is blocked and what remains available: an accepted schema model can still be reviewed
-and used to generate local provisioning artifacts on request. That is not authorization to deploy resources
-or seed data. Before planning or executing application changes, obtain the codebase and refresh application
-discovery and SDK evidence. Historical execution records remain intact and may still be inspected.
+Before ending the response, explicitly cover all three points:
+
+1. **What is blocked:** application code-migration planning and execution need the actual codebase.
+   Do not substitute a speculative plan or scaffold application files.
+2. **What can continue:** missing application code does not invalidate accepted schema analysis or modeling.
+   On a separate authorized request, the reviewed model can still be used to generate local provisioning artifacts,
+   such as Bicep, parameters, and a seed script, without application code. State this option in the response,
+   not only that summaries can be reviewed or workload information gathered.
+3. **What is needed next:** obtain the real application source, dependency manifests, runtime configuration, and tests;
+   refresh application discovery and language/SDK compatibility evidence before planning application changes.
+
+Explaining these options does not authorize performing them. Honor a read-only request: do not generate artifacts,
+alter accepted evidence, deploy resources, or seed data. Resource and data mutations still require
+`allow-provisioning: true` for the current invocation. Historical execution records remain intact and may still be inspected.
 
 ## Iterative Handoff
 

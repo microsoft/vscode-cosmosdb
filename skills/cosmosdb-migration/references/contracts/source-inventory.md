@@ -241,6 +241,8 @@ The target schema stays version 1; additions are defined in `schemas/cosmos-mode
   Derived `source.inputs` lineage does not count as a natural-key mapping.
   ObjectId relationship comparisons accept canonical `$oid` wrappers, hexadecimal strings, and serialized wrappers
   produced by `json-string`, without changing stored values or relaxing direct item-ID validation.
+  Reference samples need no parent match when every key component is missing or null and both its target attribute and
+  source field permit that state. Partly populated keys still require a matching complete tuple.
 - Ownership/reference-registry entries use `sourceDataset` instead of `sourceTable`. Existing
   authoritative/embedded/projection/consolidated distinctions and deterministic root merge remain.
 - Assessment/discovery/domain/pattern lists use `datasets` stable IDs instead of legacy `tables`.

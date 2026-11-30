@@ -981,6 +981,61 @@ test('reference samples resolve a renamed ObjectId key against retained native r
     assert(validateSampleData(data.root, samples, undefined, data.inventory).some(error => /no order sample matching/u.test(error.message)));
 });
 
+test('absent native references require permission from both the target attribute and source field', t => {
+    for (const state of ['missing', 'null']) {
+        const { data, child, item, samples } = relationshipSampleFixture(t);
+        const attribute = child.attributes.find(entry => entry.target === 'parent');
+        const field = data.inventory.datasets[1].fields.find(entry => entry.id === 'parent');
+        Object.assign(attribute, { optional: true, nullable: true });
+        Object.assign(field, { presence: 'optional', nullable: true });
+        if (state === 'missing') delete item.parent;
+        else item.parent = null;
+        const before = structuredClone(samples);
+        assert.deepEqual(validateSampleData(data.root, samples, undefined, data.inventory), []);
+        assert.deepEqual(samples, before);
+
+        Object.assign(field, { presence: 'required', nullable: false });
+        assert(validateSampleData(data.root, samples, undefined, data.inventory).some(error => /no order sample matching/u.test(error.message)));
+        Object.assign(field, { presence: 'unknown', nullable: null });
+        assert.deepEqual(validateSampleData(data.root, samples, undefined, data.inventory), []);
+
+        Object.assign(attribute, { optional: false, nullable: false });
+        assert(validateSampleData(data.root, samples, undefined, data.inventory).some(error =>
+            error.path.endsWith('.parent') && /required|JSON type/u.test(error.message)));
+        Object.assign(attribute, { optional: true, nullable: true });
+        item.parent = { $oid: item.id };
+        assert(validateSampleData(data.root, samples, undefined, data.inventory).some(error => /no order sample matching/u.test(error.message)));
+        item.parent = { $oid: data.item.id };
+        assert.deepEqual(validateSampleData(data.root, samples, undefined, data.inventory), []);
+    }
+});
+
+test('only wholly absent composite references skip parent matching', t => {
+    const { data, child, item, samples } = relationshipSampleFixture(t);
+    data.inventory.relationships[0].from.fields = ['parent', 'tenant'];
+    data.inventory.relationships[0].to.fields = ['_id', 'tenant'];
+    for (const target of ['parent', 'tenant']) {
+        Object.assign(child.attributes.find(entry => entry.target === target), { optional: true, nullable: true });
+        Object.assign(data.inventory.datasets[1].fields.find(entry => entry.id === target), { presence: 'optional', nullable: true });
+    }
+    const parent = structuredClone(item.parent);
+    assert.deepEqual(validateSampleData(data.root, samples, undefined, data.inventory), []);
+    for (const [parentValue, tenantValue] of [[undefined, undefined], [null, null], [undefined, null]]) {
+        delete item.parent;
+        delete item.tenant;
+        if (parentValue !== undefined) item.parent = parentValue;
+        if (tenantValue !== undefined) item.tenant = tenantValue;
+        assert.deepEqual(validateSampleData(data.root, samples, undefined, data.inventory), []);
+    }
+    for (const [parentValue, tenantValue] of [[parent, undefined], [null, 'a'], [undefined, 'a']]) {
+        delete item.parent;
+        delete item.tenant;
+        if (parentValue !== undefined) item.parent = parentValue;
+        if (tenantValue !== undefined) item.tenant = tenantValue;
+        assert(validateSampleData(data.root, samples, undefined, data.inventory).some(error => /no order sample matching/u.test(error.message)));
+    }
+});
+
 test('relationship samples use direct natural keys rather than derived input lineage', t => {
     for (const strategy of ['reference', 'embed']) {
         const { data, child, item, samples } = relationshipSampleFixture(t);

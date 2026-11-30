@@ -197,7 +197,9 @@ export function executeDocumentMapping(inventory, entity, mappings, decision, so
                 ['string', 'integer', 'number', 'boolean', 'null'].includes(type));
             const routingConstant = !fields.length && routing && mapping.operation === 'constant' &&
                 attribute.source.generated === 'constant';
-            if (!routingConstant && !fixedDocType && (fields.length !== 1 || (root === undefined && !identity && !routing) ||
+            const ttlConstant = !fields.length && ttlEnabled && decision.itemTtl === true && mapping.target === 'ttl' &&
+                mapping.operation === 'constant' && attribute.source.generated === 'constant';
+            if (!routingConstant && !fixedDocType && !ttlConstant && (fields.length !== 1 || (root === undefined && !identity && !routing) ||
                 (root !== mapping.target && !identity && !routing && !SYSTEM_FIELDS.has(root) &&
                     !(ttlEnabled && (root === 'ttl' || (decision.itemTtl === true && mapping.target === 'ttl')))) ||
                 (!['copy', 'date-iso8601', 'extended-json-string'].includes(mapping.operation) && !scalarJson))) {

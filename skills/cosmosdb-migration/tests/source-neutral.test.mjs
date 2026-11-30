@@ -303,6 +303,35 @@ test('TTL-enabled document preservation separates business fields from intention
     }
 });
 
+test('preserve mode permits only declared constant TTL metadata with explicit opt-in', t => {
+    const data = fixture(workspace(t));
+    const decision = data.evidence.documentMappings[0];
+    const source = structuredClone(decision.examples[0].source);
+    const attribute = { target: 'ttl', type: 'integer', source: { generated: 'constant', type: 'integer' } };
+    const mapping = { domain: 'Orders', container: 'Orders', entity: 'Order', target: 'ttl',
+        inputs: [], operation: 'constant', constant: -1 };
+    data.entity.attributes.push(attribute);
+    data.evidence.fieldMappings.push(mapping);
+    const run = defaultTtl => executeDocumentMapping(data.inventory, data.entity, data.evidence.fieldMappings, decision, source, { defaultTtl });
+    assert.throws(() => run(30), /itemTtl/u);
+    decision.itemTtl = true;
+    for (const ttl of [-1, 1, 2147483647]) {
+        mapping.constant = ttl;
+        assert.deepEqual(run(30), { ...data.item, ttl });
+    }
+    for (const ttl of [null, 0, 0.5, 2147483648]) {
+        mapping.constant = ttl;
+        assert.throws(() => run(30), /Invalid mapped item ttl/u);
+    }
+    mapping.constant = -1;
+    assert.throws(() => run(undefined), /Preserve mode/u);
+    source.ttl = 60;
+    assert.throws(() => run(30), /collides/u);
+    delete source.ttl;
+    attribute.target = mapping.target = 'retention';
+    assert.throws(() => run(30), /Preserve mode/u);
+});
+
 test('expiration preservation replays backfill and update against the modeled target', t => {
     const data = fixture(workspace(t));
     const semantic = { id: 'retention', kind: 'expiration', required: true, datasets: ['orders'], expirationBasis: 'sliding' };

@@ -336,7 +336,10 @@ function validateRelationships(model, samplesByEntity, errors, inventory) {
         try {
             const target = entities.get(relationship.targetEntity.toLocaleLowerCase('en-US'));
             const foreignKey = resolveForeignKey(relationship.sourceRelationship ?? relationship.sourceFK, inventory, resolve);
-            if (foreignKey.kind === 'containment' && relationship.strategy !== 'embed') throw new Error('Containment without explicit reference keys requires embedding');
+            if (foreignKey.kind === 'containment' && relationship.strategy !== 'embed' &&
+                (!foreignKey.columns.length || foreignKey.columns.length !== foreignKey.referencedColumns.length)) {
+                throw new Error('Containment without explicit reference keys requires embedding');
+            }
             if (relationship.strategy === 'reference') {
                 validateReferenceRelationship(
                     relationship,

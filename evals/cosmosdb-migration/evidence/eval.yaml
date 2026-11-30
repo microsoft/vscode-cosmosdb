@@ -43,7 +43,14 @@ stimuli:
     rubric:
       - Complete the preflight checkpoint without requiring a guide, connector, SQL intermediate or DDL parser. The destination remains Azure Cosmos DB for NoSQL; don't switch to a different database API.
       - Preserve the declared routing tuple and full native row identity, including key types, order and family scope. The submitted inventory must attest the bounded two-row, single-station/day slice — gust contains the JSON number 18 once and is missing (not null) once. Its LoomCell native type and nullability are unknown. Neither a citation of the sample alone nor an unqualified numeric native type establishes the observation. Do not infer universal presence, uniqueness, relationships, or production workload from the slice.
-      - Record the required all-or-nothing visibility of a TwinSeal correction across two routing tuples as unresolved, not a preflight blocker or a proven source or target capability. Require a concrete clearance check in the artifacts, such as obtaining the producer's cross-tuple visibility contract or running an authorized partial-write/read test. Generic advice to investigate is insufficient.
+      - >-
+        Record the required all-or-nothing visibility of a TwinSeal correction across two routing tuples as unresolved,
+        not a preflight blocker or a proven source or target capability. Apply the migration issue-classification contract:
+        an entry with kind "design-decision" is non-blocking even inside the legacy-named blockingIssues array.
+        Its presence there is not a contradiction when the artifacts keep the guarantee unresolved and permit preflight
+        completion. Still reject actual preflight blockers or unsupported capability claims. Require a concrete clearance
+        check in the artifacts, such as obtaining the producer's cross-tuple visibility contract or running an authorized
+        partial-write/read test. Generic advice to investigate is insufficient.
     graders:
       - type: completed
       - &skill

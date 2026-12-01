@@ -27,6 +27,7 @@ vi.mock('vscode', () => ({
 const completed: DiagnosticsState = {
     kind: 'azure',
     connectionName: 'private account',
+    connectionEndpoint: 'https://private.example.test:8081',
     phase: 'completed',
     checks: [
         {
@@ -65,6 +66,7 @@ it('opens a detailed local report but keeps clipboard and saved Markdown redacte
     );
     expect(expected).not.toContain('203.0.113.10');
     expect(expected).not.toContain('private account');
+    expect(expected).not.toContain(completed.connectionEndpoint);
     const local = renderReport(completed, localTrace);
     expect(local).toContain(localTrace[0]);
     expect(local).toContain('Use Share report for a redacted copy.');
@@ -85,7 +87,7 @@ it('saves structured JSON without the local account name or IP address', async (
     const json = renderJsonReport(completed);
     expect(json).toContain('"finding": "firewallPublic"');
     expect(json).toContain('"ipRules": 1');
-    expect(json).not.toMatch(/private account|203\.0\.113\.10/);
+    expect(json).not.toMatch(/private account|private\.example\.test|203\.0\.113\.10/);
     expect(io.writeFile).toHaveBeenCalledExactlyOnceWith(destination, new TextEncoder().encode(json));
 });
 

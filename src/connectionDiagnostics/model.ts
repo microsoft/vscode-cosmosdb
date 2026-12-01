@@ -96,6 +96,7 @@ export interface DiagnosticsState {
     scope?: 'container';
     /** Local panel heading only. */
     connectionName?: string;
+    connectionEndpoint?: string;
     /** Local action availability only. Identity details stay on the host. */
     canAddDataRole?: boolean;
     phase: 'running' | 'completed' | 'cancelled';

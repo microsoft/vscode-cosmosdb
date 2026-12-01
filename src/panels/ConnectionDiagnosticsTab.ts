@@ -8,12 +8,17 @@ import { attachTrpc } from '@microsoft/vscode-ext-webview/host';
 import * as l10n from '@vscode/l10n';
 import * as vscode from 'vscode';
 import { type DiagnosticsState } from '../connectionDiagnostics/model';
-import { assignDiagnosticsDataRole, type RoleActionOutcome } from '../connectionDiagnostics/roleAction';
+import {
+    assignDiagnosticsDataRole,
+    type DiagnosticsRoleTarget,
+    type RoleActionOutcome,
+} from '../connectionDiagnostics/roleAction';
 import { runDiagnostics } from '../connectionDiagnostics/run';
 import {
-    type DiagnosticsAzureAccount,
     type DiagnosticsTarget,
+    getConnectionDetails,
     getDiagnosticsAzureAccount,
+    validEndpoint,
 } from '../connectionDiagnostics/target';
 import { maskConnectionTelemetry } from '../cosmosdb/maskConnectionTelemetry';
 import { type NoSqlQueryConnection } from '../cosmosdb/NoSqlQueryConnection';
@@ -28,7 +33,7 @@ export class ConnectionDiagnosticsTab extends BaseTab {
     private localTrace: readonly string[] = [];
     private controller?: AbortController;
     private applyingRole = false;
-    private roleTarget?: { account: DiagnosticsAzureAccount; principalId: string };
+    private roleTarget?: DiagnosticsRoleTarget;
 
     private constructor(
         panel: vscode.WebviewPanel,
@@ -40,7 +45,11 @@ export class ConnectionDiagnosticsTab extends BaseTab {
             maskConnectionTelemetry({ valuesToMask: masks }, target.connection);
             this.telemetryContext.addMaskedValue(masks);
         } else {
-            this.telemetryContext.addMaskedValue([target.account.id, target.account.name]);
+            this.telemetryContext.addMaskedValue([
+                target.account.id,
+                target.account.name,
+                getConnectionDetails(target).endpoint ?? '',
+            ]);
         }
         this.state = {
             kind: getDiagnosticsAzureAccount(target)
@@ -57,6 +66,10 @@ export class ConnectionDiagnosticsTab extends BaseTab {
                 getState: () => ({
                     ...this.state,
                     connectionName: ConnectionDiagnosticsTab.connectionName(this.target),
+                    connectionEndpoint: validEndpoint(
+                        getConnectionDetails(this.target).endpoint,
+                        this.state.kind === 'emulator',
+                    )?.origin,
                     canAddDataRole: this.state.phase === 'completed' && !!this.roleTarget,
                 }),
                 getLocalTrace: () => this.localTrace,
@@ -119,8 +132,8 @@ export class ConnectionDiagnosticsTab extends BaseTab {
                 this.state = state;
                 if (state.phase !== 'running') this.controller = undefined;
             },
-            (principalId, account) => {
-                if (!this.isDisposed) this.roleTarget = { account, principalId };
+            (roleTarget) => {
+                if (!this.isDisposed) this.roleTarget = roleTarget;
             },
             (lines) => {
                 if (!this.isDisposed) this.localTrace = lines;
@@ -139,12 +152,7 @@ export class ConnectionDiagnosticsTab extends BaseTab {
         if (!roleTarget || this.applyingRole || !isCurrent()) return 'unavailable';
         this.applyingRole = true;
         try {
-            const outcome = await assignDiagnosticsDataRole(
-                context,
-                roleTarget.account,
-                roleTarget.principalId,
-                isCurrent,
-            );
+            const outcome = await assignDiagnosticsDataRole(context, roleTarget, isCurrent);
             if (outcome === 'assigned') this.roleTarget = undefined;
             return outcome;
         } finally {

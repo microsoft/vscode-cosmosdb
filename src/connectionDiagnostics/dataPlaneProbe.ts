@@ -7,10 +7,11 @@ import { type CosmosClient } from '@azure/cosmos';
 import { Agent } from 'node:https';
 import { AuthenticationMethod } from '../cosmosdb/AuthenticationMethod';
 import { type CosmosDBCredential, getCosmosDBCredentials } from '../cosmosdb/CosmosDBCredential';
-import { getCosmosClient, type GetCosmosClientOptions } from '../cosmosdb/getCosmosClient';
+import { type CosmosAuthentication, getCosmosClient, type GetCosmosClientOptions } from '../cosmosdb/getCosmosClient';
 import { classifyAccessError, getHttpFailure, matchesDeniedPrincipal } from './classify';
 import { type CheckResult, type FailureStage } from './model';
 import { diagnoseNetworkDenial, matchesAccountEndpoint } from './networkDiagnosis';
+import { type DiagnosticsRoleTarget } from './roleAction';
 import { type DiagnosticsRunTrace, sdkStage } from './runTrace';
 import { StepTimeoutError, withStepTimeout } from './stepTimeout';
 import {
@@ -41,12 +42,12 @@ type DataPlaneProbeOptions = {
     trace: DiagnosticsRunTrace;
     record: (result: CheckResult) => void;
     beginQuery: () => void;
-    onRbacPrincipal?: (principalId: string, account: DiagnosticsAzureAccount) => void;
+    onRoleTarget?: (roleTarget: DiagnosticsRoleTarget) => void;
 };
 
 export class DataPlaneProbe {
     private auth: CheckResult['auth'];
-    private principalId?: string;
+    private principal: CosmosAuthentication['principal'];
     private stage: FailureStage = 'credentials';
     private lastRequest?: FailureStage;
     private lastOrigin?: string;
@@ -125,15 +126,24 @@ export class DataPlaneProbe {
 
     private async probeWithClient(credentials: CosmosDBCredential[]): Promise<void> {
         const { target, url, emulator } = this.options;
-        // The shared client accepts self-signed emulator certificates by default. Diagnostics must check trust.
-        const agent = emulator && url.protocol === 'https:' ? new Agent({ rejectUnauthorized: true }) : undefined;
+        const loopbackTls =
+            emulator && url.protocol === 'https:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+        // Only the configured loopback origin can reuse the attached emulator's self-signed certificate policy.
+        const agent =
+            emulator && url.protocol === 'https:' && !loopbackTls ? new Agent({ rejectUnauthorized: true }) : undefined;
         const clientOptions = {
             ...this.probeOptions,
             agent,
+            onHttpRequest: (request) => {
+                if (loopbackTls && URL.parse(request.url)?.origin !== url.origin) {
+                    throw new Error('The emulator diagnostic request left the configured loopback origin.');
+                }
+                this.probeOptions.onHttpRequest(request);
+            },
             silentAuthentication: true,
-            onAuthenticationMethod: (method, oid) => {
+            onAuthenticationMethod: ({ method, principal }) => {
                 this.auth = authLabels[method];
-                this.principalId = oid;
+                this.principal = principal;
             },
         } satisfies GetCosmosClientOptions;
         try {
@@ -215,7 +225,7 @@ export class DataPlaneProbe {
             classification.finding === 'tokenUnavailable' || this.stage === 'credentials'
                 ? 'credentials'
                 : (this.lastRequest ?? this.stage);
-        if (needsRole) this.notifyRbacPrincipal(error);
+        if (needsRole) this.notifyRoleTarget(error);
         const result: CheckResult = {
             step: this.stage === 'query' ? 'query' : 'access',
             ...classification,
@@ -240,17 +250,23 @@ export class DataPlaneProbe {
         return classifyAccessError(error, http);
     }
 
-    private notifyRbacPrincipal(error: unknown): void {
-        const { target, azureAccount, arm, url, onRbacPrincipal } = this.options;
+    private notifyRoleTarget(error: unknown): void {
+        const { target, azureAccount, arm, url, onRoleTarget } = this.options;
+        const principal = this.principal;
+
         if (
             azureAccount &&
             (target.kind !== 'queryEditor' || (this.stage !== 'query' && this.lastRequest === 'accountMetadata')) &&
             validEndpoint(arm?.databaseAccount.documentEndpoint, false)?.origin === url.origin &&
-            this.principalId &&
+            principal &&
             this.auth !== 'key' &&
-            matchesDeniedPrincipal(error, this.principalId)
+            matchesDeniedPrincipal(error, principal.id)
         ) {
-            onRbacPrincipal?.(this.principalId, azureAccount);
+            onRoleTarget?.({
+                account: azureAccount,
+                principalId: principal.id,
+                principalLabel: principal.label,
+            });
         }
     }
 }

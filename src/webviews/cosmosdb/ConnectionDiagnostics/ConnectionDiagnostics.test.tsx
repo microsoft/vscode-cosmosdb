@@ -67,6 +67,21 @@ function renderPanel() {
     );
 }
 
+it('shows the full endpoint alongside the connection name', async () => {
+    client.state.query.mockResolvedValue({
+        ...completed,
+        kind: 'emulator',
+        connectionName: 'NoSQL Emulator : 8081',
+        connectionEndpoint: 'https://localhost:8081',
+        finishedAt: Date.now(),
+    } satisfies DiagnosticsState);
+    renderPanel();
+
+    const section = await screen.findByRole('region', { name: 'NoSQL Emulator : 8081' });
+    expect(within(section).getByText('https://localhost:8081')).toBeVisible();
+    expect(within(section).getByText('Checked a few seconds ago')).toBeVisible();
+});
+
 function mockFocusableLayout() {
     // Tabster needs visible bounds and an offset parent, neither of which jsdom provides.
     const bounds = vi.spyOn(document.body, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1024, 768));
@@ -346,7 +361,8 @@ it.each([undefined, 'container'] as const)(
                 ...(scope ? [{ step: 'query', status: 'skipped', finding: 'queryNotRun' } as const] : []),
             ],
         } satisfies DiagnosticsState);
-        client.addDataRole.mutate.mockResolvedValueOnce('cancelled').mockResolvedValueOnce('assigned');
+        const assignment = Promise.withResolvers<string>();
+        client.addDataRole.mutate.mockResolvedValueOnce('cancelled').mockReturnValueOnce(assignment.promise);
         const user = userEvent.setup();
         renderPanel();
 
@@ -379,6 +395,12 @@ it.each([undefined, 'container'] as const)(
         expect(client.addDataRole.mutate).toHaveBeenCalledExactlyOnceWith({ runId: completed.trace?.runId });
         expect(add).toHaveFocus();
         await user.keyboard('{Enter}');
+        expect(add).toHaveAttribute('aria-busy', 'true');
+        expect(add).toHaveAttribute('aria-disabled', 'true');
+        expect(add).toHaveAccessibleName('Add Data Contributor role');
+        await user.keyboard('{Enter}');
+        expect(client.addDataRole.mutate).toHaveBeenCalledTimes(2);
+        assignment.resolve('assigned');
         const feedback = await screen.findByText(/Role assigned\. Wait for the permission/);
         expect(feedback).toBeVisible();
         expect(row).toContainElement(feedback);

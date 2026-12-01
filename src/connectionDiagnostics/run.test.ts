@@ -104,11 +104,11 @@ const queryTarget: Extract<DiagnosticsTarget, { kind: 'queryEditor' }> = {
 async function diagnose(
     target: DiagnosticsTarget,
     controller = new AbortController(),
-    onPrincipal?: (id: string) => void,
+    onRoleTarget?: Parameters<typeof runDiagnostics>[3],
     onLocalTrace?: (lines: readonly string[]) => void,
 ) {
     const states: DiagnosticsState[] = [];
-    await runDiagnostics(target, controller.signal, (state) => states.push(state), onPrincipal, onLocalTrace);
+    await runDiagnostics(target, controller.signal, (state) => states.push(state), onRoleTarget, onLocalTrace);
     return states;
 }
 
@@ -124,7 +124,7 @@ describe('diagnosing a NoSQL connection', () => {
                 _emulator: boolean,
                 options: GetCosmosClientOptions,
             ) => {
-                options.onAuthenticationMethod?.(credentials[0].type);
+                options.onAuthenticationMethod?.({ method: credentials[0].type });
                 return {
                     databases: { readAll: io.readAll },
                     database: io.database,
@@ -148,6 +148,7 @@ describe('diagnosing a NoSQL connection', () => {
         'reports the same SDK RBAC denial from both entry points (ARM endpoint matches: %s)',
         async (matches) => {
             const principal = 'a8325ba3-c1a1-4db8-b914-ddf5cbf1326d';
+            const accountLabel = 'selected@example.test';
             const denied = Object.assign(
                 new Error(`Principal [${principal}] does not have required RBAC permissions for readMetadata.`),
                 { code: 403, substatus: 5301 },
@@ -168,7 +169,10 @@ describe('diagnosing a NoSQL connection', () => {
                 const clientOptions: GetCosmosClientOptions =
                     typeof source === 'string' ? options : credentialsOrOptions;
                 const endpoint: string = typeof source === 'string' ? source : source.endpoint;
-                clientOptions.onAuthenticationMethod?.(AuthenticationMethod.entraId, principal);
+                clientOptions.onAuthenticationMethod?.({
+                    method: AuthenticationMethod.entraId,
+                    principal: { id: principal, label: accountLabel },
+                });
                 return {
                     getDatabaseAccount: () =>
                         Promise.reject(Object.assign(new Error('Transport timeout'), { code: 'ETIMEDOUT' })),
@@ -198,7 +202,10 @@ describe('diagnosing a NoSQL connection', () => {
             );
             expect(editor.kind).toBe('azure');
             const verifiedAccount = expect.objectContaining({ id: cloud.account.id });
-            expect(onPrincipal.mock.calls).toEqual(matches ? [[principal, verifiedAccount]] : []);
+            expect(onPrincipal.mock.calls).toEqual(
+                matches ? [[{ account: verifiedAccount, principalId: principal, principalLabel: accountLabel }]] : [],
+            );
+            expect(renderJsonReport(editor) + JSON.stringify(io.telemetry.mock.calls)).not.toContain(accountLabel);
             expect(io.database).not.toHaveBeenCalled();
         },
     );
@@ -209,7 +216,7 @@ describe('diagnosing a NoSQL connection', () => {
         io.getManagedIdentityAuth.mockResolvedValue(identity);
         io.fetchNext.mockImplementation(() => {
             const options: GetCosmosClientOptions = io.getCosmosClient.mock.lastCall?.[3];
-            options.onAuthenticationMethod?.(identity.type);
+            options.onAuthenticationMethod?.({ method: identity.type });
             return Promise.resolve({});
         });
 
@@ -278,7 +285,7 @@ describe('diagnosing a NoSQL connection', () => {
         io.get.mockResolvedValue({ documentEndpoint: 'https://example.test/', disableLocalAuth: true });
         io.fetchNext.mockImplementation(() => {
             const options: GetCosmosClientOptions = io.getCosmosClient.mock.lastCall?.[3];
-            options.onAuthenticationMethod?.(AuthenticationMethod.entraId, principal);
+            options.onAuthenticationMethod?.({ method: AuthenticationMethod.entraId, principal: { id: principal } });
             const denial = `Principal [${deniedPrincipal}] does not have required RBAC permissions to perform action readMetadata.`;
             const message = firewall ? `Blocked by your Cosmos DB account firewall settings. ${denial}` : denial;
             throw Object.assign(new Error('Server denied the request'), { code: 403, body: { message } });
@@ -292,7 +299,7 @@ describe('diagnosing a NoSQL connection', () => {
                 auth: 'entra',
             }),
         );
-        expect(onPrincipal.mock.calls).toEqual(eligible ? [[principal, cloud.account]] : []);
+        expect(onPrincipal.mock.calls).toEqual(eligible ? [[{ account: cloud.account, principalId: principal }]] : []);
         expect(io.lookup).not.toHaveBeenCalled();
         expect(renderReport(state) + JSON.stringify([state, io.log.mock.calls, io.telemetry.mock.calls])).not.toContain(
             principal,
@@ -485,7 +492,7 @@ describe('diagnosing a NoSQL connection', () => {
     it('reports disabled key authentication when reusing an existing Query Editor key', async () => {
         io.fetchNext.mockRejectedValue({ code: 403, message: 'Local Authorization is disabled.' });
         io.getCosmosClient.mockImplementation((_connection, options: GetCosmosClientOptions) => {
-            options.onAuthenticationMethod?.(AuthenticationMethod.accountKey);
+            options.onAuthenticationMethod?.({ method: AuthenticationMethod.accountKey });
             return { databases: { readAll: io.readAll }, dispose: io.dispose, database: io.database };
         });
         const state = (await diagnose(queryTarget)).at(-1)!;
@@ -506,10 +513,16 @@ describe('diagnosing a NoSQL connection', () => {
         expect(io.database).not.toHaveBeenCalled();
     });
 
-    it.each(['saved emulator', 'Query Editor'] as const)(
-        'validates the HTTPS emulator certificate when started from %s',
-        async (source) => {
-            const endpoint = 'https://localhost:8081/';
+    it.each([
+        { source: 'saved emulator', host: 'localhost', sharedTls: true },
+        { source: 'Query Editor', host: '127.0.0.1', sharedTls: true },
+        { source: 'Query Editor', host: '[::1]', sharedTls: true },
+        { source: 'saved emulator', host: 'emulator.example.test', sharedTls: false },
+        { source: 'Query Editor', host: 'emulator.example.test', sharedTls: false },
+    ])(
+        'probes $host from $source with the appropriate HTTPS certificate policy',
+        async ({ source, host, sharedTls }) => {
+            const endpoint = `https://${host}:8081/`;
             const target: DiagnosticsTarget =
                 source === 'Query Editor'
                     ? { ...queryTarget, connection: { ...queryTarget.connection, endpoint, isEmulator: true } }
@@ -522,19 +535,40 @@ describe('diagnosing a NoSQL connection', () => {
                               connectionString: `AccountEndpoint=${endpoint};AccountKey=secret;`,
                           },
                       };
-            io.getCosmosClient.mockReturnValueOnce({ databases: { readAll: io.readAll }, dispose: io.dispose });
-            io.fetchNext.mockRejectedValueOnce({ code: 'DEPTH_ZERO_SELF_SIGNED_CERT' });
+            const optionsIndex = source === 'Query Editor' ? 1 : 3;
+            const query = vi.fn().mockReturnValue({ fetchNext: vi.fn().mockResolvedValue({}) });
+            io.getCosmosClient.mockReturnValueOnce({
+                databases: { readAll: io.readAll },
+                database: () => ({ container: () => ({ items: { query } }) }),
+                dispose: io.dispose,
+            });
+            io.fetchNext.mockImplementationOnce(() => {
+                const options: GetCosmosClientOptions = io.getCosmosClient.mock.lastCall?.[optionsIndex];
+                options.onHttpRequest?.(createPipelineRequest({ url: endpoint }));
+                if (options.agent) throw Object.assign(new Error(), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' });
+                return {};
+            });
 
             const state = (await diagnose(target)).at(-1)!;
-
-            const optionsIndex = source === 'Query Editor' ? 1 : 3;
-            expect(io.getCosmosClient.mock.lastCall?.[optionsIndex]).toMatchObject({
-                agent: { options: { rejectUnauthorized: true } },
+            const options: GetCosmosClientOptions = io.getCosmosClient.mock.lastCall?.[optionsIndex];
+            const otherOriginResult = await Promise.resolve()
+                .then(() => options.onHttpRequest?.(createPipelineRequest({ url: `https://${host}:8082/` })))
+                .catch((error: unknown) => error);
+            const strictAgent = expect.objectContaining({
+                options: expect.objectContaining({ rejectUnauthorized: true }),
             });
-            expect(state.checks).toContainEqual(
-                expect.objectContaining({ step: 'access', status: 'failed', finding: 'tlsFailure' }),
+            const blockedOrigin = expect.objectContaining({
+                message: expect.stringContaining('left the configured loopback origin'),
+            });
+
+            expect(state.checks.find(({ step }) => step === 'access')).toMatchObject(
+                sharedTls ? { status: 'passed', finding: 'connected' } : { status: 'failed', finding: 'tlsFailure' },
             );
-            expect(renderReport(state)).toContain('VS Code extension host trusts the emulator certificate');
+            expect(options.agent).toEqual(sharedTls ? undefined : strictAgent);
+            expect(otherOriginResult).toEqual(sharedTls ? blockedOrigin : undefined);
+            expect(renderReport(state).includes('VS Code extension host trusts the emulator certificate')).toBe(
+                !sharedTls,
+            );
             expect(io.getCosmosClient).toHaveBeenCalledTimes(1);
         },
     );
@@ -553,7 +587,7 @@ describe('diagnosing a NoSQL connection', () => {
         const container = vi.fn().mockReturnValue({ items: { query } });
         const database = vi.fn().mockReturnValue({ container });
         io.getCosmosClient.mockImplementation((_connection, options: GetCosmosClientOptions) => {
-            options.onAuthenticationMethod?.(AuthenticationMethod.accountKey);
+            options.onAuthenticationMethod?.({ method: AuthenticationMethod.accountKey });
             return { databases: { readAll: io.readAll }, dispose: io.dispose, database };
         });
 

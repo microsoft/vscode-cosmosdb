@@ -20,11 +20,16 @@ import { isNoSqlQueryConnection, type NoSqlQueryConnection } from './NoSqlQueryC
 import { SilentCosmosAuthenticationError } from './SilentCosmosAuthenticationError';
 import { type AccessToken, getAccessTokenForVSCode, getOidFromToken } from './utils/azureSessionHelper';
 
+export type CosmosAuthentication = {
+    method: CosmosDBCredential['type'];
+    principal?: { id: string; label?: string };
+};
+
 export type GetCosmosClientOptions = Partial<CosmosClientOptions> & {
     wwwAuthenticate?: string; // Optional challenge for EntraID authentication
     isLlmTool?: boolean;
     silentAuthentication?: boolean;
-    onAuthenticationMethod?: (method: CosmosDBCredential['type'], principalId?: string) => void;
+    onAuthenticationMethod?: (authentication: CosmosAuthentication) => void;
     onAuthenticationAttempt?: (
         method: CosmosDBCredential['type'],
         outcome: 'succeeded' | 'unavailable' | 'failed',
@@ -120,7 +125,7 @@ export function getCosmosClient(
     // @todo: Add telemetry to monitor usage of each credential type
     if (keyCred) {
         commonProperties.key = keyCred?.key;
-        onAuthenticationMethod?.(keyCred.type);
+        onAuthenticationMethod?.({ method: keyCred.type });
     } else if (nonKeyCredentials.length > 0) {
         commonProperties.aadCredentials = {
             getToken: async (scopes, tokenOptions) => {
@@ -188,7 +193,15 @@ export function getCosmosClient(
                         return null;
                     }
                     onAuthenticationAttempt?.(credential.type, token ? 'succeeded' : 'unavailable', identity);
-                    if (token) onAuthenticationMethod?.(credential.type, getOidFromToken(token.token));
+                    if (token && onAuthenticationMethod) {
+                        const method = credential.type;
+                        const id = getOidFromToken(token.token);
+
+                        onAuthenticationMethod(
+                            id ? { method, principal: { id, label: token.accountLabel } } : { method },
+                        );
+                    }
+
                     return token;
                 }
 

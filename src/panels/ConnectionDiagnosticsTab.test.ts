@@ -69,15 +69,17 @@ function createPanel(_viewType: string, title: string): vscode.WebviewPanel {
     return panel;
 }
 
-function open() {
-    ConnectionDiagnosticsTab.render({ kind: 'azure', account, probe: 'nosql' });
+function open(
+    target: Parameters<typeof ConnectionDiagnosticsTab.render>[0] = { kind: 'azure', account, probe: 'nosql' },
+) {
+    ConnectionDiagnosticsTab.render(target);
     const [panel, context] = mocks.attach.mock.lastCall as [vscode.WebviewPanel, DiagnosticsRouterContext];
     return { panel, context };
 }
 
 function finishRun(runId: string, recipient?: string) {
-    const [, , publish, onPrincipal] = vi.mocked(runDiagnostics).mock.lastCall!;
-    if (recipient) onPrincipal?.(recipient, account);
+    const [, , publish, onRoleTarget] = vi.mocked(runDiagnostics).mock.lastCall!;
+    if (recipient) onRoleTarget?.({ account, principalId: recipient });
     publish({
         kind: 'azure',
         phase: 'completed',
@@ -116,6 +118,22 @@ it('keeps local trace details off the webview state and clears them on rerun', (
     expect(JSON.stringify(context.getState())).not.toContain('account.example.test');
     context.rerun();
     expect(context.getLocalTrace()).toEqual([]);
+});
+
+it('shows only the validated emulator endpoint, not the attachment connection string', () => {
+    const savedEmulator = {
+        id: 'emulator',
+        storageId: 'emulator',
+        name: 'NoSQL Emulator : 8081',
+        isEmulator: true,
+        connectionString: 'AccountEndpoint=https://localhost:8081/;AccountKey=synthetic-key;',
+    };
+    const { context } = open({ kind: 'emulator', account: savedEmulator, probe: 'nosql' });
+    expect(context.getState()).toMatchObject({
+        connectionName: savedEmulator.name,
+        connectionEndpoint: 'https://localhost:8081',
+    });
+    expect(JSON.stringify(context.getState())).not.toContain('synthetic-key');
 });
 
 it('allows only one concurrent role request and disables it after success', async () => {

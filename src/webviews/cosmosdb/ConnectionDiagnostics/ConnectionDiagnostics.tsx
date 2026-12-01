@@ -15,6 +15,7 @@ import {
     MessageBarActions,
     MessageBarBody,
     MessageBarTitle,
+    Spinner,
     Text,
     useAnnounce,
 } from '@fluentui/react-components';
@@ -147,6 +148,7 @@ export function ConnectionDiagnostics() {
     const [reportFeedback, setReportFeedback] = useState<{ intent: 'success' | 'error'; text: string }>();
     const [roleFeedback, setRoleFeedback] = useState<string>();
     const [pending, setPending] = useState(false);
+    const [assigningRole, setAssigningRole] = useState(false);
     const [cancelling, setCancelling] = useState(false);
     const [now, setNow] = useState(Date.now);
 
@@ -198,6 +200,11 @@ export function ConnectionDiagnostics() {
         if (progress) announce(progress, { polite: true, batchId: 'diagnostics-progress' });
     }, [announce, progress]);
 
+    const roleProgress = l10n.t('Adding Data Contributor role…');
+    useEffect(() => {
+        if (assigningRole) announce(roleProgress, { polite: true, batchId: 'diagnostics-role-progress' });
+    }, [announce, assigningRole, roleProgress]);
+
     async function runAction() {
         setPending(true);
         setFailure(undefined);
@@ -241,6 +248,7 @@ export function ConnectionDiagnostics() {
         const runId = state?.trace?.runId;
         if (!runId || !state?.canAddDataRole) return;
         setPending(true);
+        setAssigningRole(true);
         setRoleFeedback(undefined);
         const failed = l10n.t('Could not add the data role. Try again or ask an account administrator.');
         try {
@@ -267,6 +275,7 @@ export function ConnectionDiagnostics() {
         } catch {
             setRoleFeedback(failed);
         } finally {
+            setAssigningRole(false);
             setPending(false);
         }
     }
@@ -343,7 +352,18 @@ export function ConnectionDiagnostics() {
                 <ContainerMain>
                     <ContainerSection
                         title={state?.connectionName ?? l10n.t('Connection checks')}
-                        subtitle={runSubtitle}
+                        subtitle={
+                            state?.connectionEndpoint ? (
+                                <>
+                                    <span className={styles.endpoint} dir="ltr">
+                                        {state.connectionEndpoint}
+                                    </span>
+                                    {runSubtitle && <span className={styles.endpoint}>{runSubtitle}</span>}
+                                </>
+                            ) : (
+                                runSubtitle
+                            )
+                        }
                     >
                         <ul className={styles.checks} aria-label={l10n.t('Connection checks')}>
                             {steps.map((step) => (
@@ -363,6 +383,12 @@ export function ConnectionDiagnostics() {
                                                 size="small"
                                                 appearance="primary"
                                                 disabledFocusable={pending || needsRefresh}
+                                                aria-busy={assigningRole || undefined}
+                                                icon={
+                                                    assigningRole ? (
+                                                        <Spinner size="extra-tiny" aria-hidden />
+                                                    ) : undefined
+                                                }
                                                 onClick={() => void addDataRole()}
                                             >
                                                 {l10n.t('Add Data Contributor role')}

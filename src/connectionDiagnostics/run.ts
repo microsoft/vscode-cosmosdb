@@ -7,6 +7,7 @@ import { DataPlaneProbe } from './dataPlaneProbe';
 import { checkDns, shouldCheckDnsAfterAccess } from './dnsProbe';
 import { type ActiveStep, type CheckResult, type DiagnosticsState, overviewSteps, type Step } from './model';
 import { checkOverviewAccess } from './overviewProbe';
+import { type DiagnosticsRoleTarget } from './roleAction';
 import { DiagnosticsRunTrace, reportDiagnosticsOutcome } from './runTrace';
 import {
     checkAccountSettings,
@@ -22,7 +23,7 @@ export async function runDiagnostics(
     target: DiagnosticsTarget,
     signal: AbortSignal,
     publish: (state: DiagnosticsState) => void,
-    onRbacPrincipal?: (principalId: string, account: DiagnosticsAzureAccount) => void,
+    onRoleTarget?: (roleTarget: DiagnosticsRoleTarget) => void,
     onLocalTrace?: (lines: readonly string[]) => void,
 ): Promise<void> {
     const emulator = target.kind === 'emulator' || (target.kind === 'queryEditor' && target.connection.isEmulator);
@@ -41,7 +42,7 @@ export async function runDiagnostics(
     try {
         begin(progress.active);
         signal.throwIfAborted();
-        await runChecks({ target, signal, emulator, azureAccount, trace, checks, begin, onRbacPrincipal });
+        await runChecks({ target, signal, emulator, azureAccount, trace, checks, begin, onRoleTarget });
         if (target.kind === 'azure') {
             signal.throwIfAborted();
             begin('accountOverview');
@@ -81,11 +82,11 @@ type RunChecksOptions = {
     trace: DiagnosticsRunTrace;
     checks: CheckResult[];
     begin: (step: Step) => void;
-    onRbacPrincipal?: (principalId: string, account: DiagnosticsAzureAccount) => void;
+    onRoleTarget?: (roleTarget: DiagnosticsRoleTarget) => void;
 };
 
 async function runChecks(options: RunChecksOptions): Promise<void> {
-    const { target, signal, emulator, azureAccount, trace, checks, begin, onRbacPrincipal } = options;
+    const { target, signal, emulator, azureAccount, trace, checks, begin, onRoleTarget } = options;
     const { endpoint, key, tenantId } = getConnectionDetails(target);
     let arm: DiagnosticsArmAccount | undefined;
     if (azureAccount) {
@@ -120,7 +121,7 @@ async function runChecks(options: RunChecksOptions): Promise<void> {
             azureAccount,
             signal,
             trace,
-            onRbacPrincipal,
+            onRoleTarget,
             record: (result) => checks.push(result),
             beginQuery: () => begin('query'),
         }).run();

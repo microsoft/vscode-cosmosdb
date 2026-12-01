@@ -6,6 +6,7 @@
 import { createHttpHeaders, createPipelineRequest } from '@azure/core-rest-pipeline';
 import { CosmosClient, type CosmosClientOptions } from '@azure/cosmos';
 import { ManagedIdentityCredential } from '@azure/identity';
+import { getSessionFromVSCode } from '@microsoft/vscode-azext-azureauth';
 import * as https from 'node:https';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
@@ -34,10 +35,10 @@ vi.mock('./NoSqlQueryConnection', () => ({
     isNoSqlQueryConnection: (value: object) => 'databaseId' in value,
 }));
 vi.mock('@microsoft/vscode-azext-azureauth', () => ({ getSessionFromVSCode: vi.fn() }));
-vi.mock(import('./utils/azureSessionHelper'), async (original) => ({
-    ...(await original()),
-    getAccessTokenForVSCode: vi.fn(),
-}));
+vi.mock(import('./utils/azureSessionHelper'), async (original) => {
+    const helper = await original();
+    return { ...helper, getAccessTokenForVSCode: vi.fn(helper.getAccessTokenForVSCode) };
+});
 vi.mock('./createCosmosHttpClient', { spy: true });
 
 const connection: NoSqlQueryConnection = {
@@ -147,6 +148,14 @@ describe('Cosmos client transport configuration', () => {
         }
     });
 
+    it('reports account-key authentication without a principal', () => {
+        const onAuthenticationMethod = vi.fn();
+
+        getCosmosClient(connection, { onAuthenticationMethod });
+
+        expect(onAuthenticationMethod).toHaveBeenCalledExactlyOnceWith({ method: AuthenticationMethod.accountKey });
+    });
+
     it('does not prompt or log raw credential errors for diagnostic authentication', async () => {
         vi.mocked(getAccessTokenForVSCode).mockRejectedValueOnce(new Error('sensitive auth details'));
         const onAuthenticationMethod = vi.fn();
@@ -198,10 +207,42 @@ describe('Cosmos client transport configuration', () => {
             'test-tenant',
             { silent: true },
         );
-        expect(onAuthenticationMethod).toHaveBeenCalledExactlyOnceWith(AuthenticationMethod.managedIdentity, oid);
+        expect(onAuthenticationMethod).toHaveBeenCalledExactlyOnceWith({
+            method: AuthenticationMethod.managedIdentity,
+            principal: { id: oid },
+        });
         expect(onAuthenticationAttempt.mock.calls).toEqual([
             [AuthenticationMethod.entraId, 'unavailable', undefined],
             [AuthenticationMethod.managedIdentity, 'succeeded', 'default'],
         ]);
     });
+
+    it.each(['f89e099d-3d03-46b0-b36d-d0ab4eaa81af', undefined])(
+        'reports the existing Entra session with oid %s',
+        async (oid) => {
+            const accountLabel = 'selected@example.test';
+            const scopes = ['https://cosmos.azure.com/.default'];
+            const accessToken = `test.${Buffer.from(JSON.stringify({ oid })).toString('base64url')}.test`;
+            const onAuthenticationMethod = vi.fn();
+            const method = AuthenticationMethod.entraId;
+
+            vi.mocked(getSessionFromVSCode).mockResolvedValueOnce({
+                id: 'existing-session',
+                accessToken,
+                account: { id: 'different-home-tenant-id', label: accountLabel },
+                scopes,
+            });
+            getCosmosClient(
+                { ...connection, credentials: [{ type: method, tenantId: 'target-tenant' }] },
+                { silentAuthentication: true, onAuthenticationMethod },
+            );
+
+            const credential = vi.mocked(CosmosClient).mock.calls[0][0].aadCredentials!;
+            await expect(credential.getToken(scopes)).resolves.toMatchObject({ token: accessToken });
+            expect(getSessionFromVSCode).toHaveBeenCalledExactlyOnceWith(scopes, 'target-tenant', { silent: true });
+            expect(onAuthenticationMethod).toHaveBeenCalledExactlyOnceWith(
+                oid ? { method, principal: { id: oid, label: accountLabel } } : { method },
+            );
+        },
+    );
 });

@@ -20,7 +20,8 @@ export function DiagnoseConnectionButton({ ref, type }: ToolbarOverflowItemProps
             ariaLabel={label}
             content={label}
             tooltip={l10n.t('Check the current container or choose a connection to diagnose')}
-            showButtonText
+            tooltipRelationship="description"
+            showButtonText={false}
             icon={<NetworkCheckRegular aria-hidden />}
             onClick={() => dispatcher.diagnoseConnection(isConnected && !isChangingConnection)}
         />

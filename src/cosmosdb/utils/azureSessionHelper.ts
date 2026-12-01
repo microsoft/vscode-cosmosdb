@@ -57,7 +57,7 @@ async function getSessionForDatabaseAccount(
     return getSessionFromVSCode(scope, tenantId, { createIfNone: false });
 }
 
-export type AccessToken = { token: string; expiresOnTimestamp: number };
+export type AccessToken = { token: string; expiresOnTimestamp: number; accountLabel?: string };
 
 export async function getAccessTokenForVSCode(
     scopes: vscode.AuthenticationWWWAuthenticateRequest | string[] | string,
@@ -69,6 +69,7 @@ export async function getAccessTokenForVSCode(
     return session?.accessToken
         ? {
               token: session.accessToken,
+              accountLabel: session.account.label.trim() || undefined,
               // TODO: VS Code session tokens have no expiration time, should we limit this to 1h?
               expiresOnTimestamp: 0,
           }

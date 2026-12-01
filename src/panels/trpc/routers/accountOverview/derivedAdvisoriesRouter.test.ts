@@ -249,6 +249,7 @@ describe('account advisory acquisition', () => {
         async ({ locations, writeLocations }) => {
             vi.mocked(collectDerivedAdvisories).mockResolvedValueOnce({
                 advisories: [],
+                detectorCoverage: [],
                 logSource: { available: true },
                 metricSource: { available: true, failures: [] },
             });

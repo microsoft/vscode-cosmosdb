@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { type Detector } from './core/Detector';
+import { type DerivedAdvisoryRule } from './core/types';
 import { autoscaleCandidateDetector } from './detectors/AutoscaleCandidateDetector';
 import { autoscaleMaxOverProvisionedDetector } from './detectors/AutoscaleMaxOverProvisionedDetector';
 import { autoscaleToManualCandidateDetector } from './detectors/AutoscaleToManualCandidateDetector';
@@ -13,16 +14,29 @@ import { hotPartitionRiskDetector } from './detectors/HotPartitionRiskDetector';
 import { idleContainerDetector } from './detectors/IdleContainerDetector';
 import { indexingCostRiskDetector } from './detectors/IndexingCostRiskDetector';
 import { multiRegionWriteAntipatternDetector } from './detectors/MultiRegionWriteAntipatternDetector';
+import { nonThrottlingErrorsDetector } from './detectors/NonThrottlingErrorsDetector';
 import { overProvisioningDetector } from './detectors/OverProvisioningDetector';
+import { paidContinuousBackupDetector } from './detectors/PaidContinuousBackupDetector';
 import { partitionMergeCandidateDetector } from './detectors/PartitionMergeCandidateDetector';
+import { perRegionAutoscaleCandidateDetector } from './detectors/PerRegionAutoscaleCandidateDetector';
+import { reservedCapacityCandidateDetector } from './detectors/ReservedCapacityCandidateDetector';
 import { serverlessCandidateDetector } from './detectors/ServerlessCandidateDetector';
 import { serverlessThrottlingDetector } from './detectors/ServerlessThrottlingDetector';
 import { shardKeyMisalignmentDetector } from './detectors/ShardKeyMisalignmentDetector';
 import { sharedThroughputStarvationDetector } from './detectors/SharedThroughputStarvationDetector';
 import { storageGrowthRiskDetector } from './detectors/StorageGrowthRiskDetector';
 import { storageSkewRiskDetector } from './detectors/StorageSkewRiskDetector';
+import { throttlingByOperationDetector } from './detectors/ThrottlingByOperationDetector';
 import { uncontrolledIngestionDetector } from './detectors/UncontrolledIngestionDetector';
 import { underProvisioningDetector } from './detectors/UnderProvisioningDetector';
+
+/** These rules evaluate the existing ARM snapshot without requiring workload or log collection. */
+export const CONFIGURATION_ONLY_RULES: readonly DerivedAdvisoryRule[] = [
+    'ExpensiveConsistency',
+    'MultiRegionWriteAntipattern',
+    'PaidContinuousBackup',
+    'PerRegionAutoscaleCandidate',
+];
 
 /**
  * Every derived-advisory detector, in evaluation order. Supersession (ShardKeyMisalignment supersedes
@@ -49,4 +63,9 @@ export const DETECTORS: readonly Detector[] = [
     crossPartitionQueryDetector,
     uncontrolledIngestionDetector,
     sharedThroughputStarvationDetector,
+    paidContinuousBackupDetector,
+    nonThrottlingErrorsDetector,
+    throttlingByOperationDetector,
+    perRegionAutoscaleCandidateDetector,
+    reservedCapacityCandidateDetector,
 ];

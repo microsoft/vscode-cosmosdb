@@ -9,19 +9,20 @@ import type * as InventoryModule from '../inventory';
 import type * as RuTrendsModule from '../ruTrends';
 import type * as EngineModule from './engine';
 import type * as MetricsModule from './fetchers/metrics';
+import type * as PartitionEvidenceModule from './fetchers/partitionEvidence';
 
 vi.mock('../inventory', () => ({
     getSqlInventoryDetails: vi.fn(),
 }));
 
-vi.mock('../partitionHealth', async () => {
-    const { OVERVIEW_DEFAULTS } = await import('../healthPolicy');
-    return {
-        DEFAULT_PARTITION_THRESHOLDS: OVERVIEW_DEFAULTS.partition,
-        getPartitionHealth: vi.fn(),
-        getPartitionStorageSeries: vi.fn(),
-    };
-});
+vi.mock('../partitionHealth', () => ({
+    getPartitionStorageSeries: vi.fn(),
+}));
+
+vi.mock('./fetchers/partitionEvidence', async (importOriginal) => ({
+    ...(await importOriginal<typeof PartitionEvidenceModule>()),
+    getRegionalPartitionEvidence: vi.fn(),
+}));
 
 vi.mock('../ruTrends', async (importOriginal) => ({
     ...(await importOriginal<typeof RuTrendsModule>()),
@@ -30,7 +31,7 @@ vi.mock('../ruTrends', async (importOriginal) => ({
 }));
 
 vi.mock('./engine', () => ({
-    computeDerivedAdvisories: vi.fn(),
+    analyzeDerivedAdvisories: vi.fn(),
 }));
 
 vi.mock('./fetchers/logs', () => ({
@@ -55,38 +56,70 @@ vi.mock('./fetchers/metrics', () => ({
     getContainerPartitionCount: vi.fn(),
 }));
 
-import { CosmosDBManagementClient } from '@azure/arm-cosmosdb';
+import { CosmosDBManagementClient, type ThroughputSettingsGetResults } from '@azure/arm-cosmosdb';
 import { MonitorClient, type Response as MetricsResponse } from '@azure/arm-monitor';
+import { createHttpHeaders } from '@azure/core-rest-pipeline';
 import { getSqlInventoryDetails } from '../inventory';
-import { getPartitionHealth, getPartitionStorageSeries } from '../partitionHealth';
+import { getPartitionStorageSeries } from '../partitionHealth';
+import * as resourceAge from '../resourceAge';
 import { getRuTrends, getThrottleRate } from '../ruTrends';
 import { GB, pagedItems } from '../testFixtures';
 import { collectDerivedAdvisories } from './collect';
 import { DEFAULT_ADVISORY_THRESHOLDS, DIAGNOSTIC_POLICY } from './core/thresholds';
 import { type DerivedAdvisory, type DerivedAdvisoryRule } from './core/types';
-import { computeDerivedAdvisories } from './engine';
+import { analyzeDerivedAdvisories } from './engine';
 import {
+    fetchConsistencyReadRu,
     fetchCrossPartitionShapes,
     fetchSharedThroughputTraffic,
     fetchUncontrolledIngestion,
     probeCdbLogs,
+    selectDataPlaneSource,
 } from './fetchers/logs';
 import {
     getAccountConsumedRuShape,
+    getAccountRequestStatusCounts,
     getAutoscaleUtilization,
     getContainerIdlePeak,
     getContainerIndexingUsage,
     getContainerMergeStoragePeak,
     getContainerPartitionCount,
+    getThrottledOperationCounts,
 } from './fetchers/metrics';
+import { getRegionalPartitionEvidence } from './fetchers/partitionEvidence';
 
 beforeEach(() => {
+    vi.mocked(getAccountRequestStatusCounts).mockResolvedValue({ 200: 1000 });
+    vi.mocked(selectDataPlaneSource).mockResolvedValue({ source: 'CDBDataPlaneRequests', hasData: true });
     vi.mocked(probeCdbLogs).mockResolvedValue({ available: false, reason: 'noData' });
+    vi.mocked(getRegionalPartitionEvidence).mockResolvedValue({ regions: [] });
 });
 
 afterEach(() => {
+    vi.restoreAllMocks();
     vi.resetAllMocks();
 });
+
+function inventoryRow(
+    overrides: Partial<InventoryModule.InventoryContainerRow> = {},
+): InventoryModule.InventoryContainerRow {
+    return {
+        databaseId: 'private-db',
+        containerId: 'private-container',
+        throughputMode: 'dedicated',
+        throughputRU: 1000,
+        offerLevel: 'container',
+        offerThroughputMode: 'manual',
+        resourceCreatedAt: '2020-01-01T00:00:00.000Z',
+        partitionKeyPaths: [],
+        indexingMode: 'consistent',
+        excludedPathCount: 0,
+        userExcludedPathCount: 0,
+        compositeIndexCount: 0,
+        health: 'Healthy',
+        ...overrides,
+    };
+}
 
 function advisory(rule: DerivedAdvisoryRule, scope?: string): DerivedAdvisory {
     return {
@@ -131,6 +164,361 @@ function params(overrides: Partial<Parameters<typeof collectDerivedAdvisories>[0
 }
 
 describe('collectDerivedAdvisories parity wiring', () => {
+    it('keeps known offer checks partial when throughput inventory contains an unknown row', async () => {
+        const engine = await vi.importActual<typeof EngineModule>('./engine');
+        const known = inventoryRow();
+        const unknown = inventoryRow({
+            containerId: 'private-unknown',
+            throughputMode: 'unknown',
+            throughputRU: undefined,
+            offerLevel: 'none',
+            offerThroughputMode: 'unknown',
+            indexingMode: 'none',
+        });
+
+        vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
+        vi.mocked(getSqlInventoryDetails).mockResolvedValue({
+            rows: [known, unknown],
+            offers: [
+                {
+                    databaseId: known.databaseId,
+                    containerId: known.containerId,
+                    offerLevel: 'container',
+                    throughputMode: 'dedicated',
+                    offerThroughputMode: 'manual',
+                    throughputRU: 1000,
+                    resourceCreatedAt: known.resourceCreatedAt,
+                },
+            ],
+            databases: [known.databaseId],
+            throughputInventoryComplete: false,
+        });
+        vi.mocked(getContainerIdlePeak).mockResolvedValue(0);
+        vi.mocked(getContainerIndexingUsage).mockResolvedValue({ indexUsageBytes: 10, dataUsageBytes: 100 });
+        vi.mocked(getRuTrends).mockResolvedValue({
+            available: false,
+            reason: 'noData',
+            points: [],
+            provisionedPercent: 100,
+            timeRange: '7D',
+            generatedAt: 0,
+        });
+
+        const result = await collectDerivedAdvisories(params({ logsClient: undefined }));
+
+        expect(result.detectorCoverage).toHaveLength(24);
+        expect(result.detectorCoverage.find(({ rule }) => rule === 'IdleContainer')).toMatchObject({
+            status: 'partial',
+            evaluatedCount: 1,
+            matchedCount: 1,
+            insufficientDataCount: 0,
+            unavailableReasons: [],
+        });
+        expect(result.detectorCoverage.find(({ rule }) => rule === 'IndexingCostRisk')).toMatchObject({
+            status: 'evaluated',
+            evaluatedCount: 1,
+            unavailableReasons: [],
+        });
+        expect(result.advisories.some(({ rule }) => rule === 'IdleContainer')).toBe(true);
+        expect(JSON.stringify(result.detectorCoverage)).not.toContain('private-');
+    });
+
+    it.each([
+        'containerDate',
+        'offerDate',
+        'discoveredDate',
+        'accountFallback',
+        'sharedOfferDate',
+        'unknown',
+        'singleObservedHistory',
+        'idleFailure',
+    ] as const)('attributes age failures to the actual offer and container dependencies (%s)', async (state) => {
+        const engine = await vi.importActual<typeof EngineModule>('./engine');
+        const cosmosClient = new CosmosDBManagementClient({ getToken: async () => null }, 'sub');
+        const createdAt = '2020-01-01T00:00:00.000Z';
+        const shared = state === 'sharedOfferDate';
+        const row = inventoryRow({
+            throughputMode: shared ? 'shared' : 'dedicated',
+            offerLevel: shared ? 'database' : 'container',
+            resourceCreatedAt: state === 'containerDate' || state === 'idleFailure' ? createdAt : undefined,
+            offerCreatedAt: state === 'offerDate' ? createdAt : undefined,
+        });
+        const getAccount = vi.spyOn(cosmosClient.databaseAccounts, 'get');
+        const getContainerAge = vi.spyOn(resourceAge, 'getContainerCreatedAt');
+
+        vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
+        vi.mocked(getSqlInventoryDetails).mockResolvedValue({
+            rows: [row],
+            offers: [
+                {
+                    databaseId: row.databaseId,
+                    containerId: shared ? undefined : row.containerId,
+                    offerLevel: shared ? 'database' : 'container',
+                    throughputMode: shared ? 'shared' : 'dedicated',
+                    offerThroughputMode: 'manual',
+                    throughputRU: 1000,
+                    resourceCreatedAt: state === 'offerDate' || shared ? createdAt : undefined,
+                },
+            ],
+            databases: [row.databaseId],
+            throughputInventoryComplete: true,
+        });
+        if (state === 'accountFallback') {
+            getAccount.mockResolvedValue({ systemData: { createdAt: new Date(createdAt) } });
+        } else {
+            getAccount.mockRejectedValue(Object.assign(new Error('private-age-error'), { statusCode: 403 }));
+        }
+        if (state === 'accountFallback') {
+            getContainerAge.mockRejectedValue(
+                Object.assign(new Error('private-container-age-error'), { statusCode: 503 }),
+            );
+        } else {
+            getContainerAge.mockResolvedValue(state === 'discoveredDate' ? createdAt : undefined);
+        }
+        if (state === 'idleFailure') {
+            vi.mocked(getContainerIdlePeak).mockRejectedValue(
+                Object.assign(new Error('private-idle-error'), { statusCode: 403 }),
+            );
+        } else {
+            vi.mocked(getContainerIdlePeak).mockResolvedValue(0);
+        }
+        vi.mocked(getRuTrends).mockResolvedValue({
+            available: false,
+            reason: 'noData',
+            points: [],
+            provisionedPercent: 100,
+            timeRange: '7D',
+            generatedAt: 0,
+        });
+        vi.mocked(getContainerPartitionCount).mockResolvedValueOnce(state === 'singleObservedHistory' ? 1 : undefined);
+        const sampledSingle = state === 'singleObservedHistory';
+        vi.mocked(getRegionalPartitionEvidence).mockResolvedValue({
+            regions: [
+                {
+                    region: 'West',
+                    expected: sampledSingle ? 1 : 2,
+                    observed: sampledSingle ? 1 : 2,
+                    histories: new Map((sampledSingle ? ['0'] : ['0', '1']).map((id) => [id, new Map([[0, 20 * GB]])])),
+                    bucketMs: DIAGNOSTIC_POLICY.storageSkew.observation.bucketMs,
+                    issues: [],
+                },
+            ],
+        });
+        vi.mocked(getPartitionStorageSeries).mockResolvedValue({
+            available: true,
+            databaseId: row.databaseId,
+            containerId: row.containerId,
+            partitions: ['0', '1'].map((partitionId) => ({
+                partitionId,
+                samples:
+                    state === 'singleObservedHistory' && partitionId === '1' ? [] : [{ timestamp: 0, bytes: 20 * GB }],
+            })),
+            generatedAt: 0,
+        });
+
+        const result = await collectDerivedAdvisories(params({ cosmosClient, logsClient: undefined }));
+
+        const ageUnknown = ['accountFallback', 'unknown', 'singleObservedHistory'].includes(state);
+        const ageReadFailed = state === 'accountFallback';
+        expect(result.detectorCoverage.find(({ rule }) => rule === 'IdleContainer')).toMatchObject({
+            status:
+                state === 'idleFailure' || ageReadFailed
+                    ? 'unavailable'
+                    : ageUnknown
+                      ? 'insufficientData'
+                      : 'evaluated',
+            evaluatedCount: ageUnknown || state === 'idleFailure' ? 0 : 1,
+            insufficientDataCount: ageUnknown ? 1 : 0,
+            unavailableReasons: state === 'idleFailure' ? ['rbac'] : ageReadFailed ? ['noData'] : [],
+        });
+        expect(result.advisories.some(({ rule }) => rule === 'IdleContainer')).toBe(
+            !ageUnknown && state !== 'idleFailure',
+        );
+        expect(result.detectorCoverage.find(({ rule }) => rule === 'StorageSkewRisk')).toMatchObject({
+            status: shared ? 'notApplicable' : state === 'unknown' || sampledSingle ? 'partial' : 'evaluated',
+            evaluatedCount: shared || sampledSingle ? 0 : 1,
+            notApplicableCount: Number(sampledSingle),
+            unavailableReasons: state === 'unknown' || sampledSingle ? ['rbac'] : [],
+        });
+        expect(result.metricSource.available).toBe(false);
+        expect(result.metricSource.failures.filter(({ rule }) => rule === 'IdleContainer')).toEqual(
+            ageUnknown || state === 'idleFailure'
+                ? [
+                      {
+                          rule: 'IdleContainer',
+                          reason: state === 'idleFailure' ? 'rbac' : 'noData',
+                          scope: 'private-db/private-container',
+                      },
+                  ]
+                : [],
+        );
+    });
+
+    it('attributes redundant scoped age failures with a linear number of identity reads', async () => {
+        const engine = await vi.importActual<typeof EngineModule>('./engine');
+        const count = 64;
+        let identityReads = 0;
+        const identities = Array.from({ length: count }, (_, index) => ({
+            databaseId: 'private-db',
+            get containerId() {
+                identityReads++;
+                return `private-container-${index}`;
+            },
+        }));
+        const rows = identities.map((identity) => ({
+            ...inventoryRow({ resourceCreatedAt: undefined }),
+            get containerId() {
+                return identity.containerId;
+            },
+        }));
+        const offers = identities.map((identity) => ({
+            databaseId: identity.databaseId,
+            get containerId() {
+                return identity.containerId;
+            },
+            offerLevel: 'container' as const,
+            throughputMode: 'dedicated' as const,
+            offerThroughputMode: 'manual' as const,
+            throughputRU: 1000,
+        }));
+
+        vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
+        vi.mocked(getSqlInventoryDetails).mockResolvedValue({
+            rows,
+            offers,
+            databases: ['private-db'],
+            throughputInventoryComplete: true,
+        });
+        vi.spyOn(resourceAge, 'getContainerCreatedAt').mockRejectedValue({ statusCode: 503 });
+        vi.mocked(getContainerIdlePeak).mockResolvedValue(0);
+        vi.mocked(getRuTrends).mockResolvedValue({
+            available: false,
+            reason: 'noData',
+            points: [],
+            provisionedPercent: 100,
+            timeRange: '7D',
+            generatedAt: 0,
+        });
+
+        const result = await collectDerivedAdvisories(params({ logsClient: undefined }));
+
+        expect(result.detectorCoverage.find(({ rule }) => rule === 'IdleContainer')).toMatchObject({
+            status: 'unavailable',
+            evaluatedCount: 0,
+            insufficientDataCount: count,
+            unavailableReasons: ['noData'],
+        });
+        expect(result.metricSource.failures.filter(({ rule }) => rule === 'IdleContainer')).toHaveLength(count);
+        expect(identityReads).toBeLessThan(128 * count);
+    });
+
+    it.each([
+        [{ statusCode: 403 }, 'accessDenied', 'rbac'],
+        [{ code: 'AuthorizationFailed' }, 'accessDenied', 'rbac'],
+        [{ statusCode: 429 }, 'rateLimited', 'noData'],
+        [{ statusCode: 503 }, 'serviceError', 'noData'],
+        [{ name: 'TimeoutError' }, 'timeout', 'noData'],
+    ])('preserves inventory failure %j as backup cost %s', async (error, kind, reason) => {
+        const engine = await vi.importActual<typeof EngineModule>('./engine');
+        vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
+        vi.mocked(getSqlInventoryDetails).mockRejectedValue(error);
+        const defaults = params();
+        const result = await collectDerivedAdvisories(
+            params({
+                logsClient: undefined,
+                accountConfig: {
+                    ...defaults.accountConfig,
+                    accountName: 'acct-dev',
+                    backupPolicy: { type: 'Continuous', continuousTier: 'Continuous30Days' },
+                },
+                costContext: {
+                    subscriptionId: 'sub',
+                    resourceManagerEndpoint: 'https://management.azure.com',
+                    locationNames: ['East US'],
+                },
+            }),
+        );
+        const backup = result.advisories.find((finding) => finding.rule === 'PaidContinuousBackup');
+        expect(backup).toBeDefined();
+        expect(backup?.costEstimate).toBeUndefined();
+        expect(result.costSource).toEqual({
+            available: false,
+            failures: [{ operation: 'backup', kind }],
+        });
+        expect(result.detectorCoverage).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    rule: 'HotPartitionRisk',
+                    status: 'unavailable',
+                    evaluatedCount: 0,
+                    matchedCount: 0,
+                    unavailableReasons: [reason],
+                }),
+                expect.objectContaining({
+                    rule: 'PaidContinuousBackup',
+                    status: 'evaluated',
+                    evaluatedCount: 1,
+                    matchedCount: 1,
+                    unavailableReasons: [],
+                }),
+            ]),
+        );
+    });
+
+    it.each(['empty', 'incomplete', 'denied'] as const)(
+        'preserves the meaning of %s inventory in detector coverage',
+        async (inventoryState) => {
+            const engine = await vi.importActual<typeof EngineModule>('./engine');
+
+            vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
+            if (inventoryState === 'denied') {
+                vi.mocked(getSqlInventoryDetails).mockRejectedValue({ statusCode: 403 });
+            } else {
+                vi.mocked(getSqlInventoryDetails).mockResolvedValue({
+                    databases: [],
+                    rows: [],
+                    offers: [],
+                    throughputInventoryComplete: inventoryState === 'empty',
+                });
+            }
+
+            const result = await collectDerivedAdvisories(params({ isServerless: true, logsClient: undefined }));
+            const coverage = result.detectorCoverage.find(({ rule }) => rule === 'HotPartitionRisk');
+
+            expect(coverage).toMatchObject({
+                status:
+                    inventoryState === 'empty'
+                        ? 'notApplicable'
+                        : inventoryState === 'denied'
+                          ? 'unavailable'
+                          : 'insufficientData',
+                evaluatedCount: 0,
+                matchedCount: 0,
+                notApplicableCount: 0,
+                insufficientDataCount: 0,
+                unavailableReasons: inventoryState === 'denied' ? ['rbac'] : [],
+            });
+            expect(result.detectorCoverage.find(({ rule }) => rule === 'ServerlessCandidate')).toMatchObject({
+                status: 'notApplicable',
+                evaluatedCount: 0,
+            });
+        },
+    );
+
+    it.each([true, false])(
+        'reports reservation inventory failure only for provisioned accounts (serverless=%s)',
+        async (isServerless) => {
+            vi.mocked(getSqlInventoryDetails).mockRejectedValue({ statusCode: 403 });
+            vi.mocked(analyzeDerivedAdvisories).mockReturnValue({ advisories: [], detectorCoverage: [] });
+            const result = await collectDerivedAdvisories(params({ isServerless, logsClient: undefined }));
+            const failures = result.metricSource.failures.filter(
+                (failure) => failure.rule === 'ReservedCapacityCandidate',
+            );
+            expect(failures).toEqual(isServerless ? [] : [{ rule: 'ReservedCapacityCandidate', reason: 'rbac' }]);
+            expect(vi.mocked(analyzeDerivedAdvisories).mock.calls[0][0].scopeProvisionedRuTotal).toBeUndefined();
+        },
+    );
+
     it.each([true, false])(
         'uses the account capacity baseline only for complete throughput inventory (complete=%s)',
         async (throughputInventoryComplete) => {
@@ -149,7 +537,7 @@ describe('collectDerivedAdvisories parity wiring', () => {
                 ],
                 throughputInventoryComplete,
             });
-            vi.mocked(computeDerivedAdvisories).mockReturnValue([]);
+            vi.mocked(analyzeDerivedAdvisories).mockReturnValue({ advisories: [], detectorCoverage: [] });
             vi.mocked(getRuTrends).mockResolvedValue({
                 available: false,
                 reason: 'noData',
@@ -159,7 +547,7 @@ describe('collectDerivedAdvisories parity wiring', () => {
                 generatedAt: 0,
             });
             await collectDerivedAdvisories(params({ logsClient: undefined }));
-            const inputs = vi.mocked(computeDerivedAdvisories).mock.calls[0][0];
+            const inputs = vi.mocked(analyzeDerivedAdvisories).mock.calls[0][0];
             expect(inputs.scopeProvisionedRuTotal).toBe(throughputInventoryComplete ? 6000 : undefined);
             expect(inputs.manualProvisionedRuTotal === undefined || throughputInventoryComplete).toBe(true);
         },
@@ -186,7 +574,7 @@ describe('collectDerivedAdvisories parity wiring', () => {
         'quantifies regional capacity only for complete all-manual offers ($name)',
         async ({ complete, sharedAutoscale, dedicatedAutoscale, capacity }) => {
             const engine = await vi.importActual<typeof EngineModule>('./engine');
-            vi.mocked(computeDerivedAdvisories).mockImplementation(engine.computeDerivedAdvisories);
+            vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
             const offers: InventoryModule.InventoryThroughputOffer[] = [
                 {
                     databaseId: 'db',
@@ -248,7 +636,7 @@ describe('collectDerivedAdvisories parity wiring', () => {
                 }),
             );
 
-            const inputs = vi.mocked(computeDerivedAdvisories).mock.calls[0][0];
+            const inputs = vi.mocked(analyzeDerivedAdvisories).mock.calls[0][0];
             expect(inputs.scopeProvisionedRuTotal).toBe(complete ? 7000 : undefined);
             expect(inputs.manualRegionalCapacityRu).toBe(capacity);
             const finding = result.advisories.find((item) => item.rule === 'MultiRegionWriteAntipattern');
@@ -266,13 +654,455 @@ describe('collectDerivedAdvisories parity wiring', () => {
         },
     );
 
+    it.each([
+        { status: 200, autoscale: false },
+        { status: 403, autoscale: false },
+        { status: 200, autoscale: true },
+        { status: 403, autoscale: true },
+    ])(
+        'preserves production supersession and capacity findings with billing HTTP $status, autoscale=$autoscale',
+        async ({ status, autoscale }) => {
+            const engine = await vi.importActual<typeof EngineModule>('./engine');
+            vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
+            const row = {
+                databaseId: 'db',
+                containerId: 'items',
+                throughputMode: autoscale ? ('autoscale' as const) : ('dedicated' as const),
+                throughputRU: autoscale ? 10000 : 1000,
+                offerLevel: 'container' as const,
+                offerThroughputMode: autoscale ? ('autoscale' as const) : ('manual' as const),
+                resourceCreatedAt: '2020-01-01T00:00:00Z',
+                partitionKeyPaths: [],
+                indexingMode: 'none',
+                excludedPathCount: 0,
+                userExcludedPathCount: 0,
+                compositeIndexCount: 0,
+                health: 'Healthy' as const,
+            };
+            vi.mocked(getSqlInventoryDetails).mockResolvedValue({
+                rows: [row],
+                offers: [row],
+                databases: ['db'],
+                throughputInventoryComplete: true,
+            });
+            vi.mocked(getRuTrends).mockResolvedValue({
+                available: true,
+                points: Array.from({ length: 720 }, (_, timestamp) => ({ timestamp, ruPercent: 5, throttled: false })),
+                peakPercent: 5,
+                provisionedPercent: 100,
+                timeRange: '7D',
+                generatedAt: 0,
+            });
+            vi.mocked(getContainerIdlePeak).mockResolvedValue(0);
+            vi.mocked(getRegionalPartitionEvidence).mockRejectedValue(new Error('unavailable'));
+            vi.mocked(getPartitionStorageSeries).mockRejectedValue(new Error('unavailable'));
+            vi.mocked(getThrottleRate).mockResolvedValue({ ratePercent: 0, totalRequests: 1000, throttledRequests: 0 });
+            const cosmosClient = new CosmosDBManagementClient({ getToken: async () => null }, 'sub');
+            vi.spyOn(cosmosClient.databaseAccounts, 'get').mockResolvedValue({
+                systemData: { createdAt: new Date('2020-01-01T00:00:00Z') },
+            });
+            const send = vi.spyOn(cosmosClient.pipeline, 'sendRequest').mockImplementation(async (_http, request) => ({
+                request,
+                status,
+                headers: createHttpHeaders(),
+                bodyAsText: JSON.stringify({
+                    properties: {
+                        columns: [
+                            { name: 'Cost', type: 'Number' },
+                            { name: 'UsageQuantity', type: 'Number' },
+                            { name: 'MeterCategory', type: 'String' },
+                            { name: 'Meter', type: 'String' },
+                            { name: 'Currency', type: 'String' },
+                        ],
+                        rows: [[8, 1000, 'Azure Cosmos DB', '100 RU/s', 'EUR']],
+                    },
+                }),
+            }));
+            const result = await collectDerivedAdvisories(
+                params({
+                    cosmosClient,
+                    logsClient: undefined,
+                    costContext: {
+                        multiRegionWritesEnabled: false,
+                        writeRegionCount: 1,
+                        isServerless: false,
+                        freeTier: false,
+                        zoneRedundantRegionCount: 0,
+                        subscriptionId: 'sub',
+                        resourceManagerEndpoint: 'https://management.azure.com',
+                        locationNames: ['East US', 'West US'],
+                    },
+                }),
+            );
+            const idle = result.advisories.find((finding) => finding.rule === 'IdleContainer');
+            const sizing = result.advisories.find((finding) => finding.rule === 'OverProvisioning');
+            expect(idle?.evidence).toMatchObject({
+                provisionedRu: autoscale ? 10000 : 1000,
+                recoverableRu: 1000,
+                peakRuPerBucket: 0,
+                throughputMode: autoscale ? 'autoscale' : 'manual',
+            });
+            expect(sizing?.supersededBy).toBe(autoscale ? undefined : 'IdleContainer');
+            expect(sizing?.costEstimate).toBeUndefined();
+            const estimated = expect.objectContaining({
+                basis: 'customerAmortizedBill',
+                currency: 'EUR',
+                monthlyAmount: autoscale ? 175.2 : 116.8,
+                recoverableRu: 1000,
+            });
+            expect(idle?.costEstimate).toEqual(status === 200 ? estimated : undefined);
+            expect(result.costSource).toEqual(
+                status === 200
+                    ? { available: true, failures: [] }
+                    : { available: false, failures: [{ operation: 'throughput', kind: 'accessDenied' }] },
+            );
+            expect(send).toHaveBeenCalledOnce();
+        },
+    );
+
+    it('passes optional read-charge evidence through the production collector to the configuration finding', async () => {
+        const engine = await vi.importActual<typeof EngineModule>('./engine');
+        vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
+        vi.mocked(getSqlInventoryDetails).mockResolvedValue({
+            rows: [],
+            offers: [],
+            databases: [],
+            throughputInventoryComplete: true,
+        });
+        const readCharge = {
+            sourceTable: 'CDBDataPlaneRequests' as const,
+            sourceResolution: 'perRequest' as const,
+            observationStart: '2026-11-10T00:00:00Z',
+            observationEnd: '2026-11-11T00:00:00Z',
+            status: 'observed' as const,
+            readRequests: 50,
+            readRu: 400,
+        };
+        vi.mocked(fetchConsistencyReadRu).mockResolvedValue(readCharge);
+        const base = params();
+        const result = await collectDerivedAdvisories({
+            ...base,
+            accountConfig: { ...base.accountConfig, consistencyLevel: 'Strong' },
+        });
+        expect(fetchConsistencyReadRu).toHaveBeenCalledOnce();
+        expect(result.advisories.find((item) => item.rule === 'ExpensiveConsistency')?.evidence).toMatchObject({
+            readRuStatus: 'observed',
+            observedReadRequests: 50,
+            observedReadRu: 400,
+            upperBoundAvoidableReadRu: 200,
+        });
+    });
+
+    it.each([
+        ['Session', 2],
+        ['BoundedStaleness', 1],
+        [undefined, 2],
+    ] as const)(
+        'does not request optional read RU without a positive consistency finding: %s/%s',
+        async (consistencyLevel, regionCount) => {
+            vi.mocked(getSqlInventoryDetails).mockResolvedValue({
+                rows: [],
+                offers: [],
+                databases: [],
+                throughputInventoryComplete: true,
+            });
+            vi.mocked(analyzeDerivedAdvisories).mockReturnValue({ advisories: [], detectorCoverage: [] });
+            const base = params();
+            await collectDerivedAdvisories({
+                ...base,
+                accountConfig: { ...base.accountConfig, consistencyLevel, regionCount },
+            });
+            expect(fetchConsistencyReadRu).not.toHaveBeenCalled();
+        },
+    );
+
+    it('shares one account status read between DX-020/021 even when inventory is denied', async () => {
+        const engine = await vi.importActual<typeof EngineModule>('./engine');
+        vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
+        vi.mocked(getSqlInventoryDetails).mockRejectedValue({ statusCode: 403 });
+        vi.mocked(getAccountRequestStatusCounts).mockResolvedValue({ 200: 800, 404: 100, 429: 100 });
+        vi.mocked(getThrottledOperationCounts).mockResolvedValue({ Create: 100 });
+
+        const result = await collectDerivedAdvisories(params({ logsClient: undefined }));
+        expect(result.advisories.map((item) => item.rule)).toEqual(['NonThrottlingErrors', 'ThrottlingByOperation']);
+        expect(getAccountRequestStatusCounts).toHaveBeenCalledOnce();
+        expect(getThrottledOperationCounts).toHaveBeenCalledOnce();
+        expect(vi.mocked(getAccountRequestStatusCounts).mock.calls[0][2]).toBe(
+            vi.mocked(getThrottledOperationCounts).mock.calls[0][2],
+        );
+        expect(result.metricSource.failures).toContainEqual({ rule: 'ReservedCapacityCandidate', reason: 'rbac' });
+        expect(result.logSource.available).toBe(false);
+    });
+
+    it.each<{ statusCounts: Record<string, number> }>([
+        { statusCounts: { 200: 899, 429: 100 } },
+        { statusCounts: { 200: 9991, 429: 9 } },
+        { statusCounts: { 200: 1000 } },
+    ])('does not request an operation split below the DX-021 gates: %j', async ({ statusCounts }) => {
+        vi.mocked(getSqlInventoryDetails).mockResolvedValue({
+            rows: [],
+            offers: [],
+            databases: [],
+            throughputInventoryComplete: true,
+        });
+        vi.mocked(getAccountRequestStatusCounts).mockResolvedValue(statusCounts);
+        vi.mocked(analyzeDerivedAdvisories).mockReturnValue({ advisories: [], detectorCoverage: [] });
+        await collectDerivedAdvisories(params({ logsClient: undefined }));
+        expect(getThrottledOperationCounts).not.toHaveBeenCalled();
+    });
+
+    it('exposes below-threshold 429s without requesting operation metrics or issuing an alert', async () => {
+        const engine = await vi.importActual<typeof EngineModule>('./engine');
+        vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
+        vi.mocked(getAccountRequestStatusCounts).mockResolvedValue({ 200: 9901, 429: 99 });
+
+        const result = await collectDerivedAdvisories(params({ logsClient: undefined }));
+
+        expect(getThrottledOperationCounts).not.toHaveBeenCalled();
+        expect(result.advisories.some(({ rule }) => rule === 'ThrottlingByOperation')).toBe(false);
+        expect(result.throttlingObservation).toEqual({
+            totalRequests: 10_000,
+            totalThrottled: 99,
+            throttleRatePercent: 0.99,
+            attributionIncomplete: false,
+        });
+        expect(result.detectorCoverage.find(({ rule }) => rule === 'ThrottlingByOperation')).toMatchObject({
+            status: 'evaluated',
+            evaluatedCount: 1,
+            matchedCount: 0,
+            insufficientDataCount: 0,
+        });
+    });
+
+    it.each(['denied', 'empty', 'underreported', 'overreported'] as const)(
+        'preserves errors while reporting %s throttled-operation evidence as incomplete',
+        async (scenario) => {
+            const engine = await vi.importActual<typeof EngineModule>('./engine');
+            vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
+            vi.mocked(getSqlInventoryDetails).mockResolvedValue({
+                rows: [],
+                offers: [],
+                databases: [],
+                throughputInventoryComplete: true,
+            });
+            vi.mocked(getAccountRequestStatusCounts).mockResolvedValue({ 200: 800, 500: 100, 429: 100 });
+            if (scenario === 'denied') {
+                vi.mocked(getThrottledOperationCounts).mockRejectedValue({ statusCode: 403 });
+            } else {
+                vi.mocked(getThrottledOperationCounts).mockResolvedValue(
+                    scenario === 'empty' ? {} : { Create: scenario === 'underreported' ? 50 : 200 },
+                );
+            }
+            const result = await collectDerivedAdvisories(params({ logsClient: undefined }));
+            expect(result.advisories.map((item) => item.rule)).toEqual(['NonThrottlingErrors']);
+            expect(result.throttlingObservation).toEqual({
+                totalRequests: 1000,
+                totalThrottled: 100,
+                throttleRatePercent: 10,
+                attributionIncomplete: true,
+            });
+            expect(result.metricSource.failures).toContainEqual({
+                rule: 'ThrottlingByOperation',
+                reason: scenario === 'denied' ? 'rbac' : 'noData',
+                scope: undefined,
+            });
+            expect(result.detectorCoverage.find(({ rule }) => rule === 'ThrottlingByOperation')).toMatchObject({
+                status: scenario === 'denied' ? 'unavailable' : 'insufficientData',
+                evaluatedCount: 0,
+                matchedCount: 0,
+                insufficientDataCount: 1,
+                unavailableReasons: scenario === 'denied' ? ['rbac'] : [],
+            });
+        },
+    );
+
+    it('reports both account rules when status collection fails, without attempting operations', async () => {
+        vi.mocked(getSqlInventoryDetails).mockResolvedValue({
+            rows: [],
+            offers: [],
+            databases: [],
+            throughputInventoryComplete: true,
+        });
+        vi.mocked(getAccountRequestStatusCounts).mockRejectedValue({ statusCode: 403 });
+        vi.mocked(analyzeDerivedAdvisories).mockReturnValue({ advisories: [], detectorCoverage: [] });
+        const result = await collectDerivedAdvisories(params({ logsClient: undefined }));
+        expect(result.metricSource.failures).toEqual([
+            { rule: 'ReservedCapacityCandidate', reason: 'noData', scope: undefined },
+            { rule: 'NonThrottlingErrors', reason: 'rbac', scope: undefined },
+            { rule: 'ThrottlingByOperation', reason: 'rbac', scope: undefined },
+        ]);
+        expect(getThrottledOperationCounts).not.toHaveBeenCalled();
+    });
+
+    it.each([false, true])(
+        'uses one authoritative shared offer for reservation review; duplicate=%s',
+        async (duplicate) => {
+            const engine = await vi.importActual<typeof EngineModule>('./engine');
+            vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
+            const offer = {
+                databaseId: 'db',
+                throughputRU: 3000,
+                offerLevel: 'database',
+                throughputMode: 'shared',
+                offerThroughputMode: 'manual',
+                resourceCreatedAt: '2020-01-01T00:00:00.000Z',
+            } as const;
+            vi.mocked(getSqlInventoryDetails).mockResolvedValue({
+                rows: [],
+                offers: duplicate ? [offer, offer] : [offer],
+                databases: ['db'],
+                throughputInventoryComplete: true,
+            });
+            vi.mocked(getRuTrends).mockResolvedValue({
+                available: false,
+                points: [],
+                provisionedPercent: 100,
+                timeRange: '7D',
+                generatedAt: 0,
+            });
+            const result = await collectDerivedAdvisories(params({ logsClient: undefined }));
+            const reservations = result.advisories.filter((item) => item.rule === 'ReservedCapacityCandidate');
+            expect(reservations).toHaveLength(duplicate ? 0 : 1);
+            const inputs = vi.mocked(analyzeDerivedAdvisories).mock.calls[0][0];
+            expect(inputs.scopeProvisionedRuTotal).toBe(duplicate ? undefined : 3000);
+            expect(inputs.manualRegionalCapacityRu).toBe(duplicate ? undefined : 3000);
+            expect(result.metricSource.failures.some((failure) => failure.rule === 'ReservedCapacityCandidate')).toBe(
+                duplicate,
+            );
+        },
+    );
+
+    it.each<{
+        scope:
+            | 'container'
+            | 'shared database'
+            | 'empty database'
+            | 'unresolved container'
+            | 'container on shared database';
+        response?: ThroughputSettingsGetResults;
+        total?: number;
+    }>([
+        { scope: 'container', response: { resource: {} } },
+        { scope: 'container', response: {} },
+        { scope: 'shared database', response: { resource: {} } },
+        { scope: 'shared database', response: {} },
+        { scope: 'empty database', response: { resource: {} } },
+        { scope: 'empty database', response: {} },
+        { scope: 'unresolved container' },
+        { scope: 'container on shared database', response: {} },
+        { scope: 'container on shared database', response: { resource: {} } },
+        { scope: 'container', response: { resource: { throughput: 1000 } }, total: 4000 },
+        { scope: 'shared database', response: { resource: { throughput: 1000 } }, total: 4000 },
+        { scope: 'empty database', response: { resource: { throughput: 1000 } }, total: 4000 },
+        { scope: 'empty database', total: 3000 },
+    ])('requires complete ARM inventory for DX-023 and DX-008: %j', async ({ scope, response, total }) => {
+        const inventory = await vi.importActual<typeof InventoryModule>('../inventory');
+        const engine = await vi.importActual<typeof EngineModule>('./engine');
+        vi.mocked(getSqlInventoryDetails).mockImplementation(inventory.getSqlInventoryDetails);
+        vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
+        const missingOffer = Object.assign(new Error('Not found'), { statusCode: 404 });
+        const cosmosClient = new CosmosDBManagementClient({ getToken: async () => null }, 'sub');
+        vi.spyOn(cosmosClient.databaseAccounts, 'get').mockResolvedValue({
+            systemData: { createdAt: new Date('2020-01-01T00:00:00.000Z') },
+        });
+        vi.spyOn(cosmosClient.sqlResources, 'listSqlDatabases').mockImplementation(() =>
+            pagedItems([{ resource: { id: 'known-db' } }, { resource: { id: 'target-db' } }]),
+        );
+        vi.spyOn(cosmosClient.sqlResources, 'getSqlDatabaseThroughput').mockImplementation(
+            async (_rg, _account, database) => {
+                if (database !== 'target-db' || scope === 'container' || scope === 'unresolved container') {
+                    throw missingOffer;
+                }
+                if (scope === 'container on shared database') {
+                    return { resource: { throughput: 1000 } };
+                }
+                if (response === undefined) {
+                    throw missingOffer;
+                }
+                return response;
+            },
+        );
+        vi.spyOn(cosmosClient.sqlResources, 'listSqlContainers').mockImplementation((_rg, _account, database) =>
+            pagedItems(
+                database === 'known-db' || scope !== 'empty database'
+                    ? [
+                          {
+                              resource: { id: database === 'known-db' ? 'known' : 'target' },
+                              systemData: { createdAt: new Date('2020-01-01T00:00:00.000Z') },
+                          },
+                      ]
+                    : [],
+            ),
+        );
+        vi.spyOn(cosmosClient.sqlResources, 'getSqlContainerThroughput').mockImplementation(
+            async (_rg, _account, database) => {
+                if (database === 'known-db') {
+                    return { resource: { throughput: 3000 } };
+                }
+                if ((scope === 'container' || scope === 'container on shared database') && response !== undefined) {
+                    return response;
+                }
+                throw missingOffer;
+            },
+        );
+        vi.mocked(getRuTrends).mockResolvedValue({
+            available: true,
+            points: Array.from({ length: 24 }, (_, timestamp) => ({ timestamp, ruPercent: 10, throttled: false })),
+            peakPercent: 10,
+            provisionedPercent: 100,
+            timeRange: '7D',
+            generatedAt: 0,
+        });
+        vi.mocked(getContainerIdlePeak).mockResolvedValue(1000);
+        const result = await collectDerivedAdvisories(
+            params({
+                cosmosClient,
+                logsClient: undefined,
+                accountConfig: {
+                    accountName: 'acct-dev',
+                    regionCount: 2,
+                    writeRegionCount: 2,
+                    multiRegionWritesEnabled: true,
+                    api: API.Core,
+                    backupPolicy: { type: 'Periodic' },
+                    perRegionPerPartitionAutoscaleEnabled: true,
+                },
+            }),
+        );
+        const collectedInventory = await vi.mocked(getSqlInventoryDetails).mock.results[0].value;
+        expect(collectedInventory.throughputInventoryComplete).toBe(total !== undefined);
+        const inputs = vi.mocked(analyzeDerivedAdvisories).mock.calls[0][0];
+        expect(inputs.scopeProvisionedRuTotal).toBe(total);
+        expect(inputs.manualProvisionedRuTotal).toBe(total);
+        expect(inputs.manualRegionalCapacityRu).toBe(total);
+        expect(result.advisories.some((item) => item.rule === 'ReservedCapacityCandidate')).toBe(total !== undefined);
+        expect(
+            result.advisories.filter((item) => item.rule === 'OverProvisioning').map((item) => item.scope),
+        ).toContain('known-db/known');
+        const regional = result.advisories.find((item) => item.rule === 'MultiRegionWriteAntipattern');
+        expect(regional?.severity).toBe('Medium');
+        expect(regional?.evidence).toEqual(
+            total === undefined
+                ? undefined
+                : {
+                      regionalCapacityQuantified: true,
+                      configuredPerRegionRu: total,
+                      globalRegionalFootprintRu: total * 2,
+                      removableExtraRegionRu: total,
+                  },
+        );
+        expect(result.metricSource.failures.filter((failure) => failure.rule === 'ReservedCapacityCandidate')).toEqual(
+            total === undefined ? [{ rule: 'ReservedCapacityCandidate', reason: 'noData', scope: undefined }] : [],
+        );
+    });
+
     it.each(['none', 'NoNe', 'NONE'])(
         'skips DX-024 metric acquisition and coverage failures for %s indexing',
         async (indexingMode) => {
             const inventory = await vi.importActual<typeof InventoryModule>('../inventory');
             const engine = await vi.importActual<typeof EngineModule>('./engine');
             vi.mocked(getSqlInventoryDetails).mockImplementation(inventory.getSqlInventoryDetails);
-            vi.mocked(computeDerivedAdvisories).mockImplementation(engine.computeDerivedAdvisories);
+            vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
             const cosmosClient = new CosmosDBManagementClient({ getToken: async () => null }, 'sub');
             vi.spyOn(cosmosClient.databaseAccounts, 'get').mockResolvedValue({});
             vi.spyOn(cosmosClient.sqlResources, 'listSqlDatabases').mockImplementation(() =>
@@ -281,7 +1111,7 @@ describe('collectDerivedAdvisories parity wiring', () => {
             vi.spyOn(cosmosClient.sqlResources, 'listSqlContainers').mockImplementation(() =>
                 pagedItems([{ resource: { id: 'disabled', indexingPolicy: { indexingMode } } }]),
             );
-            vi.mocked(getThrottleRate).mockResolvedValue({ ratePercent: 0, totalRequests: 0 });
+            vi.mocked(getThrottleRate).mockResolvedValue({ ratePercent: 0, totalRequests: 0, throttledRequests: 0 });
             vi.mocked(getContainerIndexingUsage).mockRejectedValue({ statusCode: 403 });
 
             const result = await collectDerivedAdvisories(
@@ -291,24 +1121,31 @@ describe('collectDerivedAdvisories parity wiring', () => {
             expect(result.metricSource.failures.filter((failure) => failure.rule === 'IndexingCostRisk')).toEqual([]);
             expect(getContainerIndexingUsage).not.toHaveBeenCalled();
             expect(result.advisories.filter((item) => item.rule === 'IndexingCostRisk')).toEqual([]);
-            expect(vi.mocked(computeDerivedAdvisories).mock.calls[0][0].indexing).toEqual([]);
+            expect(result.detectorCoverage.find(({ rule }) => rule === 'IndexingCostRisk')).toMatchObject({
+                status: 'notApplicable',
+                notApplicableCount: 1,
+                evaluatedCount: 0,
+                insufficientDataCount: 0,
+                unavailableReasons: [],
+            });
         },
     );
 
-    it.each<{ indexingMode: string | undefined; outcome: 'positive' | 'empty' | 'denied' }>([
+    it.each<{ indexingMode: string | undefined; outcome: 'positive' | 'empty' | 'denied' | 'transient' }>([
         { indexingMode: 'consistent', outcome: 'positive' },
         { indexingMode: 'lazy', outcome: 'positive' },
         { indexingMode: undefined, outcome: 'positive' },
         { indexingMode: 'unknown', outcome: 'positive' },
         { indexingMode: 'consistent', outcome: 'empty' },
         { indexingMode: 'consistent', outcome: 'denied' },
+        { indexingMode: 'consistent', outcome: 'transient' },
     ])(
         'preserves DX-024 $outcome results for $indexingMode indexing beside a disabled container',
         async ({ indexingMode, outcome }) => {
             const inventory = await vi.importActual<typeof InventoryModule>('../inventory');
             const engine = await vi.importActual<typeof EngineModule>('./engine');
             vi.mocked(getSqlInventoryDetails).mockImplementation(inventory.getSqlInventoryDetails);
-            vi.mocked(computeDerivedAdvisories).mockImplementation(engine.computeDerivedAdvisories);
+            vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
             const cosmosClient = new CosmosDBManagementClient({ getToken: async () => null }, 'sub');
             vi.spyOn(cosmosClient.databaseAccounts, 'get').mockResolvedValue({});
             vi.spyOn(cosmosClient.sqlResources, 'listSqlDatabases').mockImplementation(() =>
@@ -320,9 +1157,11 @@ describe('collectDerivedAdvisories parity wiring', () => {
                     { resource: { id: 'eligible', indexingPolicy: { indexingMode } } },
                 ]),
             );
-            vi.mocked(getThrottleRate).mockResolvedValue({ ratePercent: 0, totalRequests: 0 });
-            if (outcome === 'denied') {
-                vi.mocked(getContainerIndexingUsage).mockRejectedValue({ statusCode: 403 });
+            vi.mocked(getThrottleRate).mockResolvedValue({ ratePercent: 0, totalRequests: 0, throttledRequests: 0 });
+            if (outcome === 'denied' || outcome === 'transient') {
+                vi.mocked(getContainerIndexingUsage).mockRejectedValue({
+                    statusCode: outcome === 'denied' ? 403 : 503,
+                });
             } else {
                 vi.mocked(getContainerIndexingUsage).mockResolvedValue(
                     outcome === 'positive' ? { indexUsageBytes: 60, dataUsageBytes: 100 } : {},
@@ -353,6 +1192,14 @@ describe('collectDerivedAdvisories parity wiring', () => {
                           },
                       ],
             );
+            expect(result.detectorCoverage.find(({ rule }) => rule === 'IndexingCostRisk')).toMatchObject({
+                status: outcome === 'positive' ? 'evaluated' : 'partial',
+                evaluatedCount: outcome === 'positive' ? 1 : 0,
+                matchedCount: outcome === 'positive' ? 1 : 0,
+                notApplicableCount: 1,
+                unavailableReasons:
+                    outcome === 'positive' || outcome === 'empty' ? [] : [outcome === 'denied' ? 'rbac' : 'noData'],
+            });
         },
     );
 
@@ -378,7 +1225,7 @@ describe('collectDerivedAdvisories parity wiring', () => {
             const inventory = await vi.importActual<typeof InventoryModule>('../inventory');
             const engine = await vi.importActual<typeof EngineModule>('./engine');
             vi.mocked(getSqlInventoryDetails).mockImplementation(inventory.getSqlInventoryDetails);
-            vi.mocked(computeDerivedAdvisories).mockImplementation(engine.computeDerivedAdvisories);
+            vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
             const indexingPolicy = {
                 indexingMode: 'consistent',
                 includedPaths: [{ path: '/*' }],
@@ -393,7 +1240,7 @@ describe('collectDerivedAdvisories parity wiring', () => {
             vi.spyOn(cosmosClient.sqlResources, 'listSqlContainers').mockImplementation(() =>
                 pagedItems([{ resource: { id: 'events', indexingPolicy } }]),
             );
-            vi.mocked(getThrottleRate).mockResolvedValue({ ratePercent: 0, totalRequests: 0 });
+            vi.mocked(getThrottleRate).mockResolvedValue({ ratePercent: 0, totalRequests: 0, throttledRequests: 0 });
             vi.mocked(getContainerIndexingUsage).mockResolvedValue({ indexUsageBytes, dataUsageBytes });
 
             const result = await collectDerivedAdvisories(
@@ -409,7 +1256,7 @@ describe('collectDerivedAdvisories parity wiring', () => {
                 expect.any(Number),
             );
             expect(getRuTrends).not.toHaveBeenCalled();
-            expect(getPartitionHealth).not.toHaveBeenCalled();
+            expect(getRegionalPartitionEvidence).not.toHaveBeenCalled();
             const collectedInventory = await vi.mocked(getSqlInventoryDetails).mock.results[0].value;
             expect(collectedInventory.rows[0].excludedPathCount).toBe(paths.length);
             expect(indexingPolicy).toEqual(originalPolicy);
@@ -441,13 +1288,13 @@ describe('collectDerivedAdvisories parity wiring', () => {
         'collects idle and merge metrics for all twelve active containers without wildcard truncation: %s',
         async (scenario) => {
             const metrics = await vi.importActual<typeof MetricsModule>('./fetchers/metrics');
-            const { computeDerivedAdvisories: evaluate } = await vi.importActual<{
-                computeDerivedAdvisories: typeof computeDerivedAdvisories;
+            const { analyzeDerivedAdvisories: evaluate } = await vi.importActual<{
+                analyzeDerivedAdvisories: typeof analyzeDerivedAdvisories;
             }>('./engine');
             vi.mocked(getContainerIdlePeak).mockImplementation(metrics.getContainerIdlePeak);
             vi.mocked(getContainerPartitionCount).mockImplementation(metrics.getContainerPartitionCount);
             vi.mocked(getContainerMergeStoragePeak).mockImplementation(metrics.getContainerMergeStoragePeak);
-            vi.mocked(computeDerivedAdvisories).mockImplementation(evaluate);
+            vi.mocked(analyzeDerivedAdvisories).mockImplementation(evaluate);
             const rows = Array.from({ length: 12 }, (_, index) => ({
                 databaseId: `db${Math.floor(index / 6)}`,
                 containerId: `c${index % 6}`,
@@ -476,9 +1323,9 @@ describe('collectDerivedAdvisories parity wiring', () => {
                 timeRange: '7D',
                 generatedAt: 0,
             });
-            vi.mocked(getPartitionHealth).mockRejectedValue(new Error('unavailable'));
+            vi.mocked(getRegionalPartitionEvidence).mockRejectedValue(new Error('unavailable'));
             vi.mocked(getPartitionStorageSeries).mockRejectedValue(new Error('unavailable'));
-            vi.mocked(getThrottleRate).mockResolvedValue({ ratePercent: 0, totalRequests: 1000 });
+            vi.mocked(getThrottleRate).mockResolvedValue({ ratePercent: 0, totalRequests: 1000, throttledRequests: 0 });
             vi.mocked(getAccountConsumedRuShape).mockResolvedValue({ avgRuPerSec: 0, peakRuPerSec: 0, sampleCount: 0 });
             const monitorClient = new MonitorClient({ getToken: async () => null }, 'sub');
             let inFlight = 0;
@@ -554,7 +1401,7 @@ describe('collectDerivedAdvisories parity wiring', () => {
             const options = params({ monitorClient, logsClient: undefined });
             options.accountConfig = { ...options.accountConfig, backupPolicy };
             const result = await collectDerivedAdvisories(options);
-            const inputs = vi.mocked(computeDerivedAdvisories).mock.calls[0][0];
+            const inputs = vi.mocked(analyzeDerivedAdvisories).mock.calls[0][0];
             const missingIdle = scenario === 'access denied';
             const missingMerge =
                 scenario === 'missing partition count' ||
@@ -567,18 +1414,19 @@ describe('collectDerivedAdvisories parity wiring', () => {
             );
 
             const idleAdvisories = result.advisories.filter((item) => item.rule === 'IdleContainer');
-            const idleFinding = expect.objectContaining({
-                scope: 'db0/c0',
-                evidence: { peakRuPerBucket: 0, provisionedRu: 1000, recoverableRu: 1000 },
+            expect.soft(idleAdvisories).toEqual([]);
+            expect.soft(result.detectorCoverage.find(({ rule }) => rule === 'IdleContainer')).toMatchObject({
+                status: missingIdle || scenario === 'missing idle' ? 'partial' : 'evaluated',
+                evaluatedCount: missingIdle || scenario === 'missing idle' ? 11 : 12,
+                insufficientDataCount: scenario === 'missing idle' ? 1 : 0,
             });
-            expect.soft(idleAdvisories).toEqual(scenario === 'missing idle' ? [idleFinding] : []);
             expect.soft(inputs.idleContainers).toHaveLength(idleRows.length);
             for (const row of idleRows) {
                 expect.soft(inputs.idleContainers).toContainEqual(
                     expect.objectContaining({
                         databaseId: row.databaseId,
                         containerId: row.containerId,
-                        peakRuPerBucket: scenario === 'missing idle' && row === rows[0] ? 0 : 1000,
+                        peakRuPerBucket: scenario === 'missing idle' && row === rows[0] ? undefined : 1000,
                     }),
                 );
             }
@@ -601,12 +1449,20 @@ describe('collectDerivedAdvisories parity wiring', () => {
                     )
                     .toBe(fullFidelityChangeFeedEnabled === true ? 'blocked' : 'requiresValidation');
             }
-            expect.soft(list).toHaveBeenCalledTimes(rows.length * 3);
+            expect
+                .soft(
+                    list.mock.calls.filter(([, options]) =>
+                        ['TotalRequestUnits', 'PhysicalPartitionCount', 'DataUsage'].includes(
+                            options?.metricnames ?? '',
+                        ),
+                    ),
+                )
+                .toHaveLength(rows.length * 3);
             expect.soft(peakConcurrency).toBeGreaterThan(1);
             expect.soft(peakConcurrency).toBeLessThanOrEqual(5);
             expect.soft(list.mock.calls.every(([, options]) => !options?.filter?.includes("eq '*'"))).toBe(true);
             expect.soft(metricFailures).toEqual([
-                ...(missingIdle
+                ...(missingIdle || scenario === 'missing idle'
                     ? [
                           {
                               rule: 'IdleContainer',
@@ -629,10 +1485,10 @@ describe('collectDerivedAdvisories parity wiring', () => {
     );
 
     it('evaluates more than ten dedicated offers and excludes a known-young container in the real engine', async () => {
-        const { computeDerivedAdvisories: evaluate } = await vi.importActual<{
-            computeDerivedAdvisories: typeof computeDerivedAdvisories;
+        const { analyzeDerivedAdvisories: evaluate } = await vi.importActual<{
+            analyzeDerivedAdvisories: typeof analyzeDerivedAdvisories;
         }>('./engine');
-        vi.mocked(computeDerivedAdvisories).mockImplementation(evaluate);
+        vi.mocked(analyzeDerivedAdvisories).mockImplementation(evaluate);
         const rows = Array.from({ length: 12 }, (_, index) => ({
             databaseId: 'db',
             containerId: `c${index}`,
@@ -663,9 +1519,9 @@ describe('collectDerivedAdvisories parity wiring', () => {
             generatedAt: 0,
         });
         vi.mocked(getContainerIdlePeak).mockResolvedValue(1000);
-        vi.mocked(getPartitionHealth).mockRejectedValue(new Error('unavailable'));
+        vi.mocked(getRegionalPartitionEvidence).mockRejectedValue(new Error('unavailable'));
         vi.mocked(getPartitionStorageSeries).mockRejectedValue(new Error('unavailable'));
-        vi.mocked(getThrottleRate).mockResolvedValue({ ratePercent: 0, totalRequests: 1000 });
+        vi.mocked(getThrottleRate).mockResolvedValue({ ratePercent: 0, totalRequests: 1000, throttledRequests: 0 });
         vi.mocked(getContainerPartitionCount).mockResolvedValue(undefined);
         vi.mocked(getContainerMergeStoragePeak).mockResolvedValue(undefined);
         vi.mocked(getAccountConsumedRuShape).mockResolvedValue({ avgRuPerSec: 0, peakRuPerSec: 0, sampleCount: 0 });
@@ -758,6 +1614,7 @@ describe('collectDerivedAdvisories parity wiring', () => {
                     throughputMode: 'autoscale',
                     offerThroughputMode: 'autoscale',
                     throughputRU: 4000,
+                    resourceCreatedAt: '2026-01-10T00:00:00.000Z',
                 },
                 {
                     databaseId: 'db-manual',
@@ -789,23 +1646,25 @@ describe('collectDerivedAdvisories parity wiring', () => {
             databaseId === 'db-manual' ? 0 : 20,
         );
         vi.mocked(getContainerIndexingUsage).mockResolvedValue({ indexUsageBytes: 20, dataUsageBytes: 100 });
-        vi.mocked(getPartitionHealth).mockResolvedValue({
-            available: true,
-            mode: 'ru',
-            databaseId: 'db-manual',
-            containerId: 'manual-c',
-            tiles: [],
-            skewScore: 0,
-            topPartitionShare: 95,
-            maxSaturationPercent: 95,
-            minSaturationPercent: 50,
-            partitionCount: 2,
-            topN: 5,
-            generatedAt: 1,
+        vi.mocked(getRegionalPartitionEvidence).mockResolvedValue({
+            regions: [
+                {
+                    region: 'West',
+                    expected: 2,
+                    observed: 2,
+                    histories: new Map([
+                        ['0', new Map([[0, 95]])],
+                        ['1', new Map([[0, 70]])],
+                    ]),
+                    bucketMs: DIAGNOSTIC_POLICY.partitionSaturation.observation.bucketMs,
+                    issues: [],
+                },
+            ],
         });
         vi.mocked(getThrottleRate).mockImplementation(async (_client, _resource, _range, databaseId, containerId) => ({
             ratePercent: containerId === 'serverless-c' ? 6 : 2,
             totalRequests: databaseId === 'db-sls' ? 5000 : 3000,
+            throttledRequests: containerId === 'serverless-c' ? 300 : 60,
         }));
         vi.mocked(getPartitionStorageSeries).mockResolvedValue({
             available: true,
@@ -827,7 +1686,7 @@ describe('collectDerivedAdvisories parity wiring', () => {
             peakRuPerSec: 100,
             sampleCount: 50,
         });
-        vi.mocked(probeCdbLogs).mockResolvedValue({ available: true });
+        vi.mocked(probeCdbLogs).mockResolvedValue({ available: true, hasData: true });
         vi.mocked(fetchCrossPartitionShapes).mockImplementation(async (_logs, _account, databaseId, containerId) => ({
             databaseId,
             containerId,
@@ -848,29 +1707,22 @@ describe('collectDerivedAdvisories parity wiring', () => {
             sharedRu,
             collections: [],
         }));
-        vi.mocked(computeDerivedAdvisories).mockReturnValue([]);
+        vi.mocked(analyzeDerivedAdvisories).mockReturnValue({ advisories: [], detectorCoverage: [] });
 
         vi.mocked(getContainerMergeStoragePeak).mockImplementation(async (_client, _resource, databaseId) =>
             databaseId === 'db-manual' ? 100 : 200,
         );
 
         const result = await collectDerivedAdvisories(params());
-        const inputs = vi.mocked(computeDerivedAdvisories).mock.calls[0][0];
-        expect(getPartitionHealth).toHaveBeenCalledWith(
+        const inputs = vi.mocked(analyzeDerivedAdvisories).mock.calls[0][0];
+        expect(getRegionalPartitionEvidence).toHaveBeenCalledWith(
             expect.anything(),
             expect.any(String),
-            'ru',
-            DIAGNOSTIC_POLICY.partitionSaturation.observation.timeRange,
-            expect.any(String),
-            expect.any(String),
-            {
-                saturationPercent: DEFAULT_ADVISORY_THRESHOLDS.partitionSaturationPercent,
-                headroomPercent: DEFAULT_ADVISORY_THRESHOLDS.partitionHeadroomPercent,
-                skewBalanceRatio: DEFAULT_ADVISORY_THRESHOLDS.storageSkewBalanceRatio,
-                topN: 5,
-            },
+            'NormalizedRUConsumption',
             DIAGNOSTIC_POLICY.partitionSaturation.observation,
-            DIAGNOSTIC_POLICY.partitionSaturation.percentile,
+            expect.objectContaining({ databaseId: 'db-shared', offerLevel: 'database' }),
+            expect.any(Array),
+            expect.any(Number),
         );
 
         expect(inputs.manualThroughput).toEqual([
@@ -936,20 +1788,6 @@ describe('collectDerivedAdvisories parity wiring', () => {
             generatedAt: 1,
         });
         vi.mocked(getContainerIdlePeak).mockRejectedValue(new Error('idle failed'));
-        vi.mocked(getPartitionHealth).mockResolvedValue({
-            available: true,
-            mode: 'ru',
-            databaseId: 'db',
-            containerId: 'c',
-            tiles: [],
-            skewScore: 0,
-            topPartitionShare: 90,
-            maxSaturationPercent: 90,
-            minSaturationPercent: 20,
-            partitionCount: 2,
-            topN: 5,
-            generatedAt: 1,
-        });
         vi.mocked(getThrottleRate).mockRejectedValue(new Error('throttle failed'));
         vi.mocked(getPartitionStorageSeries).mockResolvedValue({
             available: true,
@@ -969,7 +1807,7 @@ describe('collectDerivedAdvisories parity wiring', () => {
             peakRuPerSec: 100,
             sampleCount: 50,
         });
-        vi.mocked(probeCdbLogs).mockResolvedValue({ available: true });
+        vi.mocked(probeCdbLogs).mockResolvedValue({ available: true, hasData: true });
         vi.mocked(fetchCrossPartitionShapes).mockResolvedValue({
             databaseId: 'db',
             containerId: 'c',
@@ -982,15 +1820,22 @@ describe('collectDerivedAdvisories parity wiring', () => {
             sharedRu: 1000,
             collections: [],
         });
-        vi.mocked(computeDerivedAdvisories).mockReturnValue([]);
+        vi.mocked(analyzeDerivedAdvisories).mockReturnValue({ advisories: [], detectorCoverage: [] });
 
         vi.mocked(getContainerMergeStoragePeak).mockRejectedValue(new Error('merge failed'));
 
         const result = await collectDerivedAdvisories(params());
-        const inputs = vi.mocked(computeDerivedAdvisories).mock.calls[0][0];
+        const inputs = vi.mocked(analyzeDerivedAdvisories).mock.calls[0][0];
 
         expect(inputs.idleContainers).toEqual([]);
-        expect(inputs.partitions).toEqual([]);
+        expect(inputs.partitions).toEqual([
+            expect.objectContaining({
+                regionalEvidence: { regions: [] },
+                totalRequests: undefined,
+                throttledRequests: undefined,
+                throttleRatePercent: undefined,
+            }),
+        ]);
         expect(inputs.partitionMerges).toEqual([]);
         expect(result.metricSource.available).toBe(false);
         expect(result.metricSource.failures).toEqual(
@@ -1010,7 +1855,7 @@ describe('collectDerivedAdvisories parity wiring', () => {
             peakRuPerSec: 20,
             sampleCount: 30,
         });
-        vi.mocked(probeCdbLogs).mockResolvedValue({ available: true });
+        vi.mocked(probeCdbLogs).mockResolvedValue({ available: true, hasData: true });
         vi.mocked(fetchCrossPartitionShapes).mockResolvedValue({
             databaseId: 'db',
             containerId: 'c',
@@ -1023,7 +1868,10 @@ describe('collectDerivedAdvisories parity wiring', () => {
             sharedRu: 1000,
             collections: [],
         });
-        vi.mocked(computeDerivedAdvisories).mockReturnValue([advisory('ExpensiveConsistency')]);
+        vi.mocked(analyzeDerivedAdvisories).mockReturnValue({
+            advisories: [advisory('ExpensiveConsistency')],
+            detectorCoverage: [],
+        });
 
         const result = await collectDerivedAdvisories(params({ logsClient: undefined }));
 

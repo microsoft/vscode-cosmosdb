@@ -9,7 +9,9 @@ import {
     type SqlDatabaseGetResults,
     type ThroughputSettingsGetResults,
 } from '@azure/arm-cosmosdb';
-import { getSystemCreatedAt } from './resourceAge';
+import { type ReadDiagnosticsResult } from '../accessRequirements';
+import { readItems, reportReadFailure } from './readDiagnostics';
+import { getSqlResourceExistedAt, getSystemCreatedAt, hasMalformedCreationTime } from './resourceAge';
 import { classifyUnavailable, type UnavailableReason } from './shared';
 
 // ─── Static databases/containers inventory ──────────────────────────────────────
@@ -56,7 +58,12 @@ export interface InventoryThroughputOffer {
     throughputMode: ThroughputMode;
     offerThroughputMode: Exclude<OfferThroughputMode, 'serverless' | 'unknown'>;
     throughputRU: number;
+    /** Database/container resource RID used to scope offer-level Monitor reads. */
+    ownerRid?: string;
     resourceCreatedAt?: string;
+    /** Latest possible creation time, from the resource's own ARM last-modified timestamp. */
+    resourceExistedAt?: string;
+    malformedCreationTime?: true;
 }
 
 export interface SqlInventoryDetails {
@@ -107,7 +114,9 @@ export async function getSqlInventoryDetails(
     let throughputInventoryComplete = true;
 
     const databases: SqlDatabaseGetResults[] = [];
-    for await (const db of client.sqlResources.listSqlDatabases(resourceGroup, accountName)) {
+    for await (const db of readItems('inventory', 'listSqlDatabases', () =>
+        client.sqlResources.listSqlDatabases(resourceGroup, accountName),
+    )) {
         databases.push(db);
     }
 
@@ -126,6 +135,7 @@ export async function getSqlInventoryDetails(
                 }
             } catch (err) {
                 if (!isNotFound(err)) {
+                    reportReadFailure('inventory', 'getSqlDatabaseThroughput', err, [databaseId]);
                     throw err;
                 }
             }
@@ -137,12 +147,20 @@ export async function getSqlInventoryDetails(
                 throughputMode: resolvedDatabaseOffer.mode,
                 offerThroughputMode: resolvedDatabaseOffer.offerThroughputMode,
                 throughputRU: resolvedDatabaseOffer.ru,
+                ...(db.resource?.rid && { ownerRid: db.resource.rid }),
                 resourceCreatedAt: databaseCreatedAt,
+                resourceExistedAt: getSqlResourceExistedAt(db),
+                ...(hasMalformedCreationTime(db) && { malformedCreationTime: true as const }),
             });
         }
 
         const containers: SqlContainerGetResults[] = [];
-        for await (const c of client.sqlResources.listSqlContainers(resourceGroup, accountName, databaseId)) {
+        for await (const c of readItems(
+            'inventory',
+            'listSqlContainers',
+            () => client.sqlResources.listSqlContainers(resourceGroup, accountName, databaseId),
+            [databaseId],
+        )) {
             containers.push(c);
         }
 
@@ -171,6 +189,7 @@ export async function getSqlInventoryDetails(
                     );
                 } catch (err) {
                     if (!isNotFound(err)) {
+                        reportReadFailure('inventory', 'getSqlContainerThroughput', err, [databaseId, containerId]);
                         throw err;
                     }
                 }
@@ -191,7 +210,10 @@ export async function getSqlInventoryDetails(
                             throughputMode,
                             offerThroughputMode,
                             throughputRU,
+                            ...(container.resource?.rid && { ownerRid: container.resource.rid }),
                             resourceCreatedAt: containerCreatedAt,
+                            resourceExistedAt: getSqlResourceExistedAt(container),
+                            ...(hasMalformedCreationTime(container) && { malformedCreationTime: true as const }),
                         });
                     }
                 } else {
@@ -245,7 +267,7 @@ export async function getSqlInventory(
 }
 
 /** The shaped inventory outcome the router surfaces: rows on success, or an explicit unavailable reason. */
-export interface InventoryResult {
+export interface InventoryResult extends ReadDiagnosticsResult {
     /** False when the ARM walk failed (for example a 403); pairs with {@link reason}. */
     available: boolean;
     /** When {@link available} is false, why the section could not load. See {@link UnavailableReason}. */

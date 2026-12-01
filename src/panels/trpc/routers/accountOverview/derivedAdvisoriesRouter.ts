@@ -9,15 +9,31 @@ import { ext } from '../../../../extensionVariables';
 import { createLogsOutputReporter } from '../../../accountOverview/logsOutput';
 import {
     collectDerivedAdvisories,
-    computeDerivedAdvisories,
+    analyzeDerivedAdvisories,
+    completeDetectorCoverage,
+    configurationFailures,
+    classifyPaidContinuousBackup,
     type AccountConfigInput,
     type DerivedAdvisoriesResult,
 } from '../../../accountOverview/services/advisories';
 import { DEFAULT_ADVISORY_THRESHOLDS } from '../../../accountOverview/services/advisories/core/thresholds';
-import { DETECTORS } from '../../../accountOverview/services/advisories/registry';
+import {
+    classifyLogsFailure,
+    type LogsDiagnostic,
+} from '../../../accountOverview/services/advisories/fetchers/logsDiagnostics';
+import { CONFIGURATION_ONLY_RULES, DETECTORS } from '../../../accountOverview/services/advisories/registry';
+import {
+    readRequest,
+    recordReadFailure,
+    reportMetricCoverage,
+    reportReadFailure,
+    reportUncaughtReadFailure,
+    reportUnavailableClient,
+} from '../../../accountOverview/services/readDiagnostics';
 import { classifyUnavailable, type UnavailableReason } from '../../../accountOverview/services/shared';
 import { type AccountOverviewRouterContext } from '../../appRouter';
 import { accountOverviewProcedure } from '../../trpc';
+import { readAccountData } from './readData';
 
 // ─── Zone: Client-side derived advisories ───────────────────────────────────────
 //
@@ -43,10 +59,35 @@ type AdvisoryAccountMetadata = Pick<
     };
 };
 
+function backupLocations(account: DatabaseAccountGetResults): {
+    locationNames: string[];
+    writeLocationNames?: string[];
+} {
+    if (account.locations !== undefined && account.locations !== null) {
+        return { locationNames: account.locations.map((location) => location?.locationName ?? '') };
+    }
+    if (!account.readLocations?.length || !account.writeLocations?.length) {
+        return { locationNames: [] };
+    }
+    return {
+        locationNames: account.readLocations.map((location) => location?.locationName ?? ''),
+        writeLocationNames: account.writeLocations.map((location) => location?.locationName ?? ''),
+    };
+}
+
 export async function getDerivedAdvisoriesForAccount(
     metadata: AdvisoryAccountMetadata,
 ): Promise<DerivedAdvisoriesResult> {
+    return readAccountData(metadata, 'metrics', async () => {
+        const result = await collectForAccount(metadata);
+        reportMetricCoverage(result.metricSource);
+        return result;
+    });
+}
+
+async function collectForAccount(metadata: AdvisoryAccountMetadata): Promise<DerivedAdvisoriesResult> {
     const account = metadata.databaseAccount as DatabaseAccountGetResults;
+    const locations = account.locations ?? account.readLocations ?? [];
     const fullFidelityChangeFeedEnabled = metadata.databaseAccount.enableAllVersionsAndDeletesChangeFeed;
     const api = tryGetExperience(account)?.api;
     const accountConfig: AccountConfigInput = {
@@ -75,9 +116,8 @@ export async function getDerivedAdvisoriesForAccount(
                 : undefined,
     };
     const advisoryThresholds = DEFAULT_ADVISORY_THRESHOLDS;
-    const configOnly = (reason: UnavailableReason): DerivedAdvisoriesResult => ({
-        available: true,
-        advisories: computeDerivedAdvisories(
+    const configOnly = (reason: UnavailableReason): DerivedAdvisoriesResult => {
+        const analysis = analyzeDerivedAdvisories(
             {
                 weeklyRuPercents: [],
                 hasManualThroughput: false,
@@ -88,22 +128,53 @@ export async function getDerivedAdvisoriesForAccount(
                 accountConfig,
             },
             advisoryThresholds,
-        ),
-        metricSource: {
+        );
+        const metricSource = {
             available: false,
-            failures: DETECTORS.filter(
-                ({ rule }) =>
-                    rule !== 'ExpensiveConsistency' &&
-                    rule !== 'MultiRegionWriteAntipattern' &&
-                    rule !== 'CrossPartitionQuery' &&
-                    rule !== 'ShardKeyMisalignment' &&
-                    rule !== 'UncontrolledIngestion' &&
-                    rule !== 'SharedThroughputStarvation',
-            ).map(({ rule }) => ({ rule, reason })),
-        },
-        logSource: { available: false, reason },
-        generatedAt: Date.now(),
-    });
+            failures: [
+                ...configurationFailures(accountConfig),
+                ...DETECTORS.filter(
+                    ({ rule }) =>
+                        !CONFIGURATION_ONLY_RULES.includes(rule) &&
+                        !(rule === 'ReservedCapacityCandidate' && metadata.isServerless) &&
+                        rule !== 'CrossPartitionQuery' &&
+                        rule !== 'ShardKeyMisalignment' &&
+                        rule !== 'UncontrolledIngestion' &&
+                        rule !== 'SharedThroughputStarvation',
+                ).map(({ rule }) => ({ rule, reason })),
+            ],
+        };
+        const logSource = { available: false, reason };
+
+        return {
+            available: true,
+            advisories: analysis.advisories,
+            metricSource,
+            logSource,
+            detectorCoverage: completeDetectorCoverage(analysis.detectorCoverage, {
+                metricSource,
+                logSource,
+                targetCounts: { ServerlessCandidate: metadata.isServerless ? 0 : 1 },
+            }),
+            ...(classifyPaidContinuousBackup(accountConfig).rootCause === 'nonprod_paid_continuous_backup' && {
+                costSource: {
+                    available: false,
+                    failures: [
+                        {
+                            operation: 'backup',
+                            kind:
+                                reason === 'unsupported'
+                                    ? 'unsupported'
+                                    : reason === 'rbac'
+                                      ? 'accessDenied'
+                                      : 'noData',
+                        },
+                    ],
+                },
+            }),
+            generatedAt: Date.now(),
+        };
+    };
 
     if (api !== API.Core) {
         return configOnly('unsupported');
@@ -111,31 +182,50 @@ export async function getDerivedAdvisoriesForAccount(
 
     try {
         const monitorClient = await metadata.getMonitorClient();
-        const cosmosClient = await metadata.getClient();
+        const cosmosClient = await readRequest('account', 'acquireClient', () => metadata.getClient());
         if (!monitorClient || !cosmosClient) {
+            reportUnavailableClient(!monitorClient ? 'metrics' : 'account');
             return configOnly('noData');
         }
         // A failed optional log client must not suppress metric-backed or configuration checks.
+        let logsClientFailure: Pick<LogsDiagnostic, 'kind' | 'reason'> | undefined;
         const logsClient = await metadata.getLogsQueryClient().catch((error: unknown) => {
-            ext.outputChannel.warn(
-                `[Account Overview] Log Analytics client unavailable: ${classifyUnavailable(error)}.`,
-            );
+            reportReadFailure('logs', 'logsClient', error);
+            logsClientFailure = classifyLogsFailure(error);
             return undefined;
         });
+        const logsOutput = createLogsOutputReporter((message) => ext.outputChannel.warn(message));
         const collected = await collectDerivedAdvisories({
             monitorClient,
             cosmosClient,
             logsClient,
-            onLogsDiagnostic: createLogsOutputReporter((message) => ext.outputChannel.warn(message)),
+            logsClientFailure,
+            onLogsDiagnostic: (diagnostic) => {
+                recordReadFailure('logs', diagnostic);
+                logsOutput(diagnostic);
+            },
             accountId: metadata.accountId,
             resourceGroup: metadata.resourceGroup,
             accountName: metadata.accountName,
             isServerless: metadata.isServerless,
             advisoryThresholds,
             accountConfig,
+            costContext: {
+                multiRegionWritesEnabled: account.enableMultipleWriteLocations,
+                writeRegionCount: account.writeLocations?.length,
+                freeTier: account.enableFreeTier,
+                isServerless: metadata.isServerless,
+                zoneRedundantRegionCount: locations.every((location) => typeof location.isZoneRedundant === 'boolean')
+                    ? locations.filter((location) => location.isZoneRedundant).length
+                    : undefined,
+                subscriptionId: metadata.subscription.subscriptionId,
+                resourceManagerEndpoint: metadata.subscription.environment.resourceManagerEndpointUrl,
+                ...backupLocations(account),
+            },
         });
         return { available: true, ...collected, generatedAt: Date.now() };
     } catch (error) {
+        reportUncaughtReadFailure('metrics', 'collection', error);
         return configOnly(classifyUnavailable(error));
     }
 }

@@ -65,11 +65,15 @@ Tab warning icons point to the **source** of a problem, not a copy of the overal
 
 - **Monitoring:** sustained account-wide throttling.
 - **Databases and Containers:** critical or warning container health.
-- **Advisories:** active alert severity or qualifying Azure Advisor recommendations.
+- **Advisories:** active alert severity, High/Medium-impact Azure Advisor recommendations in any category,
+  or visible High/Medium-severity Derived Advisories.
 
 A Critical container gives its tab a red indicator but raises the account only to Needs Attention.
 Warning-only containers give a yellow indicator without raising account health.
 Informational alerts and the extension's Derived Advisories do not escalate account health.
+The Advisories tab uses a yellow indicator for significant recommendations even when Health remains Healthy or Unknown.
+Low-impact/severity recommendations, superseded derived findings and session-dismissed findings do not add an indicator.
+Only High-impact Performance/Cost Advisor recommendations affect Health; the broader tab indication does not change that rule.
 
 ### Health and Status are different
 
@@ -215,6 +219,10 @@ unused or oversized throughput, possible capacity-mode changes, expensive config
 query fan-out and shared-throughput contention.
 
 Open a finding for its evidence and suggested action. Shared guidance appears before resource-specific details.
+If the extension measures HTTP 429 responses but cannot establish a capacity problem, expand **Observed
+throttling by resource** to see the measured counts, rates, and any reason a recommendation was withheld.
+This is separate from the account-wide throttling result. A regional skew finding with partial coverage is
+evidence to investigate in that region, not a diagnosis for every region or for a specific partition key.
 Dismissal hides that finding in the current dashboard; it does not fix the resource or dismiss an Azure alert.
 Dismissals survive Refresh but reset when the dashboard is remounted.
 

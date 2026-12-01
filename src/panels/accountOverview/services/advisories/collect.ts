@@ -299,7 +299,8 @@ export async function collectDerivedAdvisories(
     const scopeProvisionedRuTotal =
         inventory.value?.throughputInventoryComplete !== true || invalidOfferScopes.size > 0
             ? undefined
-            : offerTargets.reduce((sum, offer) => sum + offer.throughputRU, 0);
+            : offerTargets.reduce<number | undefined>((sum, offer) => (sum ?? 0) + offer.throughputRU, undefined);
+
     const manualObservation = DIAGNOSTIC_POLICY.overProvisioning.observation;
     const saturationObservation = DIAGNOSTIC_POLICY.partitionSaturation.observation;
     const storageObservation = DIAGNOSTIC_POLICY.storageGrowth.observation;

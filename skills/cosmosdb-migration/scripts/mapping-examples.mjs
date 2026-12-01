@@ -4,9 +4,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { encodeSourceIdentity, resolveItemId } from './identity-mapping.mjs';
 import { isPartitionKeyValue, readPartitionKeyValue } from './partition-key-values.mjs';
 import { directIdentityField, entitySource, isFieldPathPrefix, resolveField, sourceRefs, validateFieldPath } from './source-contract.mjs';
-import { isValidTtl } from './validate-cosmos-model.mjs';
+import { classifyItemIdentity, isValidTtl } from './validate-cosmos-model.mjs';
 
-export const DOCUMENT_MAPPING_VERSION = 4;
+export const DOCUMENT_MAPPING_VERSION = 5;
 const SYSTEM_FIELDS = new Set(['id', 'docType', '_rid', '_self', '_etag', '_attachments', '_ts']);
 const DOCUMENT_MODES = new Set(['preserve', 'reshape', 'projection']);
 const WORKLOAD_EVIDENCE = new Set([
@@ -315,6 +315,18 @@ export function executeBehaviorExample(example) {
     throw new Error('Unsupported behavior example; this helper does not execute application hooks');
 }
 
+function replayExpirationMapping(mapping, sources, inventory) {
+    const inputs = mapping.inputs.map(reference => {
+        const source = Object.hasOwn(sources ?? {}, reference.dataset) ? sources[reference.dataset] : undefined;
+        if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('Expiration evidence requires source records for mapping inputs');
+        assertJson(source);
+        const dataset = inventory.datasets.find(entry => entry.id === reference.dataset);
+        if (!dataset) throw new Error('Unknown expiration source dataset');
+        return readFieldValue(source, resolveField(dataset, reference.field).path);
+    });
+    return executeFieldMapping(mapping, inputs, inventory);
+}
+
 function validateExpirationExamples(semantic, examples, inventory, models, evidence) {
     if (!['fixed', 'sliding'].includes(semantic.expirationBasis)) throw new Error('Preserved expiration requires a fixed or sliding source deadline');
     const declaredTargets = (evidence.sourceDispositions ?? [])
@@ -334,7 +346,16 @@ function validateExpirationExamples(semantic, examples, inventory, models, evide
         if (!target || target.entity.isEmbeddedOnly || !isValidTtl(target.container.defaultTtl)) throw new Error('Expiration requires a standalone target with TTL enabled');
         const documents = evidence.documentMappings?.find(matchesTarget);
         const identities = evidence.identityExamples.find(matchesTarget);
-        const mapping = evidence.fieldMappings.find(entry => matchesTarget(entry) && entry.target === 'ttl');
+        const mappings = evidence.fieldMappings.filter(matchesTarget);
+        const mapping = mappings.find(entry => entry.target === 'ttl');
+        const identityColumns = [...(target.entity.idTemplate ?? '').matchAll(/\{([^{}]+)\}/gu)].map(match => match[1]);
+        const routeTargets = new Set([
+            ...target.container.partitionKeys.map(key => key.path.slice(1)),
+            ...target.entity.attributes.filter(attribute => attribute.target !== 'id' &&
+                (target.entity.identity?.fields?.some(reference =>
+                    attribute.source?.dataset === reference.dataset && attribute.source?.field === reference.field) ||
+                    identityColumns.includes(attribute.source?.column))).map(attribute => attribute.target),
+        ]);
         const { backfill, update } = example.input ?? {};
         if (example.operation !== 'ttl-relative' || !isDeepStrictEqual(example.expected, { equivalent: true }) ||
             !backfill || !update || update.lastModifiedSeconds <= backfill.lastModifiedSeconds ||
@@ -351,22 +372,29 @@ function validateExpirationExamples(semantic, examples, inventory, models, evide
             const override = Object.hasOwn(item, 'ttl');
             if (!documents && (mapping || override)) {
                 if (!mapping) throw new Error('Item ttl is not supported by an executable field mapping');
-                const inputs = mapping.inputs.map(reference => {
-                    const source = Object.hasOwn(identityCase.sources ?? {}, reference.dataset)
-                        ? identityCase.sources[reference.dataset] : undefined;
-                    if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('Expiration evidence requires source records for TTL mapping inputs');
-                    assertJson(source);
-                    const dataset = inventory.datasets.find(entry => entry.id === reference.dataset);
-                    if (!dataset) throw new Error('Unknown expiration source dataset');
-                    return readFieldValue(source, resolveField(dataset, reference.field).path);
-                });
-                if (!isDeepStrictEqual(executeFieldMapping(mapping, inputs, inventory),
+                if (!isDeepStrictEqual(replayExpirationMapping(mapping, identityCase.sources, inventory),
                     override ? valueState(item.ttl) : missing)) throw new Error('Item ttl does not match the mapping replay for its source inputs');
             }
             const ttl = override ? item.ttl : target.container.defaultTtl;
             if (!isValidTtl(ttl) || ttl === -1 || stage.lastModifiedSeconds + ttl !== stage.sourceExpiresAtSeconds) throw new Error('Required source expiration is not preserved');
             const id = documents ? item.id : identityCase.id;
-            return [id, ...target.container.partitionKeys.map(key => readPartitionKeyValue(item, key.path))];
+            const route = [id, ...target.container.partitionKeys.map(key => readPartitionKeyValue(item, key.path))];
+            if (!documents) {
+                const replayed = {};
+                for (const fieldMapping of mappings.filter(entry => routeTargets.has(entry.target))) {
+                    const result = replayExpirationMapping(fieldMapping, identityCase.sources, inventory);
+                    if (result.state === 'array') throw new Error('Expiration route mappings must produce JSON values');
+                    if (result.state === 'value') Object.defineProperty(replayed, fieldMapping.target, {
+                        value: result.value, enumerable: true, writable: true, configurable: true,
+                    });
+                }
+                replayed.docType = target.entity.docType;
+                if (classifyItemIdentity(target.entity) === 'generated-uuid') replayed.id = item.id;
+                replayed.id = resolveItemId(target.entity, replayed);
+                const sourceRoute = [replayed.id, ...target.container.partitionKeys.map(key => readPartitionKeyValue(replayed, key.path))];
+                if (!isDeepStrictEqual(sourceRoute, route)) throw new Error('Expiration target route does not match the mapping replay for its source inputs');
+            }
+            return route;
         });
         if (!isDeepStrictEqual(routes[0], routes[1])) throw new Error('Expiration examples must update the same target item');
         covered.add(target);

@@ -23,18 +23,18 @@ Define hotkeys as mappings between keyboard shortcuts and commands:
 
 ```typescript
 export const MyHotkeys: HotkeyMapping<MyHotkeyCommand>[] = [
-    {
-        key: 'f5',
-        command: 'ExecuteAction',
-        description: 'Execute action',
-        shortcutDisplay: { windows: 'F5', mac: 'F5' },
-    },
-    {
-        key: 'mod+s',
-        command: 'SaveAction',
-        description: 'Save changes',
-        shortcutDisplay: { windows: 'Ctrl+S', mac: '⌘S' },
-    }
+  {
+    key: 'f5',
+    command: 'ExecuteAction',
+    description: 'Execute action',
+    shortcutDisplay: { windows: 'F5', mac: 'F5' }
+  },
+  {
+    key: 'mod+s',
+    command: 'SaveAction',
+    description: 'Save changes',
+    shortcutDisplay: { windows: 'Ctrl+S', mac: '⌘S' }
+  }
 ] as const;
 ```
 
@@ -111,24 +111,21 @@ You can conditionally enable or disable hotkey handlers:
 
 ```typescript
 // Disable based on component state
-useCommandHotkey<MyHotkeyScope, MyHotkeyCommand>(
-    'editorScope',
-    'SaveAction',
-    handleSave,
-    { disabled: !isDirty || isProcessing }
-);
+useCommandHotkey<MyHotkeyScope, MyHotkeyCommand>('editorScope', 'SaveAction', handleSave, {
+  disabled: !isDirty || isProcessing
+});
 ```
 
 ## Displaying Hotkeys in UI
 
-Get the shortcut display text for tooltips or UI elements:
+Get the shortcut display text for tooltips or UI elements with the pure `getShortcutDisplay` helper
+(pass the scope's mapping array):
 
 ```typescript
-import { HotkeyCommandService } from '../../common/hotkeys';
+import { getShortcutDisplay } from '../../common/hotkeys';
 
 const shortcutText = useMemo(() => {
-    const title = HotkeyCommandService.getInstance<MyHotkeyScope, MyHotkeyCommand>()
-        .getShortcutDisplay('global', 'SaveAction');
+    const title = getShortcutDisplay(GlobalHotkeys, 'SaveAction');
     return title ? ` (${title})` : '';
 }, []);
 
@@ -143,18 +140,19 @@ return (
 ## Best Practices
 
 1. **Define Type Safety**:
+
    ```typescript
    export type MyHotkeyScope = 'global' | 'editorScope' | 'resultPanel';
    export type MyHotkeyCommand = 'Save' | 'Execute' | 'Cancel';
    ```
 
 2. **Organize by Component**:
-    - Keep hotkey definitions near the components that use them
-    - Group related hotkeys in the same scope
+   - Keep hotkey definitions near the components that use them
+   - Group related hotkeys in the same scope
 
 3. **Provide Consistent Experience**:
-    - Use platform-specific key displays (Windows/Mac)
-    - Follow VS Code keyboard shortcut conventions
+   - Use platform-specific key displays (Windows/Mac)
+   - Follow VS Code keyboard shortcut conventions
 
 4. **Prevent Event Propagation** when handling hotkeys to avoid triggering multiple actions
 

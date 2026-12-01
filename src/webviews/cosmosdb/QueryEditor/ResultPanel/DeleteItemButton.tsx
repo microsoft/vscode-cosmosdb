@@ -6,40 +6,39 @@
 import { DeleteRegular } from '@fluentui/react-icons';
 import * as l10n from '@vscode/l10n';
 import { useCallback, useMemo } from 'react';
-import { HotkeyCommandService, useCommandHotkey } from '../../../common/hotkeys';
+import { getShortcutDisplay, useCommandHotkey } from '../../../common/hotkeys';
 import { ToolbarOverflowButton } from '../../../common/ToolbarOverflow/ToolbarOverflowButton';
 import { type ToolbarOverflowItemProps } from '../../../common/ToolbarOverflow/ToolbarOverflowItem';
-import { type QueryEditorHotkeyCommand, type QueryEditorHotkeyScope } from '../QueryEditorHotkeys';
+import { type QueryEditorHotkeyCommand, type QueryEditorHotkeyScope, ResultPanelHotkeys } from '../QueryEditorHotkeys';
 import { useQueryEditorDispatcher, useQueryEditorState } from '../state/QueryEditorContext';
+import { getSelectedDocumentIds } from './getSelectedDocumentIds';
 
 export const DeleteItemButton = (props: ToolbarOverflowItemProps<HTMLButtonElement>) => {
     const state = useQueryEditorState();
     const dispatcher = useQueryEditorDispatcher();
+    const label = l10n.t('Delete item');
+    const selectedDocuments = useMemo(
+        () =>
+            getSelectedDocumentIds(state.selectedRows, state.currentQueryResult, state.partitionKey, state.deletedRows),
+        [state.selectedRows, state.currentQueryResult, state.partitionKey, state.deletedRows],
+    );
 
-    const executionId = state.currentExecutionId;
-    const isEditDisabled = !state.isEditMode || state.selectedRows.length === 0 || state.isExecuting;
-
-    const getSelectedDocuments = useCallback(() => {
-        return state.selectedRows.filter((rowIndex) => !state.currentQueryResult?.deletedDocuments.includes(rowIndex));
-    }, [state]);
+    const isEditDisabled =
+        !state.isConnected ||
+        state.isChangingConnection ||
+        !state.isEditMode ||
+        selectedDocuments.length === 0 ||
+        state.isExecuting;
 
     const deleteSelectedItem = useCallback(() => {
-        const selectedDocuments = getSelectedDocuments();
         if (selectedDocuments.length === 1) {
-            void dispatcher.deleteDocument(executionId, selectedDocuments[0]);
-        } else {
-            void dispatcher.deleteDocuments(executionId, selectedDocuments);
+            void dispatcher.deleteDocument(selectedDocuments[0], state.currentExecutionId);
+        } else if (selectedDocuments.length > 1) {
+            void dispatcher.deleteDocuments(selectedDocuments, state.currentExecutionId);
         }
-    }, [dispatcher, executionId, getSelectedDocuments]);
+    }, [dispatcher, selectedDocuments, state.currentExecutionId]);
 
-    const deleteItemHotkeyTooltip = useMemo(
-        () =>
-            HotkeyCommandService.getInstance<QueryEditorHotkeyScope, QueryEditorHotkeyCommand>().getShortcutDisplay(
-                'resultPanel',
-                'DeleteItem',
-            ),
-        [],
-    );
+    const deleteItemHotkeyTooltip = useMemo(() => getShortcutDisplay(ResultPanelHotkeys, 'DeleteItem'), []);
 
     useCommandHotkey<QueryEditorHotkeyScope, QueryEditorHotkeyCommand>(
         'resultPanel',
@@ -50,8 +49,8 @@ export const DeleteItemButton = (props: ToolbarOverflowItemProps<HTMLButtonEleme
 
     return (
         <ToolbarOverflowButton
-            ariaLabel={l10n.t('Delete selected item(s)')}
-            content={l10n.t('Delete item')}
+            ariaLabel={props.type === 'menuitem' ? label : l10n.t('Delete selected item(s)')}
+            content={label}
             disabled={isEditDisabled}
             icon={<DeleteRegular />}
             hotkey={deleteItemHotkeyTooltip}

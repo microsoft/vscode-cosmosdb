@@ -6,24 +6,21 @@
 import { CosmosClient, type CosmosClientOptions } from '@azure/cosmos';
 import { ManagedIdentityCredential } from '@azure/identity';
 import { appendExtensionUserAgent } from '@microsoft/vscode-azext-utils';
+import * as l10n from '@vscode/l10n';
 import { merge } from 'es-toolkit';
 import * as https from 'https';
 import * as vscode from 'vscode';
-import { l10n } from 'vscode';
 import { ext } from '../extensionVariables';
 import { type AccountInfo } from '../tree/cosmosdb/AccountInfo';
 import { AuthenticationMethod, getPreferredAuthenticationMethod } from './AuthenticationMethod';
-import {
-    getCosmosDBKeyCredential,
-    type CosmosDBCredential,
-    type CosmosDBEntraIdCredential,
-    type CosmosDBManagedIdentityCredential,
-} from './CosmosDBCredential';
+import { getCosmosDBKeyCredential, type CosmosDBCredential } from './CosmosDBCredential';
+import { createCosmosHttpClient } from './createCosmosHttpClient';
 import { isNoSqlQueryConnection, type NoSqlQueryConnection } from './NoSqlQueryConnection';
 import { getAccessTokenForVSCode } from './utils/azureSessionHelper';
 
 export type GetCosmosClientOptions = Partial<CosmosClientOptions> & {
     wwwAuthenticate?: string; // Optional challenge for EntraID authentication
+    isLlmTool?: boolean;
 };
 
 export function getCosmosClient(connection: NoSqlQueryConnection, options?: GetCosmosClientOptions): CosmosClient;
@@ -59,16 +56,13 @@ export function getCosmosClient(
         options = arg2 as GetCosmosClientOptions;
     } else {
         // Otherwise, it's an AccountInfo object
-        const accountInfo = arg1 as AccountInfo;
+        const accountInfo = arg1;
         endpoint = accountInfo.endpoint;
         credentials = accountInfo.credentials;
         isEmulator = accountInfo.isEmulator;
         options = arg2 as GetCosmosClientOptions;
     }
 
-    const vscodeStrictSSL: boolean | undefined = vscode.workspace
-        .getConfiguration()
-        .get<boolean>(ext.settingsKeys.vsCode.proxyStrictSSL);
     const enableEndpointDiscovery: boolean | undefined = vscode.workspace
         .getConfiguration()
         .get<boolean>(ext.settingsKeys.enableEndpointDiscovery);
@@ -78,13 +72,19 @@ export function getCosmosClient(
 
     const keyCred = getCosmosDBKeyCredential(credentials);
 
-    const agent = endpoint.startsWith('https:')
-        ? new https.Agent({ rejectUnauthorized: isEmulator ? !isEmulator : vscodeStrictSSL })
-        : undefined;
+    const { isLlmTool = false, ...clientOptions } = options ?? {};
+    const agent =
+        clientOptions.agent ??
+        (isEmulator && endpoint.startsWith('https:') ? new https.Agent({ rejectUnauthorized: false }) : undefined);
     const commonProperties: CosmosClientOptions = {
         endpoint,
-        userAgentSuffix: appendExtensionUserAgent(),
+        userAgentSuffix: `${appendExtensionUserAgent()}${isLlmTool ? '/llm-tool' : ''}`,
         agent: agent,
+        httpClient:
+            clientOptions.httpClient ??
+            (agent
+                ? undefined
+                : createCosmosHttpClient(vscode.workspace.getConfiguration('http').get('proxyStrictSSL') !== false)),
         connectionPolicy,
     };
 
@@ -115,17 +115,17 @@ export function getCosmosClient(
 
                             case AuthenticationMethod.entraId: {
                                 const { wwwAuthenticate } = options || {};
-                                return getAccessTokenForVSCode(
+                                return await getAccessTokenForVSCode(
                                     wwwAuthenticate
                                         ? { scopes: normalizedAuthScopes, wwwAuthenticate }
                                         : normalizedAuthScopes,
-                                    (credential as CosmosDBEntraIdCredential).tenantId,
+                                    credential.tenantId,
                                     { createIfNone: forcePrompt },
                                 );
                             }
 
                             case AuthenticationMethod.managedIdentity: {
-                                const { clientId } = credential as CosmosDBManagedIdentityCredential;
+                                const { clientId } = credential;
                                 const auth = new ManagedIdentityCredential({ clientId });
                                 return await auth.getToken(normalizedAuthScopes);
                             }
@@ -170,9 +170,7 @@ export function getCosmosClient(
                 }
 
                 // 3. Last resort - Try EntraID again with forced prompting
-                const entraIdCreds = credentials.filter(
-                    (cred) => cred.type === AuthenticationMethod.entraId,
-                ) as CosmosDBEntraIdCredential[];
+                const entraIdCreds = credentials.filter((cred) => cred.type === AuthenticationMethod.entraId);
 
                 if (entraIdCreds.length > 0) {
                     // Force prompt on Entra ID as last resort
@@ -196,7 +194,7 @@ export function getCosmosClient(
         throw Error(l10n.t('No credential available to create CosmosClient.'));
     }
 
-    return new CosmosClient(merge(options ?? {}, commonProperties));
+    return new CosmosClient(merge(clientOptions, commonProperties));
 }
 
 function normalizeCosmosScopes(scopes: string | string[]): string[] {

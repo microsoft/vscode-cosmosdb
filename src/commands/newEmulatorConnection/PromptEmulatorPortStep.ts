@@ -5,33 +5,20 @@
 
 import { AzureWizardPromptStep } from '@microsoft/vscode-azext-utils';
 import * as l10n from '@vscode/l10n';
-import { MongoExperience, type Experience } from '../../AzureDBExperiences';
-import { wellKnownEmulatorPassword } from '../../constants';
+import { wellKnownEmulatorPassword } from '../../cosmosdb/cosmosdb-shared-constants';
 import {
     NewEmulatorConnectionMode,
     type NewEmulatorConnectionWizardContext,
 } from './NewEmulatorConnectionWizardContext';
 
 export class PromptEmulatorPortStep extends AzureWizardPromptStep<NewEmulatorConnectionWizardContext> {
+    public id = 'cosmosDB.emulator.portStep';
     public hideStepCount: boolean = false;
 
     public async prompt(context: NewEmulatorConnectionWizardContext): Promise<void> {
-        let defaultPort: string;
-        let promptText: string;
-        let placeHolder: string | undefined;
-
-        switch (context.experience) {
-            case MongoExperience:
-                defaultPort = context.port ? context.port.toString() : '10255';
-                promptText = l10n.t('Enter the port number of the Emulator');
-                placeHolder = l10n.t('The default port: 10255');
-                break;
-            default:
-                defaultPort = context.port ? context.port.toString() : '8081';
-                placeHolder = l10n.t('The default port: 8081');
-                promptText = l10n.t('Enter the port number for the Azure Cosmos DB Emulator');
-                break;
-        }
+        const defaultPort = context.port ? context.port.toString() : '8081';
+        const placeHolder = l10n.t('The default port: 8081');
+        const promptText = l10n.t('Enter the port number for the Azure Cosmos DB Emulator');
 
         const port = await context.ui.showInputBox({
             prompt: promptText,
@@ -41,41 +28,33 @@ export class PromptEmulatorPortStep extends AzureWizardPromptStep<NewEmulatorCon
         });
 
         if (port && context.experience) {
-            context.port = Number(port);
-            context.connectionString = this.buildConnectionString(Number(port), context.experience);
+            const portNumber = Number(port.trim());
+            context.port = portNumber;
+            context.connectionString = `AccountEndpoint=https://localhost:${portNumber}/;AccountKey=${wellKnownEmulatorPassword};`;
         }
     }
 
     public shouldPrompt(context: NewEmulatorConnectionWizardContext): boolean {
-        // For Mongo and NoSQL, prompt if mode is Preconfigured
+        // For NoSQL, prompt if mode is Preconfigured
         return context.mode === NewEmulatorConnectionMode.Preconfigured;
     }
 
-    private validateInput(port: string | undefined): string | undefined {
+    public validateInput(port: string | undefined): string | undefined {
         port = port ? port.trim() : '';
 
         if (!port) {
             return l10n.t('Port number is required');
         }
 
-        const portNumber = parseInt(port, 10);
-        if (isNaN(portNumber)) {
-            return l10n.t('Port number must be a number');
+        if (!/^\d+$/.test(port)) {
+            return l10n.t('Port number must be an integer');
         }
 
+        const portNumber = Number(port);
         if (portNumber <= 0 || portNumber > 65535) {
             return l10n.t('Port number must be between 1 and 65535');
         }
 
         return undefined;
-    }
-
-    private buildConnectionString(port: number, experience: Experience): string | undefined {
-        switch (experience) {
-            case MongoExperience:
-                return `mongodb://localhost:${encodeURIComponent(wellKnownEmulatorPassword)}@localhost:${port}/?ssl=true&retrywrites=false`;
-            default:
-                return `AccountEndpoint=https://localhost:${port}/;AccountKey=${wellKnownEmulatorPassword};`;
-        }
     }
 }

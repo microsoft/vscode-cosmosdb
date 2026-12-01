@@ -5,6 +5,7 @@
 
 import * as l10n from '@vscode/l10n';
 import * as vscode from 'vscode';
+import { compareResourceIds } from '../../utils/strings';
 import { type TreeElement } from '../TreeElement';
 
 export type SortDirection = 'asc' | 'desc';
@@ -30,7 +31,11 @@ export interface Sortable {
      * @param propertyName The property name to sort by.
      * @returns A new array sorted by the specified property.
      */
-    sortItems: <U extends TreeElement>(items: U[], propertyName: string, sortDirection: SortDirection) => Promise<U[]>;
+    sortItems: <U extends TreeElement>(
+        items: U[],
+        propertyName: TreeItemStringProps,
+        sortDirection: SortDirection,
+    ) => Promise<U[]>;
     /**
      * Handles the sort command, allowing the user to select a property and direction for sorting.
      * This method should be called when the user triggers a sort action.
@@ -131,8 +136,8 @@ export function makeSortable<T extends TreeElement>(
                     }
                     return -1; // `b` is undefined, a comes first
                 }
-                // Compare the values as strings
-                const compareResult = String(a.value).localeCompare(String(b.value));
+                // Compare the values as strings, using the same ordering as the default sort
+                const compareResult = compareResourceIds(String(a.value), String(b.value));
                 return sortDirection === 'desc' ? -compareResult : compareResult;
             })
             .map(({ item }) => item); // Return the sorted items

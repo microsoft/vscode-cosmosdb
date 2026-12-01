@@ -8,21 +8,22 @@ import { parseError, type IActionContext } from '@microsoft/vscode-azext-utils';
 import { AzExtResourceType } from '@microsoft/vscode-azureresources-api';
 import { parse as parseJson } from '@prantlf/jsonlint';
 import * as l10n from '@vscode/l10n';
-import { EJSON, type Document } from 'bson';
 import * as fs from 'node:fs/promises';
 import * as vscode from 'vscode';
 import { validateDocumentId, validatePartitionKey } from '../../cosmosdb/utils/validateDocument';
 import { withClaimsChallengeHandling } from '../../cosmosdb/withClaimsChallengeHandling';
-import { ClustersClient } from '../../documentdb/ClustersClient';
 import { ext } from '../../extensionVariables';
-import { CosmosDBContainerResourceItem } from '../../tree/cosmosdb/CosmosDBContainerResourceItem';
-import { CollectionItem } from '../../tree/documentdb/CollectionItem';
+import { type CosmosDBContainerResourceItem } from '../../tree/cosmosdb/CosmosDBContainerResourceItem';
+import { isFabricTreeElement, type FabricTreeElement } from '../../tree/fabric-resources-view/FabricTreeElement';
+import { isTreeElement, type TreeElement } from '../../tree/TreeElement';
+import { isTreeElementWithContextValue } from '../../tree/TreeElementWithContextValue';
+import { isTreeElementWithExperience } from '../../tree/TreeElementWithExperience';
 import { pickAppResource } from '../../utils/pickItem/pickAppResource';
 import { getRootPath } from '../../utils/workspacUtils';
 
 export async function importDocuments(
     context: IActionContext,
-    selectedItem: vscode.Uri | CosmosDBContainerResourceItem | CollectionItem | undefined,
+    selectedItem: vscode.Uri | TreeElement | FabricTreeElement | undefined,
     uris: vscode.Uri[] | undefined,
 ): Promise<void> {
     if (selectedItem instanceof vscode.Uri) {
@@ -54,46 +55,60 @@ export async function importDocuments(
         ext.outputChannel.show();
     }
 
-    if (!selectedItem) {
-        selectedItem = await pickAppResource<CosmosDBContainerResourceItem | CollectionItem>(context, {
-            type: [AzExtResourceType.AzureCosmosDb, AzExtResourceType.MongoClusters],
-            expectedChildContextValue: ['treeItem.container', 'treeItem.collection'],
-        });
-    }
+    const element: TreeElement | undefined = isFabricTreeElement(selectedItem)
+        ? selectedItem?.element
+        : isTreeElement(selectedItem)
+          ? selectedItem
+          : await pickAppResource<CosmosDBContainerResourceItem>(context, {
+                type: [AzExtResourceType.AzureCosmosDb],
+                expectedChildContextValue: ['treeItem.container'],
+            });
 
-    if (!selectedItem) {
+    if (!element) {
         return undefined;
     }
 
-    context.telemetry.properties.experience = selectedItem.experience.api;
+    if (isTreeElementWithExperience(element)) {
+        context.telemetry.properties.experience = element.experience.api;
+    }
 
-    await ext.state.runWithTemporaryDescription(selectedItem.id, l10n.t('Importing…'), async () => {
-        await importDocumentsWithProgress(selectedItem, uris);
+    if (
+        !isTreeElementWithContextValue(element) ||
+        (!element.contextValue.includes('treeItem.container') && !element.contextValue.includes('treeItem.items'))
+    ) {
+        return undefined;
+    }
+
+    const containerElement = element as CosmosDBContainerResourceItem;
+    await ext.state.runWithTemporaryDescription(containerElement.id, l10n.t('Importing…'), async () => {
+        await importDocumentsWithProgress(containerElement, uris);
     });
 
-    ext.state.notifyChildrenChanged(selectedItem.id);
+    ext.state.notifyChildrenChanged(containerElement.id);
 }
 
 export async function importDocumentsWithProgress(
-    selectedItem: CosmosDBContainerResourceItem | CollectionItem,
+    selectedItem: CosmosDBContainerResourceItem,
     uris: vscode.Uri[],
 ): Promise<void> {
     const result = await vscode.window.withProgress(
         {
             location: vscode.ProgressLocation.Notification,
             title: l10n.t('Importing documents…'),
+            cancellable: true,
         },
         async (progress) => {
             progress.report({ increment: 0, message: l10n.t('Loading documents…') });
 
             const countUri = uris.length;
             const incrementUri = 50 / (countUri || 1);
+            const multiplierUri = incrementUri !== 0 && incrementUri < 1 ? Math.floor(1 / incrementUri) : 1;
             const documents: unknown[] = [];
             let hasErrors = false;
 
-            for (let i = 0, percent = 0; i < countUri; i++, percent += incrementUri) {
+            for (let i = 0; i < countUri; i++) {
                 progress.report({
-                    increment: Math.floor(percent),
+                    increment: Math.floor(i % multiplierUri === 0 ? incrementUri * multiplierUri : 0),
                     message: l10n.t('Loading document {num} of {countUri}', { num: i + 1, countUri }),
                 });
 
@@ -115,11 +130,14 @@ export async function importDocumentsWithProgress(
 
             const countDocuments = documents.length;
             const incrementDocuments = 50 / (countDocuments || 1);
+            const multiplierDocuments =
+                incrementDocuments !== 0 && incrementDocuments < 1 ? Math.floor(1 / incrementDocuments) : 1;
+
             let count = 0;
 
-            for (let i = 0, percent = 0; i < countDocuments; i++, percent += incrementDocuments) {
+            for (let i = 0; i < countDocuments; i++) {
                 progress.report({
-                    increment: Math.floor(percent),
+                    increment: Math.floor(i % multiplierDocuments === 0 ? incrementDocuments * multiplierDocuments : 0),
                     message: l10n.t('Importing document {num} of {countDocuments}', {
                         num: i + 1,
                         countDocuments,
@@ -168,63 +186,19 @@ async function askForDocuments(context: IActionContext): Promise<vscode.Uri[]> {
     if (rootPath) {
         openDialogOptions.defaultUri = vscode.Uri.file(rootPath);
     }
-    return await context.ui.showOpenDialog(openDialogOptions);
+    return context.ui.showOpenDialog(openDialogOptions);
 }
 
 async function parseAndValidateFile(
-    node: CosmosDBContainerResourceItem | CollectionItem,
+    node: CosmosDBContainerResourceItem,
     uri: vscode.Uri,
 ): Promise<{ documents: unknown[]; errors: string[] }> {
     try {
-        if (node instanceof CollectionItem) {
-            // await needs to catch the error here, otherwise it will be thrown to the caller
-            return await parseAndValidateFileForMongo(uri);
-        }
-
-        if (node instanceof CosmosDBContainerResourceItem) {
-            // await needs to catch the error here, otherwise it will be thrown to the caller
-            return await parseAndValidateFileForCosmosDB(uri, node.model.container.partitionKey);
-        }
+        // await needs to catch the error here, otherwise it will be thrown to the caller
+        return await parseAndValidateFileForCosmosDB(uri, node.model.container.partitionKey);
     } catch (e) {
         return { documents: [], errors: [parseError(e).message] };
     }
-
-    return { documents: [], errors: [l10n.t('Unknown error')] };
-}
-
-/**
- * @param uri - An array of `vscode.Uri` objects representing the file paths to the JSON documents.
- * EJSON is used to read documents that are supposed to be converted into BSON.
- * EJSON supports more datatypes and is specific to MongoDB. This is currently used for MongoDB clusters/vcore.
- * @returns A promise that resolves to an array of parsed documents as unknown objects.
- */
-async function parseAndValidateFileForMongo(uri: vscode.Uri): Promise<{ documents: unknown[]; errors: string[] }> {
-    const fileContent = await fs.readFile(uri.fsPath, 'utf8');
-    const parsed = EJSON.parse(fileContent) as unknown;
-    const errors: string[] = [];
-    const documents: unknown[] = [];
-
-    if (!parsed || typeof parsed !== 'object') {
-        errors.push(l10n.t('Document must be an object.'));
-    } else if (Array.isArray(parsed)) {
-        documents.push(
-            ...parsed
-                .map((document: unknown) => {
-                    // Only top-level array is supported
-                    if (!document || typeof document !== 'object' || Array.isArray(document)) {
-                        errors.push(l10n.t('Document must be an object. Skipping…') + '\n' + EJSON.stringify(document));
-                        return undefined;
-                    }
-
-                    return document;
-                })
-                .filter((e) => e),
-        );
-    } else if (typeof parsed === 'object') {
-        documents.push(parsed);
-    }
-
-    return { documents, errors };
 }
 
 async function parseAndValidateFileForCosmosDB(
@@ -263,7 +237,7 @@ async function parseAndValidateFileForCosmosDB(
                 .map((document: unknown) => {
                     // Only top-level array is supported
                     if (!document || typeof document !== 'object' || Array.isArray(document)) {
-                        errors.push(l10n.t('Document must be an object. Skipping…') + '\n' + EJSON.stringify(document));
+                        errors.push(l10n.t('Document must be an object. Skipping…') + '\n' + JSON.stringify(document));
                         return undefined;
                     }
 
@@ -281,24 +255,15 @@ async function parseAndValidateFileForCosmosDB(
 }
 
 async function insertDocument(
-    node: CosmosDBContainerResourceItem | CollectionItem,
+    node: CosmosDBContainerResourceItem,
     document: unknown,
 ): Promise<{ document: unknown; error: string }> {
     try {
-        if (node instanceof CollectionItem) {
-            // await needs to catch the error here, otherwise it will be thrown to the caller
-            return await insertDocumentIntoCluster(node, document as Document);
-        }
-
-        if (node instanceof CosmosDBContainerResourceItem) {
-            // await needs to catch the error here, otherwise it will be thrown to the caller
-            return await insertDocumentIntoCosmosDB(node, document as ItemDefinition);
-        }
+        // await needs to catch the error here, otherwise it will be thrown to the caller
+        return await insertDocumentIntoCosmosDB(node, document as ItemDefinition);
     } catch (e) {
         return { document, error: parseError(e).message };
     }
-
-    return { document, error: l10n.t('Unknown error') };
 }
 
 async function insertDocumentIntoCosmosDB(
@@ -316,22 +281,5 @@ async function insertDocumentIntoCosmosDB(
         return { document, error: '' };
     } else {
         return { document, error: l10n.t('The insertion failed with status code {0}', response.statusCode) };
-    }
-}
-
-async function insertDocumentIntoCluster(
-    node: CollectionItem,
-    document: Document,
-): Promise<{ document: Document; error: string }> {
-    const client = await ClustersClient.getClient(node.cluster.id);
-    const response = await client.insertDocuments(node.databaseInfo.name, node.collectionInfo.name, [document]);
-
-    if (response?.acknowledged) {
-        return { document, error: '' };
-    } else {
-        return {
-            document,
-            error: l10n.t('The insertion failed. The operation was not acknowledged by the database.'),
-        };
     }
 }

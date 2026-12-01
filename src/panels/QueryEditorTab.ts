@@ -3,53 +3,55 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { type PartitionKeyDefinition } from '@azure/cosmos';
-import { callWithTelemetryAndErrorHandling } from '@microsoft/vscode-azext-utils';
-import * as l10n from '@vscode/l10n';
-import * as crypto from 'crypto';
+import { type JSONSchema } from '@azure/cosmosdb-schema-analyzer';
+import { TypedEventSink } from '@microsoft/vscode-ext-webview';
+import { attachTrpc } from '@microsoft/vscode-ext-webview/host';
 import * as vscode from 'vscode';
 import { getThemedIconPath } from '../constants';
 import { getCosmosDBKeyCredential } from '../cosmosdb/CosmosDBCredential';
-import { getCosmosClient } from '../cosmosdb/getCosmosClient';
-import { getNoSqlQueryConnection, type NoSqlQueryConnection } from '../cosmosdb/NoSqlQueryConnection';
-import { QuerySession } from '../cosmosdb/session/QuerySession';
-import { type QueryMetadata, type SerializedQueryResult } from '../cosmosdb/types/queryResult';
-import { withClaimsChallengeHandling } from '../cosmosdb/withClaimsChallengeHandling';
-import { StorageNames, StorageService, type StorageItem } from '../services/storageService';
-import { toStringUniversal } from '../utils/convertors';
-import { queryMetricsToCsv, queryResultToCsv } from '../utils/csvConverter';
-import { getIsSurveyDisabledGlobally, openSurvey, promptAfterActionEventually } from '../utils/survey';
-import { ExperienceKind, UsageImpact } from '../utils/surveyTypes';
-import * as vscodeUtil from '../utils/vscodeUtils';
-import { BaseTab, type CommandPayload } from './BaseTab';
-import { DocumentTab } from './DocumentTab';
-
-const QUERY_HISTORY_SIZE = 10;
-const HISTORY_STORAGE_KEY = 'ms-azuretools.vscode-cosmosdb.history';
-
-type HistoryItem = StorageItem & {
-    properties: {
-        history: string[];
-    };
-};
+import { type NoSqlQueryConnection } from '../cosmosdb/NoSqlQueryConnection';
+import { type QuerySession } from '../cosmosdb/session/QuerySession';
+import { DEFAULT_EXECUTION_TIMEOUT, type SerializedQueryResult } from '../cosmosdb/types/queryResult';
+import { SchemaFileStorage } from '../services/SchemaFileStorage';
+import { SchemaService } from '../services/SchemaService';
+import { getIsSurveyDisabledGlobally } from '../utils/survey';
+import { BaseTab } from './BaseTab';
+import {
+    queryEditorAppRouter,
+    queryEditorCallerFactory,
+    type QueryEditorMutableState,
+    type QueryEditorRouterContext,
+} from './trpc/appRouter';
+import { cleanUpSupersededReadSessions } from './trpc/querySessionIsolation';
+import { type QueryEditorEvent } from './trpc/routers/queryEditorEventsRouter';
 
 export class QueryEditorTab extends BaseTab {
     public static readonly title = 'Query Editor';
     public static readonly viewType = 'cosmosDbQuery';
     public static readonly openTabs: Set<QueryEditorTab> = new Set<QueryEditorTab>();
 
-    private readonly sessions = new Map<string, QuerySession>();
+    public readonly sessions = new Map<string, QuerySession>();
+    public readonly eventSink: TypedEventSink<QueryEditorEvent>;
 
-    private connection: NoSqlQueryConnection | undefined;
-    private query: string | undefined;
+    private readonly state: QueryEditorMutableState;
+    private readonly readToolSessionIds = new Set<string>();
+    private static readonly DEFAULT_QUERY_VALUE = `SELECT * FROM c`;
 
     protected constructor(panel: vscode.WebviewPanel, connection?: NoSqlQueryConnection, query?: string) {
         super(panel, QueryEditorTab.viewType, { hasConnection: connection ? 'true' : 'false' });
 
         QueryEditorTab.openTabs.add(this);
 
-        this.connection = connection;
-        this.query = query;
+        this.state = {
+            connection,
+            connectionVersion: 0,
+            isChangingConnection: false,
+            query: query ?? QueryEditorTab.DEFAULT_QUERY_VALUE,
+            isLastQueryAIGenerated: false,
+            lastAIGeneratedQuery: undefined,
+            lastGeneratePrompt: undefined,
+            pendingRuns: new Map(),
+        };
 
         this.panel.iconPath = getThemedIconPath('editor.svg') as { light: vscode.Uri; dark: vscode.Uri };
 
@@ -64,6 +66,48 @@ export class QueryEditorTab extends BaseTab {
             this.telemetryContext.addMaskedValue(connection.databaseId);
             this.telemetryContext.addMaskedValue(connection.containerId);
         }
+
+        // Create TypedEventSink for tRPC subscription
+        this.eventSink = new TypedEventSink<QueryEditorEvent>();
+
+        const { disposable } = attachTrpc(
+            this.panel,
+            this.buildRouterContext(),
+            queryEditorAppRouter,
+            queryEditorCallerFactory,
+        );
+        this.disposables.push(disposable);
+
+        // Listen for schema setting changes
+        this.disposables.push(
+            vscode.workspace.onDidChangeConfiguration((e) => {
+                if (e.affectsConfiguration('cosmosDB.queryEditor.generateSchemaBasedOnQueries')) {
+                    this.syncSchemaBasedOnQueriesSetting();
+                }
+            }),
+        );
+
+        // Mirror schema mutations into Monaco autocomplete. Any code path
+        // (toolbar action, AI sample tool, query merge, document creation,
+        // cascade delete on container/db drop) flows through SchemaService,
+        // so subscribing here is enough — individual callers must NOT push
+        // schemaUpdated events of their own.
+        this.disposables.push(
+            SchemaService.getInstance().onSchemaChanged((event) => {
+                const c = this.state.connection;
+                if (
+                    c &&
+                    c.endpoint === event.endpoint &&
+                    c.databaseId === event.databaseId &&
+                    c.containerId === event.containerId
+                ) {
+                    void this.sendSchemaToWebview();
+                }
+            }),
+        );
+
+        // Send schema to webview on init
+        void this.sendSchemaToWebview();
     }
 
     public static render(
@@ -75,9 +119,9 @@ export class QueryEditorTab extends BaseTab {
         if (revealTabIfExist && connection) {
             const openTab = [...QueryEditorTab.openTabs].find(
                 (openTab) =>
-                    openTab.connection?.endpoint === connection.endpoint &&
-                    openTab.connection?.databaseId === connection.databaseId &&
-                    openTab.connection?.containerId === connection.containerId,
+                    openTab.state.connection?.endpoint === connection.endpoint &&
+                    openTab.state.connection?.databaseId === connection.databaseId &&
+                    openTab.state.connection?.containerId === connection.containerId,
             );
             if (openTab) {
                 openTab.panel.reveal(viewColumn);
@@ -99,578 +143,233 @@ export class QueryEditorTab extends BaseTab {
         this.sessions.forEach((session) => session.dispose());
         this.sessions.clear();
 
+        // Settle any in-flight runs so awaiting tool calls resolve immediately instead of hanging until
+        // their timeout fires. Deleting the current entry during Map iteration does not skip remaining entries.
+        for (const resolve of this.state.pendingRuns.values()) {
+            resolve.resolve(undefined);
+        }
+        this.state.pendingRuns.clear();
+
+        this.eventSink.close();
+
         super.dispose();
     }
 
-    protected initController() {
-        super.initController();
-
-        this.channel.on<void>('ready', async () => {
-            await this.updateConnection(this.connection);
-            await this.updateQueryHistory();
-            await this.updateThroughputBuckets();
-            if (this.query) {
-                await this.channel.postMessage({
-                    type: 'event',
-                    name: 'fileOpened',
-                    params: [this.query],
-                });
-            }
-            await this.channel.postMessage({
-                type: 'event',
-                name: 'isSurveyCandidateChanged',
-                params: [!getIsSurveyDisabledGlobally()],
-            });
-        });
+    private syncSchemaBasedOnQueriesSetting(): void {
+        const config = vscode.workspace.getConfiguration('cosmosDB.queryEditor');
+        const isEnabled = config.get<boolean>('generateSchemaBasedOnQueries', false);
+        this.eventSink.emit({ type: 'schemaSettingChanged', isSchemaBasedOnQueries: isEnabled });
     }
 
-    protected getCommand(payload: CommandPayload): Promise<void> {
-        const commandName = payload.commandName;
-        switch (commandName) {
-            case 'openFile':
-                return this.openFile();
-            case 'saveFile':
-                return this.saveFile(
-                    payload.params[0] as string,
-                    payload.params[1] as string,
-                    payload.params[2] as string,
-                );
-            case 'duplicateTab':
-                return this.duplicateTab(payload.params[0] as string);
-            case 'copyToClipboard':
-                return this.copyToClipboard(payload.params[0] as string);
-            case 'getConnections':
-                return this.getConnections();
-            case 'setConnection':
-                return this.setConnection(payload.params[0] as string, payload.params[1] as string);
-            case 'connectToDatabase':
-                return this.connectToDatabase();
-            case 'disconnectFromDatabase':
-                return this.disconnectFromDatabase();
-            case 'runQuery':
-                return this.runQuery(payload.params[0] as string, payload.params[1] as QueryMetadata);
-            case 'stopQuery':
-                return this.stopQuery(payload.params[0] as string);
-            case 'nextPage':
-                return this.nextPage(payload.params[0] as string);
-            case 'prevPage':
-                return this.prevPage(payload.params[0] as string);
-            case 'firstPage':
-                return this.firstPage(payload.params[0] as string);
-            case 'openDocument':
-                return this.openDocument(
-                    payload.params[0] as string,
-                    payload.params[1] as string,
-                    payload.params[2] as number,
-                );
-            case 'deleteDocument':
-                return this.deleteDocument(payload.params[0] as string, payload.params[1] as number);
-            case 'deleteDocuments':
-                return this.deleteDocuments(payload.params[0] as string, payload.params[1] as number[]);
-            case 'provideFeedback':
-                return this.provideFeedback();
-            case 'saveCSV':
-                return this.saveCSV(
-                    payload.params[0] as string,
-                    payload.params[1] as SerializedQueryResult | null,
-                    payload.params[2] as PartitionKeyDefinition,
-                    payload.params[3] as number[],
-                );
-            case 'saveMetricsCSV':
-                return this.saveMetricsCSV(
-                    payload.params[0] as string,
-                    payload.params[1] as SerializedQueryResult | null,
-                );
-            case 'copyCSVToClipboard':
-                return this.copyCSVToClipboard(
-                    payload.params[0] as SerializedQueryResult | null,
-                    payload.params[1] as PartitionKeyDefinition,
-                    payload.params[2] as number[],
-                );
-            case 'copyMetricsCSVToClipboard':
-                return this.copyMetricsCSVToClipboard(payload.params[0] as SerializedQueryResult | null);
-            case 'updateQueryHistory':
-                return this.updateQueryHistory(payload.params[0] as string);
+    public async sendSchemaToWebview(): Promise<void> {
+        const connectionVersion = this.state.connectionVersion;
+        if (!this.state.connection) {
+            this.eventSink.emit({ type: 'schemaUpdated', connectionVersion, containerSchema: null });
+            return;
         }
 
-        return super.getCommand(payload);
-    }
+        const schemaId = SchemaFileStorage.getSchemaIdForConnection(this.state.connection);
+        const schemaStorage = SchemaFileStorage.getInstance();
+        const schemaJson = await schemaStorage.readSchema(schemaId);
+        if (connectionVersion !== this.state.connectionVersion) return;
 
-    private async getConnections(): Promise<void> {
-        await callWithTelemetryAndErrorHandling('cosmosDB.nosql.queryEditor.getConnections', async (context) => {
-            if (!this.connection) {
-                await this.channel.postMessage({
-                    type: 'event',
-                    name: 'setConnectionList',
-                    params: [],
-                });
-                return;
-            }
+        const schema: JSONSchema | null = schemaJson ? (JSON.parse(schemaJson) as JSONSchema) : null;
 
-            const cosmosClient = getCosmosClient(this.connection);
-            const databases = await cosmosClient.databases.readAll().fetchAll();
-            const containers = await Promise.allSettled(
-                databases.resources.map(async (database) => {
-                    const containers = await cosmosClient.database(database.id).containers.readAll().fetchAll();
-
-                    return containers.resources.map((container) => [database.id, container.id] as string[]);
-                }),
-            );
-
-            const errors = containers.filter((result) => result.status === 'rejected');
-            const connections = containers
-                .filter((result) => result.status === 'fulfilled')
-                .reduce(
-                    (acc, databaseContainers) => {
-                        databaseContainers.value.forEach(([databaseId, containerId]) => {
-                            acc[databaseId] ??= [];
-                            acc[databaseId].push(containerId);
-                        });
-                        return acc;
-                    },
-                    {} as Record<string, string[]>,
-                );
-
-            if (errors.length > 0) {
-                context.telemetry.properties.error = errors.map((error) => toStringUniversal(error.reason)).join(', ');
-            }
-
-            await this.channel.postMessage({
-                type: 'event',
-                name: 'setConnectionList',
-                params: [connections],
-            });
+        this.eventSink.emit({
+            type: 'schemaUpdated',
+            connectionVersion,
+            containerSchema: schema as Record<string, unknown> | null,
         });
     }
 
-    private setConnection(databaseId: string, containerId: string): Promise<void> {
-        return callWithTelemetryAndErrorHandling('cosmosDB.nosql.queryEditor.setConnection', async () => {
-            if (!databaseId || !containerId) {
-                throw new Error(l10n.t('Invalid database or container id'));
-            }
-
-            if (!this.connection) {
-                throw new Error(l10n.t('No connection to set'));
-            }
-
-            await this.updateConnection({ ...this.connection, databaseId, containerId });
-        });
-    }
-
-    private async updateConnection(connection?: NoSqlQueryConnection): Promise<void> {
-        this.connection = connection;
-
-        if (this.connection) {
-            const { databaseId, containerId, endpoint, credentials } = this.connection;
-            const masterKey = getCosmosDBKeyCredential(credentials)?.key;
-
-            this.telemetryContext.addMaskedValue([databaseId, containerId, endpoint, masterKey ?? '']);
-
-            const container = await withClaimsChallengeHandling(this.connection, async (client) =>
-                client.database(databaseId).container(containerId).read(),
-            );
-
-            if (container.resource === undefined) {
-                throw new Error(l10n.t('Container {0} not found', containerId));
-            }
-
-            // Probably need to pass the entire container object to the webview
-            const containerDefinition = container.resource;
-            const params: (PartitionKeyDefinition | string)[] = [databaseId, containerId];
-
-            // If container is old and doesn't have partitionKey, we should pass an undefined
-            if (containerDefinition.partitionKey) {
-                params.push(containerDefinition.partitionKey);
-            }
-
-            this.panel.title = `${databaseId}/${containerId}`;
-
-            await this.channel.postMessage({
-                type: 'event',
-                name: 'databaseConnected',
-                params,
-            });
-        } else {
-            this.panel.title = QueryEditorTab.title;
-            // We will not remove the connection details from the telemetry context
-            // to prevent accidental logging of sensitive information
-            await this.channel.postMessage({
-                type: 'event',
-                name: 'databaseDisconnected',
-                params: [],
-            });
-        }
-    }
-
-    private async openFile(): Promise<void> {
-        const options: vscode.OpenDialogOptions = {
-            canSelectMany: false,
-            openLabel: l10n.t('Select'),
-            canSelectFiles: true,
-            canSelectFolders: false,
-            title: l10n.t('Select query'),
-            filters: {
-                'Query files': ['sql', 'nosql'],
-                'Text files': ['txt'],
-            },
+    private buildRouterContext(): QueryEditorRouterContext {
+        return {
+            webviewName: QueryEditorTab.viewType,
+            sessions: this.sessions,
+            telemetryContext: this.telemetryContext,
+            panel: this.panel,
+            eventSink: this.eventSink,
+            state: this.state,
         };
-
-        await callWithTelemetryAndErrorHandling('cosmosDB.nosql.queryEditor.openFile', async () => {
-            await vscode.window.showOpenDialog(options).then((fileUri) => {
-                if (fileUri && fileUri[0]) {
-                    return vscode.workspace.openTextDocument(fileUri[0]).then((document) => {
-                        void this.channel.postMessage({
-                            type: 'event',
-                            name: 'fileOpened',
-                            params: [document.getText()],
-                        });
-                    });
-                } else {
-                    return undefined;
-                }
-            });
-        });
     }
 
-    private async saveFile(text: string, filename: string, ext: string): Promise<void> {
-        await callWithTelemetryAndErrorHandling('cosmosDB.nosql.queryEditor.saveFile', async () => {
-            if (!ext.startsWith('.')) {
-                ext = `.${ext}`;
-            }
-            await vscodeUtil.showNewFile(text, filename, ext);
-        });
+    public getCurrentQueryResults = (executionId?: string): SerializedQueryResult | undefined => {
+        // When an executionId is given, read that exact session so a caller (e.g. the
+        // cosmosdb_executeCurrentQuery tool) never picks up a different / previous run's result.
+        // Tool-owned sessions coexist while their callers await exact results. Once read, release
+        // superseded sessions but retain the active result so pagination keeps working in the grid.
+        const sessions = Array.from(this.sessions.values());
+        const activeSession = executionId ? this.sessions.get(executionId) : sessions[sessions.length - 1];
+        const result = activeSession?.sessionResult;
+        const serializedResult = result?.getSerializedResult(1);
+        if (executionId && activeSession) {
+            this.readToolSessionIds.add(executionId);
+            cleanUpSupersededReadSessions(this.sessions, this.readToolSessionIds);
+        }
+        return serializedResult;
+    };
+
+    public getConnection = (): NoSqlQueryConnection | undefined => {
+        return this.state.connection;
+    };
+
+    /**
+     * Stable identifier for this tab instance, unique for the lifetime of the tab. Used by the
+     * `cosmosdb_executeCurrentQuery` tool to pin a run to the exact tab whose query the user
+     * confirmed, so switching tabs while the confirmation prompt is open can't redirect the run to
+     * a different tab.
+     */
+    public getId(): string {
+        return this.id;
     }
 
-    private async updateQueryHistory(query?: string): Promise<void> {
-        await callWithTelemetryAndErrorHandling('cosmosDB.nosql.queryEditor.updateQueryHistory', async (context) => {
-            context.telemetry.suppressIfSuccessful = true;
+    public getCurrentQuery = (): string | undefined => {
+        return this.state.query;
+    };
 
-            if (!this.connection) {
-                throw new Error(l10n.t('No connection'));
-            }
+    public getSelectedQuery = (): string | undefined => {
+        return this.state.selectedQuery;
+    };
 
-            const storage = StorageService.get(StorageNames.Default);
-            const containerId = `${this.connection.databaseId}/${this.connection.containerId}`;
-            const historyItems = (await storage.getItems(HISTORY_STORAGE_KEY)) as HistoryItem[];
-            const historyData = historyItems.find((item) => item.id === containerId) ?? {
-                id: containerId,
-                name: containerId,
-                properties: {
-                    history: [] as string[],
-                },
-            };
+    public takeLastGeneratePrompt = (): string | undefined => {
+        const prompt = this.state.lastGeneratePrompt;
+        this.state.lastGeneratePrompt = undefined;
+        return prompt;
+    };
 
-            // First remove any existing occurrences of this query
-            const queryHistory = historyData.properties.history.filter((item) => item !== query);
-
-            // Add the new query to the beginning (most recent first)
-            if (query) {
-                queryHistory.unshift(query);
-            }
-
-            // Trim to max size if needed
-            if (queryHistory.length > QUERY_HISTORY_SIZE) {
-                queryHistory.length = QUERY_HISTORY_SIZE;
-            }
-
-            historyData.properties.history = queryHistory;
-            await storage.push(HISTORY_STORAGE_KEY, historyData);
-
-            // Update the webview with the new history
-            await this.channel.postMessage({
-                type: 'event',
-                name: 'updateQueryHistory',
-                params: [historyData.properties.history],
-            });
-        });
+    public isActive(): boolean {
+        return this.panel.active;
     }
 
-    private async updateThroughputBuckets(): Promise<void> {
-        await callWithTelemetryAndErrorHandling(
-            'cosmosDB.nosql.queryEditor.updateThroughputBuckets',
-            async (context) => {
-                context.telemetry.suppressIfSuccessful = true;
-
-                if (!this.connection) {
-                    throw new Error(l10n.t('No connection'));
-                }
-
-                // TODO: Implement logic to fetch throughput buckets
-                // For now, we will just set the buckets to true.
-                await this.channel.postMessage({
-                    type: 'event',
-                    name: 'updateThroughputBuckets',
-                    params: [[true, true, true, true, true]],
-                });
-            },
-        );
+    public isVisible(): boolean {
+        return this.panel.visible;
     }
 
-    private async duplicateTab(text: string): Promise<void> {
-        await callWithTelemetryAndErrorHandling('cosmosDB.nosql.queryEditor.duplicateTab', () => {
-            QueryEditorTab.render(this.connection, this.panel.viewColumn, false, text);
-        });
+    /**
+     * Brings this Query Editor tab to the foreground and gives it focus, making it the active
+     * editor. Used by the `cosmosdb_focusQueryEditor` tool so subsequent Query Editor tools
+     * (which target the active editor) operate on this tab.
+     */
+    public reveal(): void {
+        this.panel.reveal();
     }
 
-    private async copyToClipboard(text: string): Promise<void> {
-        await callWithTelemetryAndErrorHandling('cosmosDB.nosql.queryEditor.copyToClipboard', async () => {
-            await vscode.env.clipboard.writeText(text);
-        });
+    /**
+     * Broadcasts AI features availability change to all open QueryEditorTabs
+     */
+    public static notifyAIFeaturesChanged(isAIFeaturesEnabled: boolean): void {
+        for (const tab of QueryEditorTab.openTabs) {
+            tab.eventSink.emit({ type: 'aiFeaturesEnabledChanged', isEnabled: isAIFeaturesEnabled });
+        }
     }
 
-    private async connectToDatabase(): Promise<void> {
-        await callWithTelemetryAndErrorHandling('cosmosDB.nosql.queryEditor.connectToDatabase', async (context) => {
-            await getNoSqlQueryConnection().then(async (connection) => {
-                if (connection) {
-                    const { databaseId, containerId } = connection;
-                    context.telemetry.properties.databaseId = crypto
-                        .createHash('sha256')
-                        .update(databaseId)
-                        .digest('hex');
-                    context.telemetry.properties.containerId = crypto
-                        .createHash('sha256')
-                        .update(containerId)
-                        .digest('hex');
-                    context.telemetry.properties.isEmulator = connection.isEmulator.toString();
-
-                    await this.updateConnection(connection);
-                }
-            });
-        });
+    /**
+     * Forces the survey-candidate flag on all open QueryEditorTabs, which
+     * controls whether the thumbs up/down feedback buttons render. Used by the
+     * `cosmosDB.e2e.setSurveyCandidate` test command so specs don't depend on
+     * the ambient `telemetry.feedback.enabled` setting of the test VS Code.
+     */
+    public static notifySurveyCandidate(isSurveyCandidate: boolean): void {
+        for (const tab of QueryEditorTab.openTabs) {
+            tab.eventSink.emit({ type: 'isSurveyCandidateChanged', isSurveyCandidate });
+        }
     }
 
-    private async disconnectFromDatabase(): Promise<void> {
-        await callWithTelemetryAndErrorHandling('cosmosDB.nosql.queryEditor.disconnectFromDatabase', async () => {
-            return this.updateConnection(undefined);
-        });
+    public static refreshThroughputBucketsForContainer(
+        accountId: string,
+        databaseId?: string,
+        containerId?: string,
+    ): void {
+        for (const tab of QueryEditorTab.openTabs) {
+            const connection = tab.state.connection;
+            if (
+                connection?.azureMetadata?.accountId === accountId &&
+                (!databaseId || connection.databaseId === databaseId) &&
+                (!containerId || connection.containerId === containerId)
+            ) {
+                tab.eventSink.emit({ type: 'throughputBucketsRefreshRequested' });
+            }
+        }
     }
 
-    private async runQuery(query: string, options: QueryMetadata): Promise<void> {
-        const callbackId = 'cosmosDB.nosql.queryEditor.runQuery';
-        await callWithTelemetryAndErrorHandling(callbackId, async (context) => {
-            if (!this.connection) {
-                throw new Error(l10n.t('No connection'));
-            }
-
-            if (options.sessionId) {
-                // Need to check if session exists in the current sessions
-                // Ask the user about losing the current session and starting a new one
-                const existingSession = this.sessions.get(options.sessionId);
-                if (existingSession) {
-                    const message =
-                        l10n.t('All loaded data will be lost. The query will be executed again in new session.') +
-                        '\n' +
-                        l10n.t('Are you sure you want to continue?');
-                    const continueItem: vscode.MessageItem = { title: l10n.t('Continue') };
-                    const closeItem: vscode.MessageItem = { title: l10n.t('Close'), isCloseAffordance: true };
-                    const choice = await vscode.window.showWarningMessage(
-                        message,
-                        {
-                            modal: true,
-                        },
-                        continueItem,
-                        closeItem,
-                    );
-
-                    if (choice !== continueItem) {
-                        return;
-                    }
-                }
-            }
-
-            const session = new QuerySession(this.connection, this.channel, query, options);
-
-            context.telemetry.properties.executionId = session.id;
-
-            // Need to stop and remove all previous sessions
-            this.sessions.forEach((existingSession) => existingSession.dispose());
-            this.sessions.clear();
-
-            this.sessions.set(session.id, session);
-
-            await session.run();
-        });
-        void promptAfterActionEventually(ExperienceKind.NoSQL, UsageImpact.High, callbackId);
+    /**
+     * Pushes an AI-generated query into the editor.
+     *
+     * @param editorText - The full text to display in the editor: the generated statement framed
+     *   with the "Generated from" / "Previous query" comment blocks.
+     * @param aiGeneratedQuery - The generated statement in isolation, already normalized (comments
+     *   stripped, whitespace collapsed, trailing semicolon removed) to match how the editor text is
+     *   normalized before execution. Stored so `createQuerySession` can detect whether the user
+     *   edited the query before running it with a plain string comparison — no re-parsing needed.
+     */
+    public updateQuery(editorText: string, aiGeneratedQuery: string): void {
+        this.state.query = editorText;
+        this.state.selectedQuery = undefined;
+        this.state.isLastQueryAIGenerated = true;
+        this.state.lastAIGeneratedQuery = aiGeneratedQuery;
+        this.eventSink.emit({ type: 'queryTextPushed', query: editorText });
     }
 
-    private async stopQuery(executionId: string): Promise<void> {
-        await callWithTelemetryAndErrorHandling('cosmosDB.nosql.queryEditor.stopQuery', async (context) => {
-            context.telemetry.properties.executionId = executionId;
-
-            const session = this.sessions.get(executionId);
-            if (!session) {
-                throw new Error(l10n.t('No session found for executionId: {executionId}', { executionId }));
-            }
-
-            await session.stop();
-            this.sessions.delete(executionId);
-        });
-    }
-
-    private async nextPage(executionId: string): Promise<void> {
-        const callbackId = 'cosmosDB.nosql.queryEditor.nextPage';
-        await callWithTelemetryAndErrorHandling(callbackId, async (context) => {
-            context.telemetry.properties.executionId = executionId;
-
-            if (!this.connection) {
-                throw new Error(l10n.t('No connection'));
-            }
-
-            const session = this.sessions.get(executionId);
-            if (!session) {
-                throw new Error(l10n.t('No session found for executionId: {executionId}', { executionId }));
-            }
-
-            await session.nextPage();
-        });
-        void promptAfterActionEventually(ExperienceKind.NoSQL, UsageImpact.Medium, callbackId);
-    }
-
-    private async prevPage(executionId: string): Promise<void> {
-        const callbackId = 'cosmosDB.nosql.queryEditor.prevPage';
-        await callWithTelemetryAndErrorHandling(callbackId, async (context) => {
-            context.telemetry.properties.executionId = executionId;
-
-            if (!this.connection) {
-                throw new Error(l10n.t('No connection'));
-            }
-
-            const session = this.sessions.get(executionId);
-            if (!session) {
-                throw new Error(l10n.t('No session found for executionId: {executionId}', { executionId }));
-            }
-
-            await session.prevPage();
-        });
-        void promptAfterActionEventually(ExperienceKind.NoSQL, UsageImpact.Medium, callbackId);
-    }
-
-    private async firstPage(executionId: string): Promise<void> {
-        const callbackId = 'cosmosDB.nosql.queryEditor.firstPage';
-        await callWithTelemetryAndErrorHandling(callbackId, async (context) => {
-            context.telemetry.properties.executionId = executionId;
-
-            if (!this.connection) {
-                throw new Error(l10n.t('No connection'));
-            }
-
-            const session = this.sessions.get(executionId);
-            if (!session) {
-                throw new Error(l10n.t('No session found for executionId: {executionId}', { executionId }));
-            }
-
-            await session.firstPage();
-        });
-        void promptAfterActionEventually(ExperienceKind.NoSQL, UsageImpact.Medium, callbackId);
-    }
-
-    private async openDocument(executionId: string, mode: string, row?: number): Promise<void> {
-        const callbackId = 'cosmosDB.nosql.queryEditor.openDocument';
-        await callWithTelemetryAndErrorHandling(callbackId, async () => {
-            if (!this.connection) {
-                throw new Error(l10n.t('No connection'));
-            }
-
-            if (!row && mode !== 'add') {
-                throw new Error(l10n.t('Impossible to open an item without an id'));
-            }
-
-            if (mode !== 'edit' && mode !== 'view' && mode !== 'add') {
-                throw new Error(l10n.t('Invalid mode: {0}', mode));
-            }
-
-            const session = this.sessions.get(executionId);
-            if (!session) {
-                throw new Error(`No session found for executionId: ${executionId}`);
-            }
-
-            const documentId = row ? await session.getDocumentId(row) : undefined;
-
-            DocumentTab.render(this.connection, mode, documentId, this.getNextViewColumn());
-        });
-        void promptAfterActionEventually(ExperienceKind.NoSQL, UsageImpact.Medium, callbackId);
-    }
-
-    private async deleteDocument(executionId: string, row: number): Promise<void> {
-        const callbackId = 'cosmosDB.nosql.queryEditor.deleteDocument';
-        await callWithTelemetryAndErrorHandling(callbackId, async () => {
-            if (!this.connection) {
-                throw new Error(l10n.t('No connection'));
-            }
-
-            const session = this.sessions.get(executionId);
-            if (!session) {
-                throw new Error(`No session found for executionId: ${executionId}`);
-            }
-
-            if (!row) {
-                throw new Error(l10n.t('Impossible to delete an item without an id'));
-            }
-
-            return session.deleteDocument(row);
-        });
-        void promptAfterActionEventually(ExperienceKind.NoSQL, UsageImpact.Medium, callbackId);
-    }
-
-    private async deleteDocuments(executionId: string, rows: number[]): Promise<void> {
-        const callbackId = 'cosmosDB.nosql.queryEditor.deleteDocuments';
-        await callWithTelemetryAndErrorHandling(callbackId, async () => {
-            if (!this.connection) {
-                throw new Error(l10n.t('No connection'));
-            }
-
-            const session = this.sessions.get(executionId);
-            if (!session) {
-                throw new Error(`No session found for executionId: ${executionId}`);
-            }
-
-            return session.bulkDelete(rows);
-        });
-        void promptAfterActionEventually(ExperienceKind.NoSQL, UsageImpact.Medium, callbackId);
-    }
-
-    private getNextViewColumn(): vscode.ViewColumn {
-        let viewColumn = this.panel.viewColumn ?? vscode.ViewColumn.Active;
-        if (viewColumn === vscode.ViewColumn.Nine) {
-            viewColumn = vscode.ViewColumn.One;
-        } else {
-            viewColumn += 1;
+    /**
+     * Asks the webview to run `query` in the Query Editor (so results appear in the grid) and
+     * resolves once the webview reports completion via `reportActiveQueryExecuted`. Resolves with the
+     * executionId of the run that actually happened, or `undefined` when the run was cancelled / never
+     * started / timed out — so the `cosmosdb_executeCurrentQuery` tool reads PII-free result metadata
+     * only for this run and never reports stale results. Resolves after `timeoutMs` (with `undefined`)
+     * as a safety net so the tool never hangs.
+     *
+     * Each call gets a unique `requestId` that travels with the request event and comes back on the
+     * completion signal, so concurrent invocations stay isolated: a completing run resolves only its
+     * own caller and can never deliver its executionId to a different still-pending invocation.
+     */
+    public runActiveQueryInEditor(
+        query: string,
+        connection: { endpoint: string; databaseId: string; containerId: string },
+        token: vscode.CancellationToken,
+        timeoutMs = DEFAULT_EXECUTION_TIMEOUT + 30_000,
+    ): Promise<string | undefined> {
+        if (token.isCancellationRequested) {
+            return Promise.resolve(undefined);
         }
 
-        return viewColumn;
+        const requestId = globalThis.crypto.randomUUID();
+        return new Promise<string | undefined>((resolve) => {
+            let cancellationSubscription: vscode.Disposable = new vscode.Disposable(() => undefined);
+            let isFinished = false;
+            const finish = (executionId?: string): void => {
+                if (isFinished) {
+                    return;
+                }
+                isFinished = true;
+                clearTimeout(timer);
+                this.state.pendingRuns.delete(requestId);
+                cancellationSubscription.dispose();
+                resolve(executionId);
+            };
+            const cancel = (): void => {
+                const pendingRun = this.state.pendingRuns.get(requestId);
+                if (pendingRun?.executionId) {
+                    const session = this.sessions.get(pendingRun.executionId);
+                    this.sessions.delete(pendingRun.executionId);
+                    session?.dispose();
+                }
+                finish(undefined);
+            };
+            const timer = setTimeout(cancel, timeoutMs);
+            this.state.pendingRuns.set(requestId, { resolve: finish });
+            cancellationSubscription = token.onCancellationRequested(cancel);
+            if (isFinished) {
+                cancellationSubscription.dispose();
+            } else {
+                this.eventSink.emit({ type: 'runActiveQueryRequested', query, requestId, connection });
+            }
+        });
     }
 
-    private async provideFeedback(): Promise<void> {
-        openSurvey(ExperienceKind.NoSQL, 'cosmosDB.nosql.queryEditor.provideFeedback');
-        return Promise.resolve();
-    }
-
-    private async saveCSV(
-        name: string,
-        currentQueryResult: SerializedQueryResult | null,
-        partitionKey?: PartitionKeyDefinition,
-        selection?: number[],
-    ): Promise<void> {
-        const text = await queryResultToCsv(currentQueryResult, partitionKey, selection);
-        await vscodeUtil.showNewFile(text, name, '.csv');
-    }
-
-    private async saveMetricsCSV(name: string, currentQueryResult: SerializedQueryResult | null): Promise<void> {
-        const text = await queryMetricsToCsv(currentQueryResult);
-        await vscodeUtil.showNewFile(text, name, '.csv');
-    }
-
-    private async copyCSVToClipboard(
-        currentQueryResult: SerializedQueryResult | null,
-        partitionKey?: PartitionKeyDefinition,
-        selection?: number[],
-    ): Promise<void> {
-        const text = await queryResultToCsv(currentQueryResult, partitionKey, selection);
-        await vscode.env.clipboard.writeText(text);
-    }
-
-    private async copyMetricsCSVToClipboard(currentQueryResult: SerializedQueryResult | null): Promise<void> {
-        const text = await queryMetricsToCsv(currentQueryResult);
-        await vscode.env.clipboard.writeText(text);
+    public refreshSurveyFeedbackVisibility(): void {
+        this.eventSink.emit({
+            type: 'isSurveyCandidateChanged',
+            isSurveyCandidate: !getIsSurveyDisabledGlobally(),
+        });
     }
 }

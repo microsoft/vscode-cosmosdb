@@ -3,11 +3,15 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { getL10nJson } from '@vscode/l10n-dev';
 import * as glob from 'glob';
 import { readFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { utilsBundlePaths } from './constants.mjs';
+import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const WORKER_PATH = path.join(__dirname, 'worker.mjs');
 
 const GLOB_DEFAULTS = {
     // We only want files.
@@ -18,6 +22,24 @@ const GLOB_DEFAULTS = {
     // For now, we'll keep it, but in the future, we should remove it.
     windowsPathsNoEscape: true,
 };
+
+/**
+ * Run getL10nJson on a chunk of files in a worker thread.
+ * @param {Array} fileContents
+ * @returns {Promise<Object>}
+ */
+function analyzeInWorker(fileContents) {
+    return new Promise((resolve, reject) => {
+        const worker = new Worker(WORKER_PATH);
+        worker.on('message', ({ ok, result, error }) => {
+            worker.terminate();
+            if (ok) resolve(result);
+            else reject(new Error(error));
+        });
+        worker.on('error', reject);
+        worker.postMessage(fileContents);
+    });
+}
 
 /**
  * Export strings from TypeScript/JavaScript files.
@@ -42,9 +64,19 @@ export async function l10nExportStrings(paths) {
         return;
     }
 
-    console.log(`Found ${tsFileContents.length} files. Extracting strings...`);
+    const numWorkers = Math.min(os.cpus().length, tsFileContents.length);
+    console.log(`Found ${tsFileContents.length} files. Extracting strings using ${numWorkers} workers...`);
 
-    const jsonResult = await getL10nJson(tsFileContents);
+    // Split files into equal chunks across workers
+    const chunkSize = Math.ceil(tsFileContents.length / numWorkers);
+    const chunks = Array.from({ length: numWorkers }, (_, i) =>
+        tsFileContents.slice(i * chunkSize, (i + 1) * chunkSize),
+    ).filter((c) => c.length > 0);
+
+    const results = await Promise.all(chunks.map(analyzeInWorker));
+
+    // Merge all worker results
+    const jsonResult = Object.assign({}, ...results);
     const stringsFound = Object.keys(jsonResult).length;
 
     if (!stringsFound) {
@@ -71,33 +103,6 @@ export const l10nExportAllStrings = async (paths) => {
         return;
     }
 
-    // Log the paths of all localization files being merged
-    console.log(
-        `Merging localization files: ${utilsBundlePaths.length ? utilsBundlePaths.join(', ') : 'None defined in constants.mjs'}`,
-    );
-
-    // Iterate over all utility bundle paths to merge their contents
-    utilsBundlePaths.forEach((filename) => {
-        // Read and parse the contents of the current localization file
-        const contents = JSON.parse(readFileSync(filename, 'utf8'));
-
-        // Skip invalid or non-object contents
-        if (!contents || typeof contents !== 'object' || Array.isArray(contents)) {
-            return;
-        }
-
-        // Iterate over each key-value pair in the localization file
-        Object.entries(contents).forEach(([key, value]) => {
-            // Warn if a duplicate key is found and overwrite its value
-            if (output[key] && value !== output[key]) {
-                console.warn(`Duplicate key found: ${key}. Overwriting with value from ${filename}`);
-            }
-        });
-
-        // Merge the current file's contents into the output object
-        Object.assign(output, contents);
-    });
-
     // Log the total count of unique localization keys
     console.log(`Count of localization keys: ${Object.keys(output).length}`);
 
@@ -117,3 +122,28 @@ export const sortObjectByKeys = (obj) => {
             return acc;
         }, {});
 };
+
+/**
+ * Additional checks for result dictionary
+ * @param {Object<string, string> | undefined} dictionary
+ * @returns {boolean} true if the dictionary is valid, false otherwise
+ */
+export function isDictionaryValid(dictionary) {
+    let hasErrors = false;
+
+    // 1. Key mustn't be more than 500 chars
+    const keys = Object.keys(dictionary);
+    const longKeys = keys.filter((k) => k.length > 500);
+    if (longKeys.length) {
+        hasErrors = true;
+        console.error(
+            'Each `l10n.t()` translation key (the template string) must be **500 characters or fewer**. ' +
+                'If a string exceeds this limit, split it into multiple separate `l10n.t()` ' +
+                "calls and concatenate them (e.g., `l10n.t('Part one.') + l10n.t('Part two.')`).",
+        );
+
+        console.log(longKeys.map((v, i) => `${i + 1} - ${v}`).join('\n\n'));
+    }
+
+    return !hasErrors;
+}

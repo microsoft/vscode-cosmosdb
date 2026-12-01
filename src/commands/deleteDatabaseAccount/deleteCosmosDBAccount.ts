@@ -3,33 +3,22 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { getResourceGroupFromId } from '@microsoft/vscode-azext-azureutils';
-import { createSubscriptionContext } from '@microsoft/vscode-azext-utils';
-import { type AzureSubscription } from '@microsoft/vscode-azureresources-api';
+import { type IActionContext } from '@microsoft/vscode-azext-utils';
 import * as l10n from '@vscode/l10n';
 import * as vscode from 'vscode';
 import { ext } from '../../extensionVariables';
-import { type CosmosDBAccountResourceItemBase } from '../../tree/azure-resources-view/cosmosdb/CosmosDBAccountResourceItemBase';
-import { createCosmosDBClient } from '../../utils/azureClients';
-import { type DeleteWizardContext } from './DeleteWizardContext';
+import { createActivityContextV2 } from '../../utils/activityUtils';
+import { createCosmosDBManagementClient } from '../../utils/azureClients';
+import { type DeleteAccountTarget } from './DeleteWizardContext';
 
-export async function deleteCosmosDBAccount(
-    context: DeleteWizardContext,
-    node: CosmosDBAccountResourceItemBase,
-): Promise<void> {
-    // Not all CosmosDBAccountResourceItemBase instances have a subscription property (attached account does not),
-    // so we need to create a subscription context
-    if (!('subscription' in node.account)) {
-        throw new Error(l10n.t('Subscription is required to delete an account.'));
-    }
+export async function deleteCosmosDBAccount(context: IActionContext, account: DeleteAccountTarget): Promise<void> {
+    const activityContext = await createActivityContextV2();
+    const client = await createCosmosDBManagementClient({ ...context, ...activityContext }, account.subscription);
+    const { resourceGroup, accountName } = account;
 
-    const subscriptionContext = createSubscriptionContext(node.account.subscription as AzureSubscription);
-    const client = await createCosmosDBClient([context, subscriptionContext]);
-    const resourceGroup = getResourceGroupFromId(node.account.id);
-    const accountName = node.account.name;
+    const deletePromise = client.databaseAccounts.delete(resourceGroup, accountName).pollUntilDone();
 
-    const deletePromise = client.databaseAccounts.beginDeleteAndWait(resourceGroup, accountName);
-    if (!context.suppressNotification) {
+    if (!activityContext.suppressNotification) {
         const deletingMessage = l10n.t('Deleting account "{accountName}"…', { accountName });
         await vscode.window.withProgress(
             { location: vscode.ProgressLocation.Notification, title: deletingMessage },

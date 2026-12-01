@@ -1,0 +1,392 @@
+# Test Configuration Documentation
+
+This project uses three test runners:
+
+- **Vitest** — unit tests in Node and jsdom, with `vscode` mocked.
+- **`node:test`** — Extension Host integration tests (real `vscode`) and standalone migration skill tests.
+- **Playwright** — end-to-end tests that drive the React webviews inside a
+  real downloaded VS Code instance, against a Cosmos DB emulator in Docker.
+
+## 📋 Test Structure Overview
+
+```
+vscode-cosmosdb/
+├── src/                          # Source code
+│   └── **/*.test.ts              # Vitest unit tests (run in Node or jsdom, vscode is mocked)
+├── packages/*/src/
+│   └── **/*.test.ts              # Vitest unit tests for workspace packages
+├── test/                         # Integration tests (node:test in Extension Host)
+│   ├── index.ts                  # Test entry executed inside VS Code
+│   ├── **/*.test.ts              # Integration tests (real vscode API)
+│   └── e2e/                      # Playwright e2e suite (real VS Code + emulator)
+│       ├── fixtures/             # Worker-scoped vscodeApp / vscodeWindow / webview helpers
+│       ├── setup/                # globalSetup/Teardown, emulator lifecycle, activation handshake
+│       ├── specs/                # *.spec.ts — Playwright tests
+│       ├── fixtures/workspace/   # Workspace folder copied into each worker temp dir
+│       └── README.md             # Detailed e2e architecture notes
+├── scripts/
+│   ├── run-integration-tests.mjs # Downloads VS Code + launches the integration host
+│   ├── test-proxy.mjs            # Isolated proxy-routing matrix launcher
+│   ├── test-proxy-host.mjs       # SDK/adapter comparison inside the Extension Host
+│   └── import-seed.mjs           # Seeds the Cosmos DB emulator for integration & e2e tests
+├── docker-compose.e2e.yml        # Dedicated emulator (ports 8082/1235, project cosmosdb-e2e)
+├── playwright.config.ts          # Playwright configuration (single worker, retries on CI)
+├── tsconfig.json                 # Main TS config (src only)
+├── tsconfig.vitest.json          # Type-check unit tests
+├── tsconfig.test.json            # Compile integration tests (ESM)
+└── tsconfig.e2e.json             # Type-check e2e specs
+```
+
+---
+
+## 🎯 Test suites
+
+### Unit tests (`src/**/*.test.ts`, `packages/*/src/**/*.test.ts`)
+
+- Fast, isolated, no VS Code needed.
+- `vscode` is aliased to `src/__mocks__/vscode.ts` (provided by `jest-mock-vscode`).
+- `npm run vitest` runs these tests and the portable migration skill tests in parallel.
+
+### Migration skill tests (`skills/cosmosdb-relational-migration/tests/*.test.mjs`)
+
+- Use Node's built-in test runner so the standalone skill does not depend on Vitest.
+- Run alone with `npm run test:migration-skill`, or as part of the main `npm run vitest` command.
+
+### Integration tests (`test/**/*.test.ts`)
+
+- Run inside the real VS Code Extension Host via `@vscode/test-electron`.
+- `vscode` is the **real** module — call commands, inspect the workbench, activate the
+  extension under test.
+- Tests must depend only on the public extension surface (`vscode` API, registered
+  commands, contributed configuration, etc.) — they do **not** import from `src/`
+  because the source is bundled by Vite into `dist/main.mjs` and lives in a different
+  module instance than the compiled test code.
+- Run with `npm test`.
+- CI retries the extension-host suite up to three times. If it passes only after retrying, the integration
+  job summary and PR comment include a warning; the workflow still succeeds.
+
+### End-to-end tests (`test/e2e/specs/**/*.spec.ts`)
+
+- Driven by **Playwright** + `@vscode/test-electron`'s `_electron.launch()`.
+- Launch a real downloaded VS Code, load the extension from `dist/`, then drive
+  the React webviews under `src/webviews/` by finding the webview iframe and
+  asserting against its DOM (no shell assertions — that's the integration tests' job).
+- A dedicated Cosmos DB emulator is brought up in Docker (ports `8082`/`1235`,
+  compose project `cosmosdb-e2e`) so it does not collide with the developer's
+  local emulator on `8081`. The emulator is seeded with deterministic data
+  (`scripts/import-seed.mjs`) before tests run.
+- The `vscodeApp` / `vscodeWindow` fixtures are **worker-scoped** — VS Code is
+  launched once per worker and reused across every test in that worker
+  (~5 s total vs ~50 s with per-test launch). Tests **must** close all editor
+  tabs in `afterEach` via `closeAllEditorTabs(vscodeWindow)` from
+  `fixtures/webviewHelpers.ts`.
+- Run with `npm run e2e`. See [`test/e2e/README.md`](../test/e2e/README.md) for
+  the full architecture, env-var contract, and per-spec patterns.
+
+---
+
+## 📝 TypeScript Configurations
+
+### `tsconfig.json` (production source)
+
+Compiles only `src/` (no tests). Used by the Vite extension build and IDE.
+
+### `tsconfig.vitest.json` (unit test type-checking)
+
+Type-checks `src/**/*.test.ts` and `packages/*/src/**/*.test.ts` against the unit
+environment (uses the mock `vscode`).
+
+### `tsconfig.test.json` (integration test compilation)
+
+```jsonc
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "outDir": "out",
+    "rootDir": ".",
+    "types": ["node"]
+  },
+  "include": ["test/**/*.ts"]
+}
+```
+
+- ESM (`NodeNext`) output, written to `out/test/`.
+- The `pretest` script also writes `out/package.json` with `{"type":"module"}` so Node
+  treats compiled files as ESM.
+- Only includes `test/` — integration tests must not depend on `src/`.
+- Relative imports inside `test/` must use `.js` extensions (Node ESM requirement),
+  e.g. `import { TestUserInput } from './TestUserInput.js';`.
+
+### `tsconfig.e2e.json` (e2e spec type-checking)
+
+Type-checks `test/e2e/**/*.ts` against the Playwright + Node environment. Not
+compiled — Playwright loads specs through its own TS loader at runtime.
+
+---
+
+## 🚀 Running Tests
+
+### Unit tests (fast, no VS Code)
+
+```bash
+npm run vitest         # one-shot Vitest and migration skill tests
+npm run vitest:coverage # one-shot tests with Vitest coverage
+npm run vitest:ui      # Vitest watch UI (excludes migration skill tests)
+```
+
+Vitest uses the default `forks` pool with per-file isolation. To compare pools or limit workers on your machine, use:
+
+```bash
+npx vitest run --pool=threads --maxWorkers=8
+npx vitest doctor src/webviews --maxWorkers=8
+```
+
+For debugging one file at a time without sharing test state, use `--no-file-parallelism` rather than `--no-isolate`.
+
+### Integration tests (slow, real VS Code)
+
+```bash
+npm test
+```
+
+Equivalent to:
+
+```bash
+npm run pretest        # rimraf out && tsc -p tsconfig.test.json + write out/package.json
+node scripts/run-integration-tests.mjs
+```
+
+The script:
+
+1. Downloads VS Code stable into `.vscode-test/`.
+2. Installs `ms-azuretools.vscode-azureresourcegroups` into that VS Code copy.
+3. Launches the Extension Host with `extensionTestsPath: out/test/index.js`.
+4. `out/test/index.js` globs `out/test/**/*.test.js` and runs them via
+   `node:test` without spawning a separate process.
+5. Exits with non-zero status if any test fails.
+
+### Shell MCP integration
+
+Prerequisites: npm dependencies and an existing Cosmos DB Shell installation on `PATH`. No Azure account,
+database connection, emulator, or VS Code instance is required.
+
+```bash
+npm run test:shell-mcp
+```
+
+This command never installs or updates the Shell locally. It starts the existing executable on a dynamically
+allocated loopback port, waits for a successful MCP identity probe, and stops its process after the tests.
+Cleanup sends `exit` through the owned process's stdin pipe; `exit` is restricted to interactive use and
+cannot be invoked through MCP. If the process remains alive after two seconds, cleanup logs a warning and
+sends `SIGKILL`. The process must exit within five seconds; otherwise cleanup fails. An externally supplied
+server is never stopped. This avoids waiting indefinitely for `SIGTERM`, which did not stop the Shell in Linux CI.
+The tests cover Streamable HTTP initialization, server identity, ping, tool discovery and input schemas,
+a structured `version` tool result reporting MCP enabled on the selected port, and the extension's MCP resolver
+reusing the server.
+The resolver uses the mocked VS Code API; the Shell process, HTTP transport, and MCP client are real.
+
+To select a particular local installation in PowerShell:
+
+```powershell
+$env:COSMOSDB_SHELL_MCP_TEST_PATH = 'C:\tools\cosmosdbshell.exe'
+npm run test:shell-mcp
+```
+
+Alternatively, set `COSMOSDB_SHELL_MCP_TEST_PORT` to reuse an already running Shell MCP server.
+In that mode the tests do not start or stop the server. Each client session is terminated after its test.
+For an owned process, client transports are closed after each test and stopping the Shell releases its server sessions.
+The live tests are skipped during ordinary unit-test runs unless this port is set.
+
+Older Shell previews may not support tool execution with redirected terminal streams. Such a version fails
+the live tool-call test with the Shell's actual error; use `COSMOSDB_SHELL_MCP_TEST_PATH` to select a newer
+existing installation. The test never upgrades it automatically.
+
+The **Tests** CI workflow installs .NET 10 and the latest `CosmosDBShell` preview with
+`dotnet tool install CosmosDBShell --prerelease --tool-path ...` into the runner's temporary directory,
+then runs the same command with `COSMOSDB_SHELL_MCP_TEST_PATH` pointing to that isolated installation.
+
+### Testing proxy routing locally
+
+Prerequisites: the project's npm dependencies and **OpenSSL** on `PATH`. No Azure account or Docker emulator
+is required. The VS Code runtime must support Node's `tls.setDefaultCACertificates` API.
+
+```bash
+npm run test:proxy
+```
+
+The [launcher](../scripts/test-proxy.mjs) downloads stable VS Code through `@vscode/test-electron`.
+To use an installed or cached editor instead:
+
+```bash
+npm run test:proxy -- "/absolute/path/to/editor-executable"
+```
+
+The launcher creates isolated VS Code profiles, local proxy/HTTPS servers, and temporary test certificates,
+then removes them afterward. It does not change your normal VS Code settings or install certificates in the
+system trust store. The tests exercise the Cosmos SDK and HTTP adapter, not the complete extension UI.
+
+Coverage includes proxy-support modes, settings and environment variables, bypass rules, emulator connections,
+and TLS validation. Proxy authentication, PAC, and remote extension hosts are not covered.
+
+These tests also run as part of `npm run e2e` and the **E2E Tests** CI workflow. The
+[proxy spec](../test/e2e/specs/proxy.spec.ts) reuses the executable downloaded by E2E setup, keeps its profiles
+separate from the webview tests, and attaches launcher output to the Playwright report.
+
+### End-to-end tests (slow, real VS Code + Docker emulator)
+
+Prerequisite: **Docker Desktop running**. The suite brings up its own emulator
+container (`docker compose -f docker-compose.e2e.yml -p cosmosdb-e2e up -d`)
+on ports `8082` / `1235`, so the developer's local emulator on `8081` is
+untouched.
+
+Both `docker-compose.yml` (local development and NoSQL integration CI) and `docker-compose.e2e.yml` pin the emulator
+to `vnext-EN20260907` using a multi-architecture manifest digest (Linux amd64 and arm64).
+The floating `vnext-preview` image published on 2026-10-08 returns undefined for UDF calls instead of rejecting
+an unregistered UDF, breaking the negative integration fixture I-07. The pin keeps that assertion intact.
+Update all three image references together, and run the NoSQL integration suite and E2E suite before accepting
+a new digest. Changes to `docker-compose.yml` trigger the NoSQL integration workflow.
+
+```bash
+npm run e2e            # full suite — globalSetup brings up + seeds the emulator
+npm run e2e:ui         # Playwright UI mode (pick & rerun specs interactively)
+npm run e2e:debug      # Playwright inspector / step-through debugger
+```
+
+Manual emulator control (useful when iterating on a single spec):
+
+```bash
+npm run e2e:emulator:up      # docker compose up -d
+npm run e2e:emulator:seed    # node scripts/import-seed.mjs against the e2e port
+npm run e2e:emulator:down    # docker compose down --volumes --remove-orphans
+```
+
+The runner (`test/e2e/setup/globalSetup.ts`) also performs a **build freshness
+check**: if `dist/main.mjs` or `dist/package.json` is older than any source
+file or `package.json`, it triggers `npm run vite-prod` automatically. Set
+`COSMOSDB_E2E_SKIP_BUILD=1` to opt out (CI does this because it builds in a
+dedicated step). Set `COSMOSDB_E2E_SKIP_EMULATOR=1` to skip Docker entirely
+(useful for pure-webview smoke tests that don't need a live backend).
+
+See [`test/e2e/README.md`](../test/e2e/README.md) for the full architecture
+(activation handshake, worker fixtures, env-var contract, webview iframe
+matching, CodeQL-clean TLS handling, etc.).
+
+---
+
+## ✍️ Writing Tests
+
+### Unit test (`src/utils/myFeature.test.ts`)
+
+```ts
+import { describe, expect, it } from 'vitest';
+import { myFunction } from './myFeature';
+
+describe('myFunction', () => {
+    it('doubles the input', () => {
+        expect(myFunction(42)).toBe(84);
+    });
+});
+```
+
+### Integration test (`test/myIntegration.test.ts`)
+
+```ts
+import { describe, expect, it } from 'vitest';
+import * as vscode from 'vscode';
+
+describe('My extension command', () => {
+    it('is registered after activation', async () => {
+        const cmds = await vscode.commands.getCommands(true);
+        expect(cmds).toContain('cosmosDB.newConnection');
+    });
+});
+```
+
+### E2E test (`test/e2e/specs/myFeature.spec.ts`)
+
+```ts
+import { expect, test } from '../fixtures/vscode';
+import { closeAllEditorTabs } from '../fixtures/webviewHelpers';
+import { attachEmulator, openQueryEditor } from '../fixtures/webviews';
+
+test.describe('Query editor against the e2e emulator', () => {
+    test.afterEach(async ({ vscodeWindow }) => {
+        await closeAllEditorTabs(vscodeWindow);
+    });
+
+    test('runs the default SELECT and returns seeded docs', async ({ vscodeWindow }) => {
+        await attachEmulator(vscodeWindow);
+        const webview = await openQueryEditor(vscodeWindow);
+        await expect(webview.locator('#root')).toBeVisible();
+        await webview.getByRole('button', { name: 'Run', exact: true }).click();
+        await expect(webview.getByText('prod-00000')).toBeVisible({ timeout: 30_000 });
+    });
+});
+```
+
+Use the `vscodeWindow` fixture (worker-scoped Playwright `Page` pointing at
+the real VS Code window) and the helpers under `test/e2e/fixtures/`. Do
+**not** import from `src/` — e2e specs run against the bundled `dist/`.
+
+---
+
+## 🧩 Architectural Notes
+
+### Why use `node:test` inside the Extension Host?
+
+Vitest 5 bundles its runner, so tests imported from `vitest` no longer register with the standalone
+`@vitest/runner`. The full Vitest CLI runs tests in its own workers, where the real `vscode` API is not
+available. `node:test` with `isolation: 'none'` runs the compiled tests in the existing Extension Host.
+The entry point waits for the enclosing suite's result, not for the reporter stream to end: the stream
+normally ends when Node is about to exit, but VS Code waits for the entry point before shutting down.
+
+### Why drop `@vscode/test-cli` ?
+
+`@vscode/test-cli` is a thin wrapper around `@vscode/test-electron` that bakes in Mocha.
+Since we no longer use Mocha, we call `@vscode/test-electron` directly from
+`scripts/run-integration-tests.mjs` (~60 LOC). That keeps download/install behaviour
+identical to what we had before.
+
+---
+
+## 🔍 Troubleshooting
+
+### "Cannot find name 'describe'" in a test file
+
+- For integration tests under `test/**/*.test.ts`, import `describe` and `it` from `node:test`.
+- For unit tests under `src/` or `packages/*/src/`, import test helpers from `vitest`.
+
+### "ERR_MODULE_NOT_FOUND" when running `npm test`
+
+You probably wrote `import { Foo } from './foo';` in a `test/` file. Node ESM
+(`NodeNext`) requires explicit `.js` extensions on relative imports — write
+`import { Foo } from './foo.js';` instead. TypeScript accepts the `.js` extension and
+maps it back to `.ts` during compilation.
+
+### Integration test cannot see something from `src/`
+
+By design — integration tests must use the extension's public API. If you need a
+shared helper, put it inside `test/` (and add the `.js` extension on its imports).
+
+### E2E test fails with `Menu item references a command … which is not defined`
+
+`dist/package.json` is stale relative to your source changes. The
+`globalSetup.ts` freshness check normally catches this and rebuilds, but if you
+set `COSMOSDB_E2E_SKIP_BUILD=1`, run `npm run vite-prod` manually first.
+
+### E2E test cannot reach the emulator (`ECONNREFUSED 127.0.0.1:8081`)
+
+The vnext-preview emulator advertises its writable region as `127.0.0.1:8081`
+(the in-container port we do **not** expose on the host). The SDK switches to
+it unless `enableEndpointDiscovery: false` is set in the connection policy.
+The e2e helpers and the extension's `getCosmosClient.ts` already pin the
+endpoint; if you call the SDK directly from a spec, add the same option.
+
+### E2E test fails with `Cosmos DB emulator … did not become ready within …`
+
+Docker Desktop isn't running, or the e2e emulator container hasn't started
+yet. Verify with `docker ps --filter name=cosmosdb-e2e` and check the logs
+via `docker logs cosmosdb-e2e-cosmosdb-emulator-1`. First cold start of
+vnext-preview can take ~90 s — the readiness probe waits up to 3 min.

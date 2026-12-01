@@ -6,22 +6,20 @@
 import { parseAzureResourceId, type ParsedAzureResourceId } from '@microsoft/vscode-azext-azureutils';
 import {
     callWithTelemetryAndErrorHandling,
-    nonNullValue,
     UserCancelledError,
     type IActionContext,
 } from '@microsoft/vscode-azext-utils';
 import * as l10n from '@vscode/l10n';
-import ConnectionString from 'mongodb-connection-string-url';
 import * as vscode from 'vscode';
 import { API, getExperienceFromApi } from './AzureDBExperiences';
-import { openCollectionViewInternal } from './commands/openCollectionView/openCollectionView';
 import { openNoSqlQueryEditor } from './commands/openNoSqlQueryEditor/openNoSqlQueryEditor';
+import { azureResourcesExtensionId } from './constants';
 import {
     parseCosmosDBConnectionString,
     type ParsedCosmosDBConnectionString,
 } from './cosmosdb/cosmosDBConnectionStrings';
 import { ext } from './extensionVariables';
-import { StorageNames, StorageService, type StorageItem } from './services/storageService';
+import { StorageNames, StorageService, type StorageItem } from './services/StorageService';
 import { getAccountInfo } from './tree/cosmosdb/AccountInfo';
 import { type TreeElement } from './tree/TreeElement';
 import { isTreeElementWithContextValue } from './tree/TreeElementWithContextValue';
@@ -29,13 +27,13 @@ import { isTreeElementWithExperience } from './tree/TreeElementWithExperience';
 import { WorkspaceResourceType } from './tree/workspace-api/SharedWorkspaceResourceProvider';
 import { getConfirmationAsInSettings } from './utils/dialogs/getConfirmation';
 import { getEmulatorItemLabelForApi, getEmulatorItemUniqueId, getIsEmulatorConnection } from './utils/emulatorUtils';
-import { generateMongoStorageId } from './utils/storageUtils';
 
 const supportedProviders = [
     'Microsoft.DocumentDB/databaseAccounts',
-    'Microsoft.DocumentDB/mongoClusters',
-    //'Microsoft.DBforPostgreSQL/serverGroupsv2', // uncomment once we support Cosmos DB for PostgreSQL
+    // 'Microsoft.DocumentDB/mongoClusters', // discontinued API, uncomment if we add support for MongoDB Clusters
+    // 'Microsoft.DBforPostgreSQL/serverGroupsv2', // uncomment once we support Cosmos DB for PostgreSQL
 ];
+const fabricEndpointDomain = 'cosmos.fabric.microsoft.com';
 
 /**
  * Global URI handler for processing external URIs related to Azure Cosmos DB.
@@ -54,6 +52,19 @@ const supportedProviders = [
 export async function globalUriHandler(uri: vscode.Uri): Promise<void> {
     await callWithTelemetryAndErrorHandling('handleExternalUri', async (context: IActionContext) => {
         try {
+            const rgApiV2 = await ext.rgApiV2Ready;
+            if (!rgApiV2) {
+                context.errorHandling.buttons = [
+                    {
+                        title: l10n.t('Install Azure Resources extension'),
+                        callback: async () => {
+                            await vscode.commands.executeCommand('extension.open', azureResourcesExtensionId);
+                        },
+                    },
+                ];
+                throw new Error(l10n.t('Azure Resources is unavailable.'));
+            }
+
             // Extract and validate parameters
             const params = extractAndValidateParams(context, uri.query);
 
@@ -74,7 +85,7 @@ export async function globalUriHandler(uri: vscode.Uri): Promise<void> {
             );
         } catch (error) {
             const errMsg = error instanceof Error ? error.message : String(error);
-            throw new Error(l10n.t('Failed to process URI: {0}', errMsg));
+            throw new Error(l10n.t('Failed to process URI: {0}', errMsg), { cause: error });
         }
     });
 }
@@ -114,7 +125,7 @@ async function handleResourceIdRequest(
     // reveal the account first, this will open the Azure Resource Groups view,
     // select the resource in the tree and expand it, forcing it to load the children
     const resource = await revealAzureResourceInExplorer(context, resourceId, params.database, params.container);
-    if (params.database && params.container) {
+    if (params.database && params.container && resource) {
         await openAppropriateEditorForAzure(resource);
     }
 }
@@ -155,17 +166,6 @@ async function handleConnectionStringRequest(
             case API.Core:
                 accountName = parsedConnection.connectionString.accountName;
                 break;
-            case API.MongoDB:
-                accountName = parsedConnection.connectionString.username;
-                break;
-            case API.MongoClusters:
-                accountName =
-                    parsedConnection.connectionString.hosts?.length > 0
-                        ? // The hostname is in the format of "accountname.mongocluster.cosmos.azure.com"
-                          // Extract the first subdomain component by splitting the hostname on dots
-                          parsedConnection.connectionString.hosts[0]?.split('.')[0]
-                        : undefined;
-                break;
             default:
                 accountName = undefined;
                 break;
@@ -173,21 +173,21 @@ async function handleConnectionStringRequest(
         if (!accountName || accountName.length === 0) {
             throw new Error(l10n.t('Unable to extract account name from connection string'));
         }
-        const resourceId = createAzureResourceId(
-            parsedConnection.api,
-            params.subscriptionId,
-            params.resourceGroup,
-            accountName,
-        );
+        const resourceId = createAzureResourceId(params.subscriptionId, params.resourceGroup, accountName);
         context.telemetry.properties.resourceId = new vscode.TelemetryTrustedValue(resourceId.rawId);
         const resource = await revealAzureResourceInExplorer(context, resourceId, params.database, params.container);
-        if (params.database && params.container) {
+        if (params.database && params.container && resource) {
             await openAppropriateEditorForAzure(resource);
         }
     } else {
+        const hostName = parsedConnection.connectionString.hostName;
+        if (hostName !== fabricEndpointDomain && !hostName.endsWith(`.${fabricEndpointDomain}`)) {
+            throw new Error(l10n.t('The endpoint specified in this link is not supported.'));
+        }
         // Create storage item for the connection
         if (parsedConnection.api === API.Core) {
             const isEmulator = getIsEmulatorConnection(parsedConnection.connectionString);
+            const tenantId = params.tenantId || parsedConnection.connectionString.tenantId;
             const fullId = await createAttachedForConnection(
                 parsedConnection.connectionString.accountId,
                 parsedConnection.connectionString.accountName,
@@ -195,32 +195,12 @@ async function handleConnectionStringRequest(
                 params.connectionString,
                 isEmulator,
                 parsedConnection.connectionString.port,
+                tenantId,
             );
             ext.cosmosDBWorkspaceBranchDataProvider.refresh();
             await revealAttachedInWorkspaceExplorer(fullId, params.database, params.container);
-        } else {
-            // Handle MongoDB and MongoClusters
-            const accountId = generateMongoStorageId(parsedConnection.connectionString.toString()); // FYI: working with the prasedConnection string for to guarantee a consistent accountId in this file.
-
-            const isEmulator =
-                parsedConnection.connectionString.hosts?.length > 0 &&
-                parsedConnection.connectionString.hosts[0].includes('localhost');
-
-            const disableEmulatorSecurity =
-                parsedConnection.connectionString.searchParams.get('tlsAllowInvalidCertificates') === 'true';
-
-            const fullId = await createAttachedForConnection(
-                accountId,
-                parsedConnection.connectionString.username + '@' + parsedConnection.connectionString.hosts.join(','),
-                parsedConnection.api,
-                params.connectionString,
-                isEmulator,
-                parsedConnection.connectionString.port,
-                disableEmulatorSecurity,
-            );
-            ext.mongoClustersWorkspaceBranchDataProvider.refresh();
-            await revealAttachedInWorkspaceExplorer(fullId, params.database, params.container);
         }
+
         if (params.database && params.container) {
             // Open appropriate editor based on API type
             await openAppropriateEditorForConnection(context, parsedConnection, params.database, params.container);
@@ -231,7 +211,6 @@ async function handleConnectionStringRequest(
 /**
  * Generates an Azure resource ID for the specified Cosmos DB resource.
  *
- * @param api - The API type of the Cosmos DB resource
  * @param subscriptionId - The Azure subscription ID
  * @param resourceGroup - The resource group name
  * @param accountName - The account name of the Cosmos DB resource
@@ -244,37 +223,26 @@ async function handleConnectionStringRequest(
  * - PostgreSQL Clusters support is not implemented yet
  */
 function createAzureResourceId(
-    api: API,
     subscriptionId: string,
     resourceGroup: string,
     accountName: string,
 ): ParsedAzureResourceId {
-    switch (api) {
-        case API.MongoClusters:
-            // Document DB Clusters API resource ID format
-            return parseAzureResourceId(
-                `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}/providers/Microsoft.DocumentDB/mongoClusters/${accountName}`,
-            );
-
-        /** We don't support PG Clusters yet
-        case API.PostgresSingle:
-            return `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}/providers/Microsoft.DBforPostgreSQL/serverGroupsv2/sevoku-test-pg`;
-        */
-
-        default:
-            // Cosmos DB Core resource ID format
-            return parseAzureResourceId(
-                `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}/providers/Microsoft.DocumentDb/databaseAccounts/${accountName}`,
-            );
-    }
+    // Cosmos DB Core resource ID format
+    return parseAzureResourceId(
+        `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}/providers/Microsoft.DocumentDb/databaseAccounts/${accountName}`,
+    );
 }
 
 /**
  * Reveals an Azure resource in the Azure Resource Groups explorer.
  *
+ * @param context - Action context for telemetry; pass `undefined` when calling from a
+ * context that doesn't have one readily available (e.g. a tRPC procedure) — telemetry
+ * property assignment is simply skipped in that case.
  * @param resourceId - The ID of the Azure resource to reveal.
  * @param database - Optional. The name of the database associated with the resource.
  * @param container - Optional. The name of the container associated with the database.
+ * @param options
  * @returns A promise that resolves when the resource is revealed in the explorer.
  *
  * @remarks
@@ -283,41 +251,67 @@ function createAzureResourceId(
  * 2. Focuses the Azure Resource Groups view in the explorer.
  * 3. Reveals the specified Azure resource in the explorer with selection, focus, and expansion.
  */
-async function revealAzureResourceInExplorer(
-    context: IActionContext,
+export async function revealAzureResourceInExplorer(
+    context: IActionContext | undefined,
     resourceId: ParsedAzureResourceId,
     database?: string,
     container?: string,
-): Promise<TreeElement> {
+    options?: { verifyAndResolve?: boolean },
+): Promise<TreeElement | undefined> {
+    // `verifyAndResolve` drives the heavy path used by the `vscode://` URI handler: it re-reveals the
+    // account, then resolves and verifies the target node via `findNodeById` (extra `getChildren` walks,
+    // i.e. extra network round-trips) because the caller needs the resolved `TreeElement` to open an editor.
+    // In-extension callers that only want to focus the tree (e.g. the Account Overview "Reveal in tree"
+    // action) pass `false` to skip both the redundant reveal and the verification walk.
+    const verifyAndResolve = options?.verifyAndResolve ?? true;
+
+    let fullId = resourceId.rawId;
+    if (database && container) {
+        fullId = `${resourceId.rawId}/${database}/${container}`;
+    }
+
+    // The error paths below embed the resource id, database, and container names into thrown error
+    // messages. Those values can reach telemetry/error reporting, so mask them up front when a context
+    // is available (database and container names are user data / EUII).
+    if (context) {
+        for (const value of [resourceId.rawId, database, container]) {
+            if (value) {
+                context.valuesToMask.push(value);
+            }
+        }
+    }
+
     await vscode.commands.executeCommand('azureResourceGroups.focus');
+
+    if (!verifyAndResolve) {
+        // Fast path: reveal the deepest target directly. VS Code expands the ancestor chain as part of the
+        // reveal, so a separate account-level reveal and the post-reveal verification are unnecessary here.
+        await ext.rgApiV2.resources.revealAzureResource(fullId, {
+            select: true,
+            focus: true,
+            expand: true,
+        });
+        return undefined;
+    }
+
     await ext.rgApiV2.resources.revealAzureResource(resourceId.rawId, {
         select: true,
         focus: true,
         expand: true,
     });
 
-    let fulId = resourceId.rawId;
     if (database && container) {
-        fulId = `${resourceId.rawId}${database ? `/${database}${container ? `/${container}` : ''}` : ''}`;
-        await ext.rgApiV2.resources.revealAzureResource(fulId, {
+        await ext.rgApiV2.resources.revealAzureResource(fullId, {
             select: true,
             focus: true,
             expand: true,
         });
     }
 
-    let resource: TreeElement | undefined;
-    const branchDataProvider =
-        resourceId.provider === 'Microsoft.DocumentDB/mongoClusters'
-            ? ext.mongoVCoreBranchDataProvider
-            : ext.cosmosDBBranchDataProvider;
+    const branchDataProvider = ext.cosmosDBBranchDataProvider;
     const revealedId = await ext.rgApiV2.resources.getSelectedAzureNode();
-    if (revealedId) {
-        const strippedId = removeAzureTenantPrefix(revealedId);
-        resource = await branchDataProvider.findNodeById(strippedId);
-    } else {
-        resource = await branchDataProvider.findNodeById(fulId);
-    }
+    const finalId = revealedId ? removeAzureTenantPrefix(revealedId) : fullId;
+    const resource = await branchDataProvider.findNodeById(finalId);
 
     if (!resource) {
         throw new Error(
@@ -325,15 +319,17 @@ async function revealAzureResourceInExplorer(
         );
     }
 
-    context.telemetry.properties.experience = isTreeElementWithExperience(resource)
-        ? resource.experience.api
-        : 'unknown';
+    if (context) {
+        context.telemetry.properties.experience = isTreeElementWithExperience(resource)
+            ? resource.experience.api
+            : 'unknown';
+    }
 
-    // Check if the selected resource is a collection if database and collection were provided
+    // Check if the selected resource is a container if database and container were provided
     if (database && container && !resource.id.endsWith(`/${container}`)) {
         throw new Error(
             l10n.t(
-                'Unable to find database "{0}" and collection "{1}" in resource "{2}". Please ensure the resource exists and try again.',
+                'Unable to find database "{0}" and container "{1}" in resource "{2}". Please ensure the resource exists and try again.',
                 database,
                 container,
                 resourceId.rawId,
@@ -352,6 +348,8 @@ async function revealAzureResourceInExplorer(
  * @param connectionString - The connection string used to connect to the account
  * @param isEmulator - Whether this connection is to a local emulator
  * @param emulatorPort - Optional port number for the emulator connection
+ * @param tenantId - Optional Microsoft Entra tenant ID associated with the attached account connection
+ * @param disableEmulatorSecurity
  * @returns A Promise that resolves to the ID of the created/updated connection
  *
  * @remarks
@@ -367,9 +365,10 @@ async function createAttachedForConnection(
     connectionString: string,
     isEmulator: boolean,
     emulatorPort?: string,
+    tenantId?: string,
     disableEmulatorSecurity?: boolean,
 ): Promise<string> {
-    const rootId = `${api === API.Core ? WorkspaceResourceType.AttachedAccounts : WorkspaceResourceType.MongoClusters}`;
+    const rootId = `${WorkspaceResourceType.AttachedAccounts}`;
     const parentId = `${rootId}${isEmulator ? '/localEmulators' : ''}`;
     const name = !isEmulator ? accountName : getEmulatorItemLabelForApi(api, emulatorPort);
     const id = !isEmulator ? accountId : getEmulatorItemUniqueId(connectionString);
@@ -396,13 +395,18 @@ async function createAttachedForConnection(
         const storageItem: StorageItem = {
             id,
             name,
-            properties: { isEmulator, api, ...(disableEmulatorSecurity && { disableEmulatorSecurity }) },
+            properties: {
+                isEmulator,
+                api,
+                ...(tenantId && { tenantId }),
+                ...(disableEmulatorSecurity && { disableEmulatorSecurity }),
+            },
             secrets: [connectionString],
         };
 
         try {
             await StorageService.get(StorageNames.Workspace).push(
-                api === API.Core ? WorkspaceResourceType.AttachedAccounts : WorkspaceResourceType.MongoClusters,
+                WorkspaceResourceType.AttachedAccounts,
                 storageItem,
                 false,
             );
@@ -444,10 +448,9 @@ async function createAttachedForConnection(
 
 /**
  * Reveals an attached account in the Azure Workspace Explorer.
- * First focuses on the Azure Workspace view, then reveals the specified resource in the tree.
+ * First expands the account, then reveals the requested database or container within it.
  *
  * @param accountId - The ID of the account to reveal
- * @param api - Specifies whether this is a Core or MongoDB API account
  * @param database - Optional database name to reveal within the account
  * @param container - Optional container name to reveal within the database
  * @returns A Promise that resolves when the resource has been revealed in the workspace explorer
@@ -457,12 +460,20 @@ async function revealAttachedInWorkspaceExplorer(
     database?: string,
     container?: string,
 ): Promise<void> {
-    const fullResourceId = `${accountId}${database ? `/${database}${container ? `/${container}` : ''}` : ''}`;
-    await ext.rgApiV2.resources.revealWorkspaceResource(fullResourceId, {
+    await ext.rgApiV2.resources.revealWorkspaceResource(accountId, {
         select: true,
         focus: true,
         expand: true,
     });
+
+    if (database) {
+        const fullResourceId = `${accountId}/${database}${container ? `/${container}` : ''}`;
+        await ext.rgApiV2.resources.revealWorkspaceResource(fullResourceId, {
+            select: true,
+            focus: true,
+            expand: true,
+        });
+    }
 }
 
 /**
@@ -471,15 +482,13 @@ async function revealAttachedInWorkspaceExplorer(
  * @param context The action context.
  * @param parsedConnection The parsed connection information, containing either a Core API connection string or a MongoDB API connection string.
  * @param database The name of the database to connect to. If not provided, it will attempt to use the database name from the connection string.
- * @param container The name of the container (collection) to open.
+ * @param container The name of the container to open.
  * @throws Error if container name is not provided, or if database name is not provided for Core API connections.
  * @returns A promise that resolves when the editor is opened.
  */
 async function openAppropriateEditorForConnection(
     context: IActionContext,
-    parsedConnection:
-        | { api: API.Core; connectionString: ParsedCosmosDBConnectionString }
-        | { api: API.MongoDB | API.MongoClusters; connectionString: ConnectionString },
+    parsedConnection: { api: API.Core; connectionString: ParsedCosmosDBConnectionString },
     database: string | undefined,
     container: string | undefined,
 ): Promise<void> {
@@ -487,58 +496,38 @@ async function openAppropriateEditorForConnection(
         throw new Error(l10n.t("Can't open the Query Editor, Container name is required"));
     }
 
-    if (parsedConnection.api === API.Core) {
-        const info = await getAccountInfo(parsedConnection.connectionString);
-        const parsedCS = parsedConnection.connectionString as ParsedCosmosDBConnectionString;
-        const databaseName = database || parsedCS.databaseName;
-        if (!databaseName) {
-            throw new Error(l10n.t("Can't open the Query Editor, Database name is required"));
-        }
-        // Open NoSQL editor
-        await openNoSqlQueryEditor(context, {
-            databaseId: databaseName,
-            containerId: container,
-            endpoint: info.endpoint,
-            credentials: info.credentials,
-            isEmulator: false,
-        });
-    } else {
-        // Open MongoDB editor
-        const accountId = generateMongoStorageId(parsedConnection.connectionString.toString()); // FYI: working with the prasedConnection string for to guarantee a consistent accountId in this file.
-        const expectedClusterId = `${WorkspaceResourceType.MongoClusters}/${accountId}`;
-
-        return openCollectionViewInternal(context, {
-            clusterId: expectedClusterId,
-            databaseName: nonNullValue(database),
-            collectionName: nonNullValue(container),
-        });
+    const info = await getAccountInfo(parsedConnection.connectionString);
+    const parsedCS = parsedConnection.connectionString;
+    const databaseName = database || parsedCS.databaseName;
+    if (!databaseName) {
+        throw new Error(l10n.t("Can't open the Query Editor, Database name is required"));
     }
+    // Open NoSQL editor
+    await openNoSqlQueryEditor(context, {
+        databaseId: databaseName,
+        containerId: container,
+        endpoint: info.endpoint,
+        credentials: info.credentials,
+        isEmulator: false,
+    });
 }
 
 /**
  * Opens the appropriate editor for a Cosmos DB resource in Azure.
  *
- * @param context - The action context for the operation.
- * @param resourceId - The Azure resource ID of the Cosmos DB account.
- * @param database - The name of the database to open. Required for query editor.
- * @param container - The name of the container to open. Required for query editor.
  * @throws Error if database or container names are not provided.
  * @throws Error if the specified database and container combination cannot be found.
  * @throws Error if the experience type for the resource cannot be determined.
  * @returns Promise that resolves when the appropriate editor has been opened.
+ * @param resource
  */
 async function openAppropriateEditorForAzure(resource: TreeElement): Promise<void> {
     if (
         isTreeElementWithExperience(resource) &&
         isTreeElementWithContextValue(resource) &&
-        (resource.contextValue.includes('treeItem.collection') || resource.contextValue.includes('treeItem.container'))
+        resource.contextValue.includes('treeItem.container')
     ) {
-        await vscode.commands.executeCommand(
-            resource.experience.api === API.Core
-                ? 'cosmosDB.openNoSqlQueryEditor'
-                : 'command.mongoClusters.containerView.open',
-            resource,
-        );
+        await vscode.commands.executeCommand('cosmosDB.openNoSqlQueryEditor', resource);
     } else {
         throw new Error(l10n.t('Unable to determine the experience for the resource'));
     }
@@ -551,7 +540,7 @@ async function openAppropriateEditorForAzure(resource: TreeElement): Promise<voi
  * @returns The processed ID string without the Azure tenant prefix.
  *
  * @remarks
- * Azure Resourcegroups maintains the whole ID hierarchy including accounts and tenants.
+ * Azure ResourceGroups maintains the whole ID hierarchy including accounts and tenants.
  * Since we contribute and maintain just a subtree, we need to remove the prefix:
  * https://github.com/microsoft/vscode-azureresourcegroups/blob/71a0b12ad4b8f9cafef497e673abfb79c9ad208d/src/tree/ResourceTreeDataProviderBase.ts#L168
  * This function uses a regular expression to remove the "/accounts/{accountName}/tenants/{tenantId}/" prefix
@@ -564,6 +553,7 @@ function removeAzureTenantPrefix(id?: string): string {
 /**
  * Parses a connection string to determine the API type and return the appropriate connection object.
  *
+ * @param context
  * @param connectionString - The connection string to parse. Cannot be empty.
  * @returns An object containing:
  *   - api: The API type (Core, MongoDB, or MongoClusters)
@@ -573,30 +563,14 @@ function removeAzureTenantPrefix(id?: string): string {
 function parseConnectionString(
     context: IActionContext,
     connectionString: string,
-):
-    | { api: API.Core; connectionString: ParsedCosmosDBConnectionString }
-    | { api: API.MongoDB | API.MongoClusters; connectionString: ConnectionString } {
+): { api: API.Core; connectionString: ParsedCosmosDBConnectionString } {
     if (!connectionString) {
         throw new Error(l10n.t('Connection string cannot be empty'));
     }
 
-    const MONGODB_PREFIX = 'mongodb';
-
-    // MongoDB API connection strings always start with "mongodb"
-    if (connectionString.startsWith(MONGODB_PREFIX)) {
-        const parsedCS = new ConnectionString(connectionString);
-        [parsedCS.username, parsedCS.password, parsedCS.port, ...(parsedCS.hosts || [])]
-            .filter(Boolean)
-            .forEach((value) => context.valuesToMask.push(value));
-        return {
-            api: parsedCS.isSRV ? API.MongoClusters : API.MongoDB,
-            connectionString: parsedCS,
-        };
-    }
-
     // All other connection strings are treated as Core API
     const parsedCS = parseCosmosDBConnectionString(connectionString);
-    [parsedCS.masterKey, parsedCS.databaseName]
+    [parsedCS.masterKey, parsedCS.databaseName, parsedCS.tenantId]
         .filter((value): value is string => Boolean(value))
         .forEach((value) => context.valuesToMask.push(value));
     return {
@@ -621,6 +595,7 @@ function extractParams(query: string): {
     subscriptionId?: string;
     resourceGroup?: string;
     connectionString?: string;
+    tenantId?: string;
     database?: string;
     container?: string;
 } {
@@ -630,6 +605,7 @@ function extractParams(query: string): {
         subscriptionId: queryParams.get('subscriptionId') ?? undefined,
         resourceGroup: queryParams.get('resourceGroup') ?? undefined,
         connectionString: queryParams.get('cs') ?? undefined,
+        tenantId: queryParams.get('tenantId') ?? undefined,
         database: queryParams.get('database') ?? undefined,
         container: queryParams.get('container') ?? undefined,
     };
@@ -637,18 +613,19 @@ function extractParams(query: string): {
 
 /**
  * Interface for URI parameters used for connecting to Azure Cosmos DB resources.
- * @property resourceId - The Azure resource ID of the Cosmos DB account.
- * @property subscriptionId - The Azure subscription ID.
- * @property resourceGroup - The Azure resource group name containing the Cosmos DB account.
- * @property connectionString - The connection string to the Cosmos DB account.
- * @property database - The name of the database in the Cosmos DB account.
- * @property container - The name of the container/collection within the database.
+ * @property {string} [resourceId] - The Azure resource ID of the Cosmos DB account.
+ * @property {string} [subscriptionId] - The Azure subscription ID.
+ * @property {string} [resourceGroup] - The Azure resource group name containing the Cosmos DB account.
+ * @property {string} [connectionString] - The connection string to the Cosmos DB account.
+ * @property {string} [database] - The name of the database in the Cosmos DB account.
+ * @property {string} [container] - The name of the container within the database.
  */
 interface UriParams {
     resourceId?: string | undefined;
     subscriptionId?: string | undefined;
     resourceGroup?: string | undefined;
     connectionString?: string | undefined;
+    tenantId?: string | undefined;
     database?: string | undefined;
     container?: string | undefined;
 }
@@ -675,6 +652,7 @@ function extractAndValidateParams(context: IActionContext, query: string): UriPa
             case 'connectionString':
             case 'database':
             case 'container':
+            case 'tenantId':
                 if (value !== undefined) {
                     context.valuesToMask.push(value);
                 }

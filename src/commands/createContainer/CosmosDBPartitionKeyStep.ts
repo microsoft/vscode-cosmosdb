@@ -5,7 +5,10 @@
 
 import { AzureWizardPromptStep } from '@microsoft/vscode-azext-utils';
 import * as l10n from '@vscode/l10n';
+import { API } from '../../AzureDBExperiences';
 import { type CreateContainerWizardContext } from './CreateContainerWizardContext';
+
+const partitionKeyLearnMoreLink = 'https://learn.microsoft.com/azure/cosmos-db/partitioning-overview';
 
 const HierarchyStep = ['first', 'second', 'third'] as const;
 export type HierarchyStep = (typeof HierarchyStep)[number];
@@ -40,6 +43,7 @@ export class CosmosDBPartitionKeyStep extends AzureWizardPromptStep<CreateContai
                 prompt,
                 placeHolder,
                 value: '',
+                learnMoreLink: partitionKeyLearnMoreLink,
                 validateInput: (name: string) => this.validateInput(name),
                 asyncValidationTask: (name: string) => this.validateNameAvailable(context, name),
             })
@@ -60,6 +64,16 @@ export class CosmosDBPartitionKeyStep extends AzureWizardPromptStep<CreateContai
     }
 
     public shouldPrompt(context: CreateContainerWizardContext): boolean {
+        // If experience does NOT support hierarchical partition key
+        if (
+            this.hierarchyStep !== 'first' &&
+            context.experience.api !== API.Core &&
+            context.experience.api !== API.FabricNative &&
+            context.experience.api !== API.FabricMirrored
+        ) {
+            return false;
+        }
+
         if (this.hierarchyStep === 'first' || this.hierarchyStep === 'second') {
             return true;
         }
@@ -80,11 +94,15 @@ export class CosmosDBPartitionKeyStep extends AzureWizardPromptStep<CreateContai
         }
 
         if (/[^a-zA-Z0-9_/]/.test(partitionKey)) {
-            return l10n.t('Partition key cannot contain the wildcard characters');
+            return l10n.t(
+                'Partition key path can only contain ASCII letters (a-z, A-Z), numbers (0-9), underscores, and forward slashes. [Learn more]({0}{1})',
+                partitionKeyLearnMoreLink,
+                '#choose-a-partition-key',
+            );
         }
 
-        if (!/^\/?[^/]*$/.test(partitionKey)) {
-            return l10n.t('Partition key can only start with a forward slash (/)');
+        if (!/^\/?[^/]+(?:\/[^/]+)*$/.test(partitionKey)) {
+            return l10n.t('Partition key path must contain non-empty segments separated by forward slashes (/)');
         }
 
         if (partitionKey.length > 255) {

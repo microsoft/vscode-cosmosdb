@@ -3,43 +3,63 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { type CosmosClient, type DatabaseDefinition, type Resource } from '@azure/cosmos';
+import { Environment } from '@azure/ms-rest-azure-env';
 import type * as vscode from 'vscode';
-import { type Experience } from '../../AzureDBExperiences';
-import { getThemeAgnosticIconPath } from '../../constants';
+import { API, type Experience } from '../../AzureDBExperiences';
+import { getThemeAgnosticIconURI } from '../../constants';
 import { AuthenticationMethod } from '../../cosmosdb/AuthenticationMethod';
+import { getControlPlane } from '../../cosmosdb/controlPlane';
 import { getCosmosDBEntraIdCredential } from '../../cosmosdb/CosmosDBCredential';
 import { getSignedInPrincipalIdForAccountEndpoint } from '../../cosmosdb/utils/azureSessionHelper';
 import { ensureRbacPermissionV2, isRbacException, showRbacPermissionError } from '../../cosmosdb/utils/rbacUtils';
-import { withClaimsChallengeHandling } from '../../cosmosdb/withClaimsChallengeHandling';
 import { ext } from '../../extensionVariables';
+import { compareResourceIds } from '../../utils/strings';
 import { CosmosDBAccountResourceItemBase } from '../azure-resources-view/cosmosdb/CosmosDBAccountResourceItemBase';
 import { type TreeElement } from '../TreeElement';
+import { TreeElementWithContextValue } from '../TreeElementWithContextValue';
 import { getAccountInfo, type AccountInfo } from './AccountInfo';
 import { type CosmosDBAccountModel } from './models/CosmosDBAccountModel';
+import { type DatabaseResource } from './models/CosmosDBTypes';
 
 export abstract class CosmosDBAccountResourceItem extends CosmosDBAccountResourceItemBase {
     declare public readonly account: CosmosDBAccountModel;
+    declare public readonly contextValue: string;
 
     // To prevent the RBAC notification from showing up multiple times
     protected hasShownRbacNotification: boolean = false;
 
     protected constructor(account: CosmosDBAccountModel, experience: Experience) {
         super(account, experience);
+
+        // Marks accounts backed by real Azure ARM metadata (as opposed to workspace/attached
+        // accounts, which share the same base contextValue but have no ARM subscription/resource
+        // group). Menu items that require `AzureResourceMetadata` (e.g. Account Overview) should
+        // gate on this marker instead of the generic `treeItem.account` contextValue.
+        const contextValues = [this.contextValue, 'hasArmMetadata'];
+        if (this.supportsDatabaseHub) {
+            contextValues.push('supportsDatabaseHub');
+        }
+        this.contextValue = TreeElementWithContextValue.createContextValue(contextValues);
+    }
+
+    public get supportsDatabaseHub(): boolean {
+        return (
+            this.experience.api === API.Core &&
+            this.account.subscription.environment.name === Environment.AzureCloud.name
+        );
     }
 
     public async getChildren(): Promise<TreeElement[]> {
         const accountInfo = await getAccountInfo(this.account);
-        const databases = await withClaimsChallengeHandling(accountInfo, async (cosmosClient) =>
-            this.getDatabases(accountInfo, cosmosClient),
-        );
-        const sortedDatabases = databases.sort((a, b) => a.id.localeCompare(b.id));
+        const databases = await this.getDatabases(accountInfo);
+        const sortedDatabases = databases.sort((a, b) => compareResourceIds(a.id, b.id));
 
         return this.getChildrenImpl(accountInfo, sortedDatabases);
     }
 
     public getTreeItem(): vscode.TreeItem {
-        return { ...super.getTreeItem(), iconPath: getThemeAgnosticIconPath('CosmosDBAccount.svg') };
+        // oxlint-disable-next-line typescript/no-misused-spread
+        return { ...super.getTreeItem(), iconPath: getThemeAgnosticIconURI('CosmosDBAccount.svg') };
     }
 
     public async getConnectionString(): Promise<string | undefined> {
@@ -54,18 +74,11 @@ export abstract class CosmosDBAccountResourceItem extends CosmosDBAccountResourc
         }
     }
 
-    protected async getDatabases(
-        accountInfo: AccountInfo,
-        cosmosClient: CosmosClient,
-    ): Promise<(DatabaseDefinition & Resource)[]> | never {
-        const getResources = async () => {
-            const result = await cosmosClient.databases.readAll().fetchAll();
-            return result.resources;
-        };
+    protected async getDatabases(accountInfo: AccountInfo): Promise<DatabaseResource[]> | never {
+        const controlPlane = getControlPlane(accountInfo);
 
         try {
-            // Await is required here to ensure that the error is caught in the catch block
-            return await getResources();
+            return await controlPlane.listDatabases();
         } catch (e) {
             if (e instanceof Error && isRbacException(e) && !this.hasShownRbacNotification) {
                 this.hasShownRbacNotification = true;
@@ -79,7 +92,7 @@ export abstract class CosmosDBAccountResourceItem extends CosmosDBAccountResourc
                     e.message.includes(`[${principalId}]`) &&
                     (await ensureRbacPermissionV2(this.id, this.account.subscription, principalId))
                 ) {
-                    return getResources();
+                    return controlPlane.listDatabases();
                 } else {
                     void showRbacPermissionError(this.id, principalId);
                     ext.outputChannel.error(e);
@@ -90,8 +103,5 @@ export abstract class CosmosDBAccountResourceItem extends CosmosDBAccountResourc
         }
     }
 
-    protected abstract getChildrenImpl(
-        accountInfo: AccountInfo,
-        databases: (DatabaseDefinition & Resource)[],
-    ): Promise<TreeElement[]>;
+    protected abstract getChildrenImpl(accountInfo: AccountInfo, databases: DatabaseResource[]): Promise<TreeElement[]>;
 }

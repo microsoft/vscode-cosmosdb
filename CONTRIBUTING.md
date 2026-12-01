@@ -19,9 +19,31 @@ There are several ways you can contribute to the [vscode-cosmosdb repository](ht
 
   - Open the terminal (press <kbd>CTRL</kbd>+<kbd>\`</kbd>) and run `npm install`.
 
-  - Build: press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>, or press <kbd>F1</kbd> and type `Tasks: Run Build Task`.
+  - Build: run `npm run build` to type-check with TypeScript 7. In VS Code, press
+    <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> to start `tsc` in watch mode. The recommended **TypeScript 7**
+    extension uses the workspace compiler for editor diagnostics.
 
-  - Debug: Select the `Launch Extension (webpack)` configuration in the Debug side bar and press <kbd>F5</kbd> to start debugging the extension.
+  - Debug: Select the `Launch Extension` configuration in the Debug side bar and press <kbd>F5</kbd> to start debugging the extension.
+
+Run `npm run lint` (or `npm run lint-fix` for autofixes). The Oxlint scripts also check `scripts`, `resources`,
+and `skills` for restricted syntax without applying the main lint rules to those directories.
+
+## Network access in Vitest
+
+The root Vitest setup allows TCP connections to `127.0.0.1` and `::1`, resolves `localhost` only to those addresses,
+and preserves local IPC. Unexpected outbound TCP attempts fail the run, including during teardown and when application
+code handles the error.
+Mock external services in unit tests. This is a Node worker guard, not OS-level isolation: it does not restrict UDP or
+child processes.
+
+If a test deliberately needs external TCP, keep it out of the default unit run and enable external networking only for
+its targeted invocation, for example:
+
+```shell
+npx cross-env VITEST_ALLOW_EXTERNAL_NETWORK=1 vitest run path/to/integration.test.ts -t "test name"
+```
+
+The opt-in applies to that entire Vitest process, so do not set it for the regular unit suite.
 
 This project has adopted the [Microsoft Open Source Code of Conduct](https://opensource.microsoft.com/codeofconduct/).
 For more information see the [Code of Conduct FAQ](https://opensource.microsoft.com/codeofconduct/faq/)

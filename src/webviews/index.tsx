@@ -4,16 +4,17 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { AriaLiveAnnouncer, useFocusFinders } from '@fluentui/react-components';
+import { VSCodeFluentProvider } from '@microsoft/vscode-ext-webview-fluentui';
+import { type WebviewState, WithWebviewContext } from '@microsoft/vscode-ext-webview/react';
 import * as l10n from '@vscode/l10n';
 import { type l10nJsonFormat } from '@vscode/l10n';
+import { isPlainObject } from 'es-toolkit';
 import type * as React from 'react';
 import { useEffect, useRef } from 'react';
-// eslint-disable-next-line import/no-internal-modules
 import { createRoot } from 'react-dom/client';
 import { type WebviewApi } from 'vscode-webview';
-import { WebviewRegistry } from './api/configuration/WebviewRegistry';
-import { DynamicThemeProvider } from './theme/DynamicThemeProvider';
-import { type WebviewState, WithWebviewContext } from './WebviewContext';
+import './index.scss';
+import { WebviewRegistry } from './WebviewRegistry';
 
 export type ViewKey = keyof typeof WebviewRegistry;
 
@@ -33,27 +34,29 @@ function FocusManager({ children }: { children: React.ReactNode }) {
 }
 
 export function render<V extends ViewKey>(key: V, vscodeApi: WebviewApi<WebviewState>, rootId = 'root'): void {
-    l10n.config({
-        contents: (globalThis.l10n_bundle as l10nJsonFormat) ?? {},
-    });
+    const l10nBundle: l10nJsonFormat = isPlainObject(l10n_bundle) ? (l10n_bundle as l10nJsonFormat) : {};
+    l10n.config({ contents: l10nBundle });
+
     const container = document.getElementById(rootId);
     if (!container) {
         throw new Error(l10n.t('Element with id of {rootId} not found.', { rootId }));
     }
 
-    const Component: React.ComponentType = WebviewRegistry[key];
-
     const root = createRoot(container);
 
-    root.render(
-        <AriaLiveAnnouncer>
-            <DynamicThemeProvider useAdaptive={true}>
-                <WithWebviewContext vscodeApi={vscodeApi}>
-                    <FocusManager>
-                        <Component />
-                    </FocusManager>
-                </WithWebviewContext>
-            </DynamicThemeProvider>
-        </AriaLiveAnnouncer>,
-    );
+    // Kick off the dynamic import for the requested view only. Other views
+    // (and their transitive deps like Monaco) are not fetched.
+    void WebviewRegistry[key]().then((Component) => {
+        root.render(
+            <AriaLiveAnnouncer>
+                <VSCodeFluentProvider>
+                    <WithWebviewContext vscodeApi={vscodeApi}>
+                        <FocusManager>
+                            <Component />
+                        </FocusManager>
+                    </WithWebviewContext>
+                </VSCodeFluentProvider>
+            </AriaLiveAnnouncer>,
+        );
+    });
 }

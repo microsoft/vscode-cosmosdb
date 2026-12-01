@@ -9,46 +9,41 @@ import * as vscode from 'vscode';
 import { createNoSqlQueryConnection } from '../../cosmosdb/NoSqlQueryConnection';
 import { DocumentTab } from '../../panels/DocumentTab';
 import { type CosmosDBContainerResourceItem } from '../../tree/cosmosdb/CosmosDBContainerResourceItem';
-import { type CosmosDBItemsResourceItem } from '../../tree/cosmosdb/CosmosDBItemsResourceItem';
-import { type CollectionItem } from '../../tree/documentdb/CollectionItem';
+import { isFabricTreeElement, type FabricTreeElement } from '../../tree/fabric-resources-view/FabricTreeElement';
+import { isTreeElement, type TreeElement } from '../../tree/TreeElement';
+import { isTreeElementWithContextValue } from '../../tree/TreeElementWithContextValue';
+import { isTreeElementWithExperience } from '../../tree/TreeElementWithExperience';
 import { pickAppResource } from '../../utils/pickItem/pickAppResource';
 
 export async function cosmosDBCreateDocument(
     context: IActionContext,
-    node?: CosmosDBContainerResourceItem | CosmosDBItemsResourceItem,
+    node?: TreeElement | FabricTreeElement,
 ): Promise<void> {
-    if (!node) {
-        node = await pickAppResource<CosmosDBContainerResourceItem>(context, {
-            type: [AzExtResourceType.AzureCosmosDb],
-            expectedChildContextValue: ['treeItem.container'],
-        });
+    const element: TreeElement | undefined = isFabricTreeElement(node)
+        ? node?.element
+        : isTreeElement(node)
+          ? node
+          : await pickAppResource<CosmosDBContainerResourceItem>(context, {
+                type: [AzExtResourceType.AzureCosmosDb],
+                expectedChildContextValue: ['treeItem.container'],
+            });
+
+    if (!element) {
+        return undefined;
     }
 
-    if (!node) {
-        return;
+    if (isTreeElementWithExperience(element)) {
+        context.telemetry.properties.experience = element.experience.api;
     }
 
-    DocumentTab.render(createNoSqlQueryConnection(node), 'add', undefined, vscode.ViewColumn.Active);
-}
-
-export async function createMongoDocument(context: IActionContext, node?: CollectionItem): Promise<void> {
-    context.telemetry.properties.experience = node?.experience.api;
-
-    if (!node) {
-        node = await pickAppResource<CollectionItem>(context, {
-            type: [AzExtResourceType.MongoClusters],
-            expectedChildContextValue: ['treeItem.collection'],
-        });
+    if (
+        !isTreeElementWithContextValue(element) ||
+        (!element.contextValue.includes('treeItem.container') && !element.contextValue.includes('treeItem.items'))
+    ) {
+        return undefined;
     }
 
-    if (!node) {
-        return;
-    }
+    const containerNode = element as CosmosDBContainerResourceItem;
 
-    await vscode.commands.executeCommand('command.internal.mongoClusters.documentView.open', {
-        clusterId: node.cluster.id,
-        databaseName: node.databaseInfo.name,
-        collectionName: node.collectionInfo.name,
-        mode: 'add',
-    });
+    DocumentTab.render(createNoSqlQueryConnection(containerNode), 'add', undefined, vscode.ViewColumn.Active);
 }

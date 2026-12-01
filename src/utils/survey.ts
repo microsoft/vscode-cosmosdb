@@ -7,7 +7,7 @@ import { callWithTelemetryAndErrorHandling, type IActionContext } from '@microso
 import * as l10n from '@vscode/l10n';
 import crypto from 'crypto';
 import * as semver from 'semver';
-import { env, Uri, window } from 'vscode';
+import { env, Uri, window, workspace } from 'vscode';
 import { ext } from '../extensionVariables';
 import { ExperienceKind, type UsageImpact } from './surveyTypes';
 
@@ -19,7 +19,6 @@ const SurveyConfig = {
     },
     settings: {
         DEBUG_ALWAYS_PROMPT: false, // Forces survey prompt regardless of conditions
-        DISABLE_SURVEY: false, // Completely disables survey functionality
         PROBABILITY: 1, // Probability to become candidate (0-1), Azure Tools uses 0.15
         A_B_TEST_SELECTION: 1, // change this value to adjust the candidate selection (e.g. 0.50 for 50% of users)
         PROMPT_ENGLISH_ONLY: false, // Whether to limit survey to English locales
@@ -63,21 +62,20 @@ const surveyState = new SurveyState();
  * @returns {boolean} True if surveys are disabled globally, false otherwise.
  *
  * @remarks
- * Currently uses the extension's setting but per TODO note, this should
- * be migrated to a global admin constant setting.
+ * Uses VS Code setting telemetry.feedback.enabled to respect user feedback preferences.
  */
 export function getIsSurveyDisabledGlobally(): boolean {
-    // TODO: This should be a global admin constent setting, not just for the extension,
-    // also tests will fail if `true` and need to take the disabled scenario into account
-    return SurveyConfig.settings.DISABLE_SURVEY;
+    const isFeedbackEnabled = workspace.getConfiguration('telemetry').get<boolean>('feedback.enabled', true);
+    return !isFeedbackEnabled;
 }
 
 /**
- * Opens the survey in the default browser, determining the appropriate URL based on user experience
+ * Opens the survey in the default browser, determining the appropriate URL based on user experience.
+ * Propagates launch failures to the caller's error handler.
  * @param experience The experience type to open survey for, or undefined to use the highest score experience
  * @param triggerAction Optional action that triggered the survey for telemetry
  */
-export function openSurvey(experience: ExperienceKind | undefined, triggerAction?: string): void {
+export async function openSurvey(experience: ExperienceKind | undefined, triggerAction?: string): Promise<void> {
     if (getIsSurveyDisabledGlobally()) {
         return;
     }
@@ -88,17 +86,22 @@ export function openSurvey(experience: ExperienceKind | undefined, triggerAction
         experience = fullScore > 0 ? highestExperience[0] : ExperienceKind.NoSQL;
     }
 
-    void callWithTelemetryAndErrorHandling('survey.open', (context: IActionContext) => {
+    await callWithTelemetryAndErrorHandling('survey.open', async (context: IActionContext) => {
+        context.errorHandling.suppressDisplay = true;
+        context.errorHandling.rethrow = true;
         context.telemetry.properties.isCandidate = (
             surveyState.isCandidate === undefined ? false : surveyState.isCandidate
         ).toString();
         context.telemetry.properties.experience = experience;
         context.telemetry.properties.triggerAction = triggerAction;
-        void env.openExternal(
+        const opened = await env.openExternal(
             //NOTE: Customer Voice does not support URL parameters, keeping this comment for reference if we switch to another platform which supports that
             //void env.openExternal(Uri.parse(`${surveyUrl}?o=${encodeURIComponent(process.platform)}&v=${encodeURIComponent(extensionVersion)}&m=${encodeURIComponent(env.machineId)}`));
             Uri.parse(experience === ExperienceKind.Mongo ? SurveyConfig.urls.MONGO : SurveyConfig.urls.NOSQL),
         );
+        if (!opened) {
+            throw new Error(l10n.t('Unable to open the link in your browser.'));
+        }
     });
 }
 
@@ -305,10 +308,9 @@ async function initSurvey(): Promise<void> {
 
                 return setCandidateStatus(acceptedForABTest, '07_not_in_ab_test_group', {
                     acceptedForABTest: acceptedForABTest.toString(),
-                    normalizedValue: normalized.toFixed(6),
                 });
-            } catch (error) {
-                context.telemetry.properties.abTestError = error instanceof Error ? error.message : String(error);
+            } catch {
+                context.telemetry.properties.abTestError = 'hashCalculationFailed';
             }
         }
         const fallbackSelection = Math.random() < SurveyConfig.settings.PROBABILITY;
@@ -343,7 +345,7 @@ async function surveyPromptIfCandidate(
             title: l10n.t('Take Survey'),
             run: async () => {
                 context.telemetry.properties.takeShortSurvey = 'true';
-                openSurvey(experience, triggerAction);
+                await openSurvey(experience, triggerAction);
                 await ext.context.globalState.update(StateKeys.SKIP_VERSION, extensionVersion);
                 await ext.context.globalState.update(StateKeys.SESSION_COUNT, 0);
                 await ext.context.globalState.update(StateKeys.SURVEY_TAKEN_DATE, date);
@@ -382,10 +384,8 @@ async function surveyPromptIfCandidate(
 }
 
 /**
- * This section is only for tests
- * Currently we use swc which doesn't support "@internal" alongside with the stripInternal option.
- * So we rely on webpack to set the NODE_ENV to 'test' and return the real states for tests only.
- * Once we can switch to tsc or swc adds this option, we should remove the (process.env.NODE_ENV === 'test') checks.
+ * This section is only for tests.
+ * NODE_ENV is set to 'test' by Vite/Vitest at test time.
  */
 
 /**

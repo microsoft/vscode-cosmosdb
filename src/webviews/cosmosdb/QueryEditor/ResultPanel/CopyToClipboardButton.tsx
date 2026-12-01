@@ -8,27 +8,31 @@ import { DocumentCopyRegular } from '@fluentui/react-icons';
 import * as l10n from '@vscode/l10n';
 import { useCallback, useMemo } from 'react';
 import { queryMetricsToJSON, queryResultToJSON } from '../../../../utils/convertors';
-import { HotkeyCommandService, useCommandHotkey } from '../../../common/hotkeys';
+import { getShortcutDisplay, useCommandHotkey } from '../../../common/hotkeys';
 import { type ToolbarOverflowItemProps } from '../../../common/ToolbarOverflow/ToolbarOverflowItem';
-import { type QueryEditorHotkeyCommand, type QueryEditorHotkeyScope } from '../QueryEditorHotkeys';
+import { type QueryEditorHotkeyCommand, type QueryEditorHotkeyScope, ResultPanelHotkeys } from '../QueryEditorHotkeys';
 import { useQueryEditorDispatcher, useQueryEditorState } from '../state/QueryEditorContext';
+import { getExportRowSelection } from './getExportRowSelection';
 
 export const CopyToClipboardButton = (props: ToolbarOverflowItemProps<HTMLButtonElement> & { selectedTab: string }) => {
     const state = useQueryEditorState();
     const dispatcher = useQueryEditorDispatcher();
 
     const { ref, selectedTab, type } = props;
-    const hasSelection = state.selectedRows.length > 1; // If one document selected, it's not a selection
-    const tooltipClipboardContent = hasSelection
-        ? l10n.t('Copy selected items to clipboard')
-        : l10n.t('Copy all results from the current page to clipboard');
+    const hasSelection = state.selectedRows.length > 0;
+    const tooltipClipboardContent =
+        selectedTab === 'stats__tab'
+            ? l10n.t('Copy query metrics to clipboard')
+            : hasSelection
+              ? l10n.t('Copy selected items to clipboard')
+              : l10n.t('Copy all results from the current page to clipboard');
 
     const onSaveToClipboardAsCSV = useCallback(() => {
         if (selectedTab === 'result__tab') {
             return dispatcher.copyCSVToClipboard(
                 state.currentQueryResult,
                 state.partitionKey,
-                hasSelection ? state.selectedRows : undefined,
+                getExportRowSelection(state),
             );
         }
 
@@ -37,28 +41,24 @@ export const CopyToClipboardButton = (props: ToolbarOverflowItemProps<HTMLButton
         }
 
         return Promise.resolve();
-    }, [dispatcher, state, selectedTab, hasSelection]);
+    }, [dispatcher, state, selectedTab]);
 
     const onSaveToClipboardAsJSON = useCallback(async () => {
         if (selectedTab === 'result__tab') {
-            const selectedRows = hasSelection ? state.selectedRows : undefined;
-            const json = queryResultToJSON(state.currentQueryResult, selectedRows);
+            const json = queryResultToJSON(state.currentQueryResult, getExportRowSelection(state));
             return dispatcher.copyToClipboard(json);
         }
 
         if (selectedTab === 'stats__tab') {
             const json = await queryMetricsToJSON(state.currentQueryResult);
-            return await dispatcher.copyToClipboard(json);
+            return dispatcher.copyToClipboard(json);
         }
 
         return Promise.resolve();
-    }, [dispatcher, state, selectedTab, hasSelection]);
+    }, [dispatcher, state, selectedTab]);
 
     const [copyToClipboardHotkeyTooltip, copyToClipboardHotkeyMenu] = useMemo(() => {
-        const title = HotkeyCommandService.getInstance<
-            QueryEditorHotkeyScope,
-            QueryEditorHotkeyCommand
-        >().getShortcutDisplay('resultPanel', 'CopyToClipboard');
+        const title = getShortcutDisplay(ResultPanelHotkeys, 'CopyToClipboard');
         return [title ? ` (${title})` : '', title ?? ''];
     }, []);
 

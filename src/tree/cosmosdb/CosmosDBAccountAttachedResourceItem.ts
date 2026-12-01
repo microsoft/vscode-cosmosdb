@@ -3,23 +3,25 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { RestError, type CosmosClient, type DatabaseDefinition, type Resource } from '@azure/cosmos';
+import { RestError, type CosmosClient } from '@azure/cosmos';
 import { createGenericElement } from '@microsoft/vscode-azext-utils';
 import * as l10n from '@vscode/l10n';
 import * as vscode from 'vscode';
 import { type Experience } from '../../AzureDBExperiences';
-import { getThemeAgnosticIconPath } from '../../constants';
+import { CosmosDBTimeouts, getThemeAgnosticIconURI } from '../../constants';
 import { getCosmosDBEntraIdCredential } from '../../cosmosdb/CosmosDBCredential';
 import { getSignedInPrincipalIdForAccountEndpoint } from '../../cosmosdb/utils/azureSessionHelper';
 import { isRbacException, showRbacPermissionError } from '../../cosmosdb/utils/rbacUtils';
 import { withClaimsChallengeHandling } from '../../cosmosdb/withClaimsChallengeHandling';
 import { ext } from '../../extensionVariables';
-import { rejectOnTimeout } from '../../utils/timeout';
+import { compareResourceIds } from '../../utils/strings';
+import { rejectOnTimeout, TimeoutError } from '../../utils/timeout';
 import { CosmosDBAccountResourceItemBase } from '../azure-resources-view/cosmosdb/CosmosDBAccountResourceItemBase';
 import { type TreeElement } from '../TreeElement';
 import { type TreeElementWithStorageId } from '../TreeElementWithStorageId';
 import { type CosmosDBAttachedAccountModel } from '../workspace-view/cosmosdb/CosmosDBAttachedAccountModel';
 import { getAccountInfo, type AccountInfo } from './AccountInfo';
+import { type DatabaseResource } from './models/CosmosDBTypes';
 
 export abstract class CosmosDBAccountAttachedResourceItem
     extends CosmosDBAccountResourceItemBase
@@ -40,6 +42,7 @@ export abstract class CosmosDBAccountAttachedResourceItem
 
     public async getChildren(): Promise<TreeElement[]> {
         const accountInfo = await getAccountInfo(this.account);
+
         const databases = await withClaimsChallengeHandling(accountInfo, async (cosmosClient) =>
             this.getDatabases(accountInfo, cosmosClient),
         );
@@ -58,7 +61,9 @@ export abstract class CosmosDBAccountAttachedResourceItem
             ];
         }
 
-        return this.getChildrenImpl(accountInfo, databases);
+        const sortedDatabases = databases.sort((a, b) => compareResourceIds(a.id, b.id));
+
+        return this.getChildrenImpl(accountInfo, sortedDatabases);
     }
 
     public getTreeItem(): vscode.TreeItem {
@@ -74,16 +79,25 @@ export abstract class CosmosDBAccountAttachedResourceItem
 
         const treeItem = super.getTreeItem();
         if (treeItem.tooltip) {
-            tooltipMessage = `${String(treeItem.tooltip)}\n${tooltipMessage}`;
+            const existingTooltip =
+                typeof treeItem.tooltip === 'string'
+                    ? treeItem.tooltip
+                    : treeItem.tooltip instanceof vscode.MarkdownString
+                      ? treeItem.tooltip.value
+                      : '';
+            if (existingTooltip) {
+                tooltipMessage = `${existingTooltip}\n${tooltipMessage}`;
+            }
         }
 
         return {
+            // oxlint-disable-next-line typescript/no-misused-spread
             ...treeItem,
             description: description,
             tooltip: new vscode.MarkdownString(tooltipMessage),
             iconPath: this.account.isEmulator
                 ? new vscode.ThemeIcon('plug')
-                : getThemeAgnosticIconPath('CosmosDBAccount.svg'),
+                : getThemeAgnosticIconURI('CosmosDBAccount.svg'),
         };
     }
 
@@ -94,48 +108,80 @@ export abstract class CosmosDBAccountAttachedResourceItem
     protected async getDatabases(
         accountInfo: AccountInfo,
         cosmosClient: CosmosClient,
-    ): Promise<(DatabaseDefinition & Resource)[]> | never {
+    ): Promise<DatabaseResource[]> | never {
         const getResources = async () => {
             const result = await cosmosClient.databases.readAll().fetchAll();
             return result.resources;
         };
 
         try {
-            // Await is required here to ensure that the error is caught in the catch block
+            // Apply timeout to prevent hanging indefinitely on unreachable hosts
             if (this.account.isEmulator) {
                 return await rejectOnTimeout(
-                    2000,
+                    CosmosDBTimeouts.EMULATOR_CONNECTION_TIMEOUT_MS,
                     () => getResources(),
                     l10n.t(
                         "Unable to reach emulator. Please ensure it is started and connected to the port specified by the 'cosmosDB.emulator.port' setting, then try again.",
                     ),
                 );
             } else {
-                return await getResources();
+                return await rejectOnTimeout(
+                    CosmosDBTimeouts.CONNECTION_TIMEOUT_MS,
+                    () => getResources(),
+                    l10n.t('Connection timed out. Please verify the connection string and that the host is reachable.'),
+                );
             }
         } catch (e) {
             if (e instanceof Error) {
+                if (e instanceof TimeoutError) {
+                    ext.outputChannel.error(e);
+                    if (!this.account.isEmulator) {
+                        const openTimeoutSetting = l10n.t('Open Timeout Setting');
+                        void vscode.window
+                            .showErrorMessage(e.message, openTimeoutSetting)
+                            .then(async (item) => {
+                                if (item === openTimeoutSetting) {
+                                    await vscode.commands.executeCommand(
+                                        'workbench.action.openSettings',
+                                        `@id:${ext.settingsKeys.connectionTimeout}`,
+                                    );
+                                }
+                            })
+                            .then(undefined, (error: unknown) => {
+                                ext.outputChannel.error(error instanceof Error ? error : new Error(String(error)));
+                            });
+                    }
+                }
                 if (isRbacException(e) && !this.hasShownRbacNotification) {
                     this.hasShownRbacNotification = true;
                     const tenantId = getCosmosDBEntraIdCredential(accountInfo.credentials)?.tenantId;
                     const principalId = await getSignedInPrincipalIdForAccountEndpoint(accountInfo.endpoint, tenantId);
                     void showRbacPermissionError(this.id, principalId);
                     if (!principalId || !e.message.includes(principalId)) {
-                        // In case we're not signed in with the principal that's missing permissions, log the full errror
+                        // In case we're not signed in with the principal that's missing permissions, log the full error
                         ext.outputChannel.error(e);
                         ext.outputChannel.show();
                     }
                 }
-                if (this.account.isEmulator && e instanceof RestError && e.code === 'DEPTH_ZERO_SELF_SIGNED_CERT') {
+                if (
+                    this.account.isEmulator &&
+                    e instanceof RestError &&
+                    [
+                        'DEPTH_ZERO_SELF_SIGNED_CERT',
+                        'SELF_SIGNED_CERT_IN_CHAIN',
+                        'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+                        'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+                    ].includes(e.code ?? '')
+                ) {
                     const message = l10n.t(
-                        "The Cosmos DB emulator is using a self-signed certificate. To connect to the emulator, you must import the emulator's TLS/SSL certificate.", // or disable the 'http.proxyStrictSSL' setting but we don't recommend this for security reasons.
+                        "Unable to verify a TLS certificate while connecting to the Cosmos DB emulator. Trust the emulator's certificate and, if using a proxy, its certificate authority in the environment where VS Code's extension host runs.",
                     );
                     const readMoreItem = l10n.t('Learn more');
-                    void vscode.window.showErrorMessage(message, ...[readMoreItem]).then((item) => {
+                    void vscode.window.showErrorMessage(message, readMoreItem).then((item) => {
                         if (item === readMoreItem) {
                             void vscode.env.openExternal(
                                 vscode.Uri.parse(
-                                    'https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-develop-emulator?tabs=docker-linux%2Ccsharp&pivots=api-nosql#import-the-emulators-tlsssl-certificate',
+                                    'https://learn.microsoft.com/azure/cosmos-db/how-to-develop-emulator?tabs=docker-linux%2Ccsharp&pivots=api-nosql#import-the-emulators-tlsssl-certificate',
                                 ),
                             );
                         }
@@ -146,8 +192,5 @@ export abstract class CosmosDBAccountAttachedResourceItem
         }
     }
 
-    protected abstract getChildrenImpl(
-        accountInfo: AccountInfo,
-        databases: (DatabaseDefinition & Resource)[],
-    ): Promise<TreeElement[]>;
+    protected abstract getChildrenImpl(accountInfo: AccountInfo, databases: DatabaseResource[]): Promise<TreeElement[]>;
 }

@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { ErrorResponse, type CosmosClient } from '@azure/cosmos';
-import { l10n } from 'vscode';
+import * as l10n from '@vscode/l10n';
 import { ext } from '../extensionVariables';
 import { type AccountInfo } from '../tree/cosmosdb/AccountInfo';
 import { type CosmosDBCredential } from './CosmosDBCredential';
@@ -119,7 +119,7 @@ export async function withClaimsChallengeHandling<T>(
         options = arg3 as GetCosmosClientOptions;
     } else {
         // Handle AccountInfo
-        const accountInfo = arg1 as AccountInfo;
+        const accountInfo = arg1;
         endpoint = accountInfo.endpoint;
         credentials = accountInfo.credentials || [];
         isEmulator = accountInfo.isEmulator || false;

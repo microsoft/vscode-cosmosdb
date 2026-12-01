@@ -38,19 +38,19 @@ export const ConnectionButton = (props: ToolbarOverflowItemProps<HTMLDivElement>
     const { ref, type } = props;
 
     const currentValue = useMemo(() => {
-        return state.dbName && state.collectionName ? `${state.dbName}/${state.collectionName}` : '';
-    }, [state.dbName, state.collectionName]);
+        return state.dbName && state.containerName ? `${state.dbName}/${state.containerName}` : '';
+    }, [state.dbName, state.containerName]);
 
     const selectedOptions = useMemo(() => {
-        return [`${state.dbName}/${state.collectionName}`];
-    }, [state.dbName, state.collectionName]);
+        return [`${state.dbName}/${state.containerName}`];
+    }, [state.dbName, state.containerName]);
 
     const checkedValues = useMemo(() => {
-        return { databaseId: [state.dbName], containerId: [state.collectionName] };
-    }, [state.dbName, state.collectionName]);
+        return { databaseId: [state.dbName], containerId: [state.containerName] };
+    }, [state.dbName, state.containerName]);
 
     const onOpenChange = useCallback(
-        (_e: never, data: { open: boolean }) => {
+        (_e: unknown, data: { open: boolean }) => {
             if (data.open) {
                 void dispatcher.getConnections();
             }
@@ -70,7 +70,7 @@ export const ConnectionButton = (props: ToolbarOverflowItemProps<HTMLDivElement>
             const selected = data.optionValue;
             if (selected) {
                 const [databaseId, containerId] = selected.split('/');
-                void onSetConnection(databaseId, containerId);
+                onSetConnection(databaseId, containerId);
             }
         },
         [onSetConnection],
@@ -78,10 +78,11 @@ export const ConnectionButton = (props: ToolbarOverflowItemProps<HTMLDivElement>
 
     if (type === 'button') {
         return (
-            <div ref={ref} style={{ paddingLeft: '8px' }}>
+            <div ref={ref} data-quickstart="connection" style={{ paddingLeft: '8px' }}>
                 <Dropdown
+                    disabled={state.isChangingConnection}
                     style={{ minWidth: '100px', maxWidth: '300px' }}
-                    aria-label={l10n.t('Connect to…')}
+                    aria-label={currentValue ? l10n.t('Connect to {0}', currentValue) : l10n.t('Connect to…')}
                     placeholder={l10n.t('Connect to…')}
                     value={currentValue}
                     selectedOptions={selectedOptions}
@@ -92,7 +93,7 @@ export const ConnectionButton = (props: ToolbarOverflowItemProps<HTMLDivElement>
                     {state.isConnected && !state.connectionList && (
                         <OptionGroup label={state.dbName}>
                             <Option value={currentValue} text={currentValue}>
-                                {state.collectionName}
+                                {state.containerName}
                             </Option>
                         </OptionGroup>
                     )}
@@ -125,7 +126,7 @@ export const ConnectionButton = (props: ToolbarOverflowItemProps<HTMLDivElement>
     return (
         <Menu hasCheckmarks={true} onOpenChange={onOpenChange} checkedValues={checkedValues}>
             <MenuTrigger>
-                <MenuItem aria-label={l10n.t('Connect to…')} icon={<DatabasePlugConnectedRegular />}>
+                <MenuItem disabled={state.isChangingConnection} icon={<DatabasePlugConnectedRegular />}>
                     {l10n.t('Connect to…')}
                 </MenuItem>
             </MenuTrigger>
@@ -164,7 +165,7 @@ export const ConnectionButton = (props: ToolbarOverflowItemProps<HTMLDivElement>
                                                 key={containerId}
                                                 name={'containerId'}
                                                 value={containerId}
-                                                onClick={() => void onSetConnection(databaseId, containerId)}
+                                                onClick={() => onSetConnection(databaseId, containerId)}
                                             >
                                                 {containerId}
                                             </MenuItemCheckbox>

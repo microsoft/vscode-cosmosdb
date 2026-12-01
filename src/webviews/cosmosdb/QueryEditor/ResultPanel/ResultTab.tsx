@@ -6,17 +6,16 @@
 import { makeStyles, Spinner } from '@fluentui/react-components';
 import * as l10n from '@vscode/l10n';
 import { useEffect, useState } from 'react';
-import {
-    queryResultToJSON,
-    queryResultToTable,
-    queryResultToTree,
-    type TableData,
-    type TreeData,
-} from '../../../utils';
+import { queryResultToTable, queryResultToTree, type TableData, type TreeRow } from '../../../utils';
 import { useQueryEditorState } from '../state/QueryEditorContext';
+import { ResultTabViewTable as ReactDataGridResultTabViewTable } from './ReactDataGrid/ResultTabViewTable';
+import { ResultTabViewTree as ReactDataGridResultTabViewTree } from './ReactDataGrid/ResultTabViewTree';
 import { ResultTabViewJson } from './ResultTabViewJson';
-import { ResultTabViewTable } from './ResultTabViewTable';
-import { ResultTabViewTree } from './ResultTabViewTree';
+
+// Stable empty-array / empty-string constants to avoid creating new references on every render
+const EMPTY_HEADERS: string[] = [];
+const EMPTY_DATASET: TableData['dataset'] = [];
+const EMPTY_TREE: TreeRow[] = [];
 
 const useClasses = makeStyles({
     container: {
@@ -38,16 +37,15 @@ const useClasses = makeStyles({
         padding: '0',
         margin: '-1px',
         overflow: 'hidden',
-        clip: 'rect(0, 0, 0, 0)',
+        clipPath: 'inset(50%)',
         whiteSpace: 'nowrap',
         border: 'false',
     },
 });
 
 type ViewData = {
-    json?: string;
     table?: TableData;
-    tree?: TreeData[];
+    tree?: TreeRow[];
 };
 
 interface ResultTabProps {
@@ -60,10 +58,13 @@ export const ResultTab = ({ className }: ResultTabProps) => {
     const [viewData, setViewData] = useState<ViewData>({});
     const [isLoading, setIsLoading] = useState(false);
     const [resultCount, setResultCount] = useState<number>(0);
-    const [deletedRows, setDeletedRows] = useState<number>(0);
     const [hasPreviousData, setHasPreviousData] = useState<boolean>(false);
 
-    // Remove the second useEffect entirely and modify the first one
+    // Reset viewData when currentQueryResult changes so pagination always recalculates
+    useEffect(() => {
+        setViewData({});
+    }, [currentQueryResult]);
+
     useEffect(() => {
         // Skip if no query result
         if (!currentQueryResult || currentQueryResult.documents.length === 0) {
@@ -81,6 +82,8 @@ export const ResultTab = ({ className }: ResultTabProps) => {
         setHasPreviousData(true);
         // Set loading state first
         setIsLoading(true);
+        // Update result count
+        setResultCount(currentQueryResult?.documents.length ?? -1);
 
         // Create an abort controller to cancel operations if needed
         const abortController = new AbortController();
@@ -88,17 +91,10 @@ export const ResultTab = ({ className }: ResultTabProps) => {
 
         // Check if data for current view mode needs calculation
         const needsCalculation =
-            (tableViewMode === 'Table' && !viewData.table) ||
-            (tableViewMode === 'Tree' && !viewData.tree) ||
-            (tableViewMode === 'JSON' && !viewData.json) ||
-            deletedRows !== (viewData.table?.deletedRows.length ?? 0);
+            (tableViewMode === 'Table' && !viewData.table) || (tableViewMode === 'Tree' && !viewData.tree);
 
         // Only calculate if needed
         if (needsCalculation) {
-            // Update result count
-            setResultCount(currentQueryResult?.documents.length ?? -1);
-            setDeletedRows(currentQueryResult?.deletedDocuments.length ?? 0);
-
             // Async calculation function with proper error handling
             const calculateData = async () => {
                 try {
@@ -123,13 +119,6 @@ export const ResultTab = ({ className }: ResultTabProps) => {
                             }
                             break;
                         }
-                        case 'JSON': {
-                            const newData = queryResultToJSON(currentQueryResult);
-                            if (!signal.aborted) {
-                                setViewData((prev) => ({ ...prev, json: newData }));
-                            }
-                            break;
-                        }
                     }
                 } catch (error) {
                     if (!signal.aborted) {
@@ -151,16 +140,7 @@ export const ResultTab = ({ className }: ResultTabProps) => {
         return () => {
             abortController.abort();
         };
-    }, [
-        tableViewMode,
-        currentQueryResult,
-        partitionKey,
-        viewData.table,
-        viewData.tree,
-        viewData.json,
-        isExecuting,
-        deletedRows,
-    ]);
+    }, [tableViewMode, currentQueryResult, partitionKey, viewData.table, viewData.tree, isExecuting]);
 
     if (!currentQueryResult || currentQueryResult.documents.length === 0) {
         return (
@@ -194,14 +174,14 @@ export const ResultTab = ({ className }: ResultTabProps) => {
             ) : (
                 <>
                     {tableViewMode === 'Table' && (
-                        <ResultTabViewTable
-                            headers={viewData.table?.headers ?? []}
-                            dataset={viewData.table?.dataset ?? []}
-                            deletedRows={viewData.table?.deletedRows ?? []}
+                        <ReactDataGridResultTabViewTable
+                            headers={viewData.table?.headers ?? EMPTY_HEADERS}
+                            dataset={viewData.table?.dataset ?? EMPTY_DATASET}
                         />
                     )}
-                    {tableViewMode === 'Tree' && <ResultTabViewTree data={viewData.tree ?? []} />}
-                    {tableViewMode === 'JSON' && <ResultTabViewJson data={viewData.json ?? ''} />}
+                    {tableViewMode === 'Tree' && <ReactDataGridResultTabViewTree data={viewData.tree ?? EMPTY_TREE} />}
+
+                    {tableViewMode === 'JSON' && <ResultTabViewJson queryResult={currentQueryResult} />}
                 </>
             )}
         </div>

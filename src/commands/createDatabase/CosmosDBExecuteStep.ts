@@ -5,26 +5,24 @@
 
 import { AzureWizardExecuteStep } from '@microsoft/vscode-azext-utils';
 import * as l10n from '@vscode/l10n';
-import { withClaimsChallengeHandling } from '../../cosmosdb/withClaimsChallengeHandling';
+import { getControlPlane } from '../../cosmosdb/controlPlane';
 import { ext } from '../../extensionVariables';
 import { type CreateDatabaseWizardContext } from './CreateDatabaseWizardContext';
 
 export class CosmosDBExecuteStep extends AzureWizardExecuteStep<CreateDatabaseWizardContext> {
+    public id = 'cosmosDB.createDatabase.executeStep';
     public priority: number = 100;
 
     public async execute(context: CreateDatabaseWizardContext): Promise<void> {
-        const { endpoint, credentials, isEmulator } = context.accountInfo;
-        const { databaseName, nodeId } = context;
+        const { databaseName, accountInfo } = context;
 
         return ext.state.showCreatingChild(
-            nodeId,
+            accountInfo.id,
             l10n.t('Creating "{nodeName}"…', { nodeName: databaseName! }),
             async () => {
                 await new Promise((resolve) => setTimeout(resolve, 250));
-
-                await withClaimsChallengeHandling(endpoint, credentials, isEmulator, async (cosmosClient) => {
-                    await cosmosClient.databases.create({ id: databaseName });
-                });
+                const controlPlane = getControlPlane(context.accountInfo);
+                await controlPlane.createDatabase(databaseName!);
             },
         );
     }

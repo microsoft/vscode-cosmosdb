@@ -13,6 +13,8 @@ import {
 
 // TODO: create one that can be shared for adding an account and adding an emulator
 export class PromptNosqlEmulatorConnectionStringStep extends AzureWizardPromptStep<NewEmulatorConnectionWizardContext> {
+    public id = 'cosmosDB.nosqlEmulator.connectionStringStep';
+
     public async prompt(context: NewEmulatorConnectionWizardContext): Promise<void> {
         context.connectionString = (
             await context.ui.showInputBox({
@@ -29,7 +31,6 @@ export class PromptNosqlEmulatorConnectionStringStep extends AzureWizardPromptSt
         context.valuesToMask.push(context.connectionString);
     }
 
-    //eslint-disable-next-line @typescript-eslint/require-await
     private async validateConnectionString(connectionString: string): Promise<string | null | undefined> {
         try {
             parseCosmosDBConnectionString(connectionString);

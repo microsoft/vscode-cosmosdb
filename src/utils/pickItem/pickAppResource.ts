@@ -39,7 +39,7 @@ export async function pickAppResource<T extends TreeElement>(
         }
     }
 
-    return await azureResourceExperience<T>(
+    return azureResourceExperience<T>(
         context,
         ext.rgApiV2.resources.azureResourceTreeDataProvider,
         options?.type ? (Array.isArray(options.type) ? options.type : [options.type]) : undefined,
@@ -85,8 +85,8 @@ export async function pickWorkspaceResource<T extends TreeElement>(
     options?: PickWorkspaceResourceOptions,
 ): Promise<T> {
     options ??= {
-        type: [WorkspaceResourceType.AttachedAccounts, WorkspaceResourceType.MongoClusters],
-        expectedChildContextValue: ['treeItem.account', 'treeItem.mongoCluster'],
+        type: [WorkspaceResourceType.AttachedAccounts],
+        expectedChildContextValue: ['treeItem.account'],
     };
 
     const types = Array.isArray(options.type) ? options.type : [options.type];
@@ -98,8 +98,6 @@ export async function pickWorkspaceResource<T extends TreeElement>(
         .map((type) => {
             if (type === WorkspaceResourceType.AttachedAccounts) {
                 return ext.cosmosDBWorkspaceBranchDataResource;
-            } else if (type === WorkspaceResourceType.MongoClusters) {
-                return ext.mongoClusterWorkspaceBranchDataResource;
             }
 
             return undefined;
@@ -107,7 +105,7 @@ export async function pickWorkspaceResource<T extends TreeElement>(
         .filter((resource) => resource !== undefined);
 
     const childrenPromise = await Promise.allSettled(firstWorkspaceResources.map((item) => item?.getChildren()));
-    const items = childrenPromise.map((promise) => (promise.status === 'fulfilled' ? promise.value : [])).flat();
+    const items = childrenPromise.flatMap((promise) => (promise.status === 'fulfilled' ? promise.value : []));
     const quickPickItemsPromise = await Promise.allSettled(
         items.map(async (item) => [await item.getTreeItem(), item] as const),
     );

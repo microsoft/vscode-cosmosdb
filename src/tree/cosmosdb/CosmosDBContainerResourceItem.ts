@@ -3,11 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { createContextValue } from '@microsoft/vscode-azext-utils';
 import * as vscode from 'vscode';
 import { type Experience } from '../../AzureDBExperiences';
 import { type TreeElement } from '../TreeElement';
-import { type TreeElementWithContextValue } from '../TreeElementWithContextValue';
+import { TreeElementWithContextValue } from '../TreeElementWithContextValue';
 import { type TreeElementWithExperience } from '../TreeElementWithExperience';
 import { type CosmosDBContainerModel } from './models/CosmosDBContainerModel';
 
@@ -22,7 +21,10 @@ export abstract class CosmosDBContainerResourceItem
         public readonly experience: Experience,
     ) {
         this.id = `${model.accountInfo.id}/${model.database.id}/${model.container.id}`;
-        this.contextValue = createContextValue([this.contextValue, `experience.${this.experience.api}`]);
+        this.contextValue = TreeElementWithContextValue.createContextValue([
+            this.contextValue,
+            `experience.${this.experience.api}`,
+        ]);
     }
 
     async getChildren(): Promise<TreeElement[]> {
@@ -39,8 +41,25 @@ export abstract class CosmosDBContainerResourceItem
             contextValue: this.contextValue,
             iconPath: new vscode.ThemeIcon('files'),
             label: this.model.container.id,
+            tooltip: new vscode.MarkdownString(this.generateTooltip()),
             collapsibleState: vscode.TreeItemCollapsibleState.Collapsed,
         };
+    }
+
+    private generateTooltip(): string {
+        const pkPaths = this.model.container.partitionKey?.paths ?? [];
+
+        if (pkPaths.length === 0) {
+            return 'No partition key';
+        }
+
+        const lines: string[] = [];
+        lines.push(`**Partition Keys**`);
+        lines.push('');
+        for (const path of pkPaths) {
+            lines.push(`*${path}*`);
+        }
+        return lines.join('  \n');
     }
 
     protected abstract getChildrenTriggersImpl(): Promise<TreeElement | undefined>;

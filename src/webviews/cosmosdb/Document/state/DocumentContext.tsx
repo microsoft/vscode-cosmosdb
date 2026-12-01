@@ -4,11 +4,11 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Toaster, useId, useToastController } from '@fluentui/react-components';
-import { createContext, type ReactNode, useContext, useEffect, useMemo, useReducer } from 'react';
-import { type WebviewApi } from 'vscode-webview';
-import { type Channel } from '../../../../panels/Communication/Channel/Channel';
+import { useRpcEvents, useTrpcClient } from '@microsoft/vscode-ext-webview/react';
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useReducer, useRef } from 'react';
+import { type DocumentAppRouter } from '../../../../panels/trpc/appRouter';
+import { type BaseContextProvider } from '../../../utils/context/BaseContextProvider';
 import { ErrorBoundary } from '../../../utils/ErrorBoundary';
-import { type WebviewState } from '../../../WebviewContext';
 import { DocumentContextProvider } from './DocumentContextProvider';
 import { defaultState, dispatch as DocumentPanelDispatch, type DocumentState } from './DocumentState';
 
@@ -23,22 +23,40 @@ export function useDocumentDispatcher() {
     return useContext(DocumentPanelDispatcherContext);
 }
 
-export const WithDocumentContext = ({
-    channel,
-    children,
-}: {
-    channel: Channel;
-    vscodeApi: WebviewApi<WebviewState>;
-    children: ReactNode;
-}) => {
+export const WithDocumentContext = ({ children }: { children: ReactNode }) => {
     const toasterId = useId('toaster');
     const { dispatchToast } = useToastController(toasterId);
     const [state, dispatch] = useReducer(DocumentPanelDispatch, { ...defaultState });
 
+    // Use a ref so the central error subscriber can forward errors to the
+    // provider once it's created (the provider is built below from
+    // `trpcClient`, so it does not exist yet on the first render).
+    const providerRef = useRef<BaseContextProvider | null>(null);
+
+    const trpcClient = useTrpcClient<DocumentAppRouter>();
+    const events = useRpcEvents();
+
     const provider = useMemo(
-        () => new DocumentContextProvider(channel, dispatch, dispatchToast),
-        [channel, dispatchToast],
+        () => new DocumentContextProvider(dispatch, dispatchToast, trpcClient),
+        [dispatchToast, trpcClient],
     );
+
+    // Keep the ref pointing at the current provider so the onError
+    // subscriber below can forward errors to it.
+    useEffect(() => {
+        providerRef.current = provider;
+        return () => {
+            providerRef.current = null;
+        };
+    }, [provider]);
+
+    // Subscribe to the shared event channel exactly once — `events` is
+    // identity-stable across renders by `useTrpcClient`'s WeakMap cache.
+    useEffect(() => {
+        return events.onError((error) => {
+            void providerRef.current?.showErrorMessage(error.message);
+        });
+    }, [events]);
 
     useEffect(() => {
         return () => provider.dispose();

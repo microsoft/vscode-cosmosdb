@@ -1,10 +1,10 @@
 {
-    "recommendations": [
-        "dbaeumer.vscode-eslint",
-        "ms-azuretools.vscode-azureresourcegroups",
-        "mike-lischke.vscode-antlr4",
-        "amodio.tsl-problem-matcher",
-        "Orta.vscode-jest",
-        "esbenp.prettier-vscode"
-    ]
+  "recommendations": [
+    "ms-azuretools.vscode-azureresourcegroups",
+    "ms-playwright.playwright",
+    "amodio.tsl-problem-matcher",
+    "oxc.oxc-vscode",
+    "TypeScriptTeam.native-preview",
+    "vitest.explorer"
+  ]
 }

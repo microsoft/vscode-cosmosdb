@@ -3,103 +3,92 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { AzureWizard, type IActionContext, nonNullValue } from '@microsoft/vscode-azext-utils';
+import { AzureWizard, type IActionContext } from '@microsoft/vscode-azext-utils';
 import { AzExtResourceType } from '@microsoft/vscode-azureresources-api';
 import * as l10n from '@vscode/l10n';
-import { CredentialCache } from '../../documentdb/CredentialCache';
-import { type CosmosDBAccountResourceItemBase } from '../../tree/azure-resources-view/cosmosdb/CosmosDBAccountResourceItemBase';
-import { getAccountInfo } from '../../tree/cosmosdb/AccountInfo';
-import { CosmosDBAccountAttachedResourceItem } from '../../tree/cosmosdb/CosmosDBAccountAttachedResourceItem';
-import { CosmosDBAccountResourceItem } from '../../tree/cosmosdb/CosmosDBAccountResourceItem';
-import { ClusterItemBase } from '../../tree/documentdb/ClusterItemBase';
+import { API, type Experience } from '../../AzureDBExperiences';
+import { maskConnectionTelemetry } from '../../cosmosdb/maskConnectionTelemetry';
+import { ext } from '../../extensionVariables';
+import { getAccountInfo, type AccountInfo } from '../../tree/cosmosdb/AccountInfo';
+import { type CosmosDBAccountAttachedResourceItem } from '../../tree/cosmosdb/CosmosDBAccountAttachedResourceItem';
+import { type CosmosDBAccountResourceItem } from '../../tree/cosmosdb/CosmosDBAccountResourceItem';
+import { isFabricTreeElement, type FabricTreeElement } from '../../tree/fabric-resources-view/FabricTreeElement';
+import { isTreeElement, type TreeElement } from '../../tree/TreeElement';
+import { isTreeElementWithContextValue } from '../../tree/TreeElementWithContextValue';
+import { isTreeElementWithExperience } from '../../tree/TreeElementWithExperience';
 import { showConfirmationAsInSettings } from '../../utils/dialogs/showConfirmation';
+import { nonNullValue } from '../../utils/nonNull';
 import { pickAppResource } from '../../utils/pickItem/pickAppResource';
+import { isDataModelerFeatureEnabled } from '../dataModeling/dataModelerFeatureFlag';
+import { openDataModelingWizard } from '../dataModeling/openDataModelingWizard';
+import { reportDataModelerEntryPoint } from '../dataModeling/reportDataModelerEntryPoint';
 import { CosmosDBDatabaseNameStep } from './CosmosDBDatabaseNameStep';
 import { CosmosDBExecuteStep } from './CosmosDBExecuteStep';
 import { type CreateDatabaseWizardContext } from './CreateDatabaseWizardContext';
-import { type CreateMongoDatabaseWizardContext } from './CreateMongoDatabaseWizardContext';
-import { MongoDatabaseNameStep } from './MongoDatabaseNameStep';
-import { MongoExecuteStep } from './MongoExecuteStep';
+import { promptDatabaseNameOrDataModeler } from './promptDatabaseNameOrDataModeler';
 
-export async function createAzureDatabase(
+export async function cosmosDBCreateDatabase(
     context: IActionContext,
-    node?: CosmosDBAccountResourceItemBase | ClusterItemBase,
+    node?: TreeElement | FabricTreeElement,
 ): Promise<void> {
-    if (!node) {
-        node = await pickAppResource<CosmosDBAccountResourceItemBase | ClusterItemBase>(context, {
-            type: [AzExtResourceType.AzureCosmosDb, AzExtResourceType.MongoClusters],
-        });
-    }
+    const element: TreeElement | undefined = isFabricTreeElement(node)
+        ? node.element
+        : isTreeElement(node)
+          ? node
+          : // pickAppResource works only with Azure Resources tree
+            await pickAppResource<CosmosDBAccountResourceItem | CosmosDBAccountAttachedResourceItem>(context, {
+                type: AzExtResourceType.AzureCosmosDb,
+                expectedChildContextValue: 'treeItem.account',
+            });
 
-    if (!node) {
+    if (!element) {
         return undefined;
     }
 
-    return createDatabase(context, node);
+    if (!isTreeElementWithExperience(element)) {
+        throw new Error(l10n.t('The selected item does not have experience information.'));
+    }
+
+    if (!isTreeElementWithContextValue(element) || !element.contextValue.includes('treeItem.account')) {
+        throw new Error(l10n.t('The selected item is not a Cosmos DB account.'));
+    }
+
+    const accountNode = element as CosmosDBAccountResourceItem | CosmosDBAccountAttachedResourceItem;
+
+    await createDatabase(context, await getAccountInfo(accountNode.account), accountNode.experience);
 }
 
 export async function createDatabase(
     context: IActionContext,
-    node: CosmosDBAccountResourceItemBase | ClusterItemBase,
+    accountInfo: AccountInfo,
+    experience: Experience,
 ): Promise<void> {
-    if (node instanceof CosmosDBAccountResourceItem || node instanceof CosmosDBAccountAttachedResourceItem) {
-        await createCosmosDatabase(context, node);
-    }
+    context.valuesToMask.push(accountInfo.id, accountInfo.name);
+    maskConnectionTelemetry(context, accountInfo);
 
-    if (node instanceof ClusterItemBase) {
-        await createMongoDatabase(context, node);
-    }
-}
-
-async function createCosmosDatabase(
-    context: IActionContext,
-    node: CosmosDBAccountResourceItem | CosmosDBAccountAttachedResourceItem,
-): Promise<void> {
-    context.telemetry.properties.experience = node.experience.api;
+    context.telemetry.properties.experience = experience.api;
 
     const wizardContext: CreateDatabaseWizardContext = {
         ...context,
-        accountInfo: await getAccountInfo(node.account),
-        nodeId: node.id,
+        accountInfo,
     };
+
+    if (experience.api === API.Core && ext.isAIFeaturesEnabled && isDataModelerFeatureEnabled()) {
+        const choice = await promptDatabaseNameOrDataModeler(accountInfo);
+        context.telemetry.properties.creationChoice = choice.kind;
+        if (choice.kind === 'dataModeler') {
+            await reportDataModelerEntryPoint('createDatabase');
+            await openDataModelingWizard(context, accountInfo);
+            return;
+        }
+        context.valuesToMask.push(choice.databaseName);
+        wizardContext.databaseName = choice.databaseName;
+    }
 
     const wizard = new AzureWizard(wizardContext, {
         title: l10n.t('Create database'),
         promptSteps: [new CosmosDBDatabaseNameStep()],
         executeSteps: [new CosmosDBExecuteStep()],
-        showLoadingPrompt: true,
-    });
-
-    await wizard.prompt();
-    await wizard.execute();
-
-    const newDatabaseName = nonNullValue(wizardContext.databaseName);
-    showConfirmationAsInSettings(l10n.t('The "{name}" database has been created.', { name: newDatabaseName }));
-}
-
-async function createMongoDatabase(context: IActionContext, node: ClusterItemBase): Promise<void> {
-    context.telemetry.properties.experience = node.experience.api;
-
-    if (!CredentialCache.hasCredentials(node.cluster.id)) {
-        throw new Error(
-            l10n.t(
-                'You are not signed in to the MongoDB Cluster. Please sign in (by expanding the node "{0}") and try again.',
-                node.cluster.name,
-            ),
-        );
-    }
-
-    const wizardContext: CreateMongoDatabaseWizardContext = {
-        ...context,
-        credentialsId: node.cluster.id,
-        clusterName: node.cluster.name,
-        nodeId: node.id,
-    };
-
-    const wizard = new AzureWizard(wizardContext, {
-        title: l10n.t('Create database'),
-        promptSteps: [new MongoDatabaseNameStep()],
-        executeSteps: [new MongoExecuteStep()],
         showLoadingPrompt: true,
     });
 

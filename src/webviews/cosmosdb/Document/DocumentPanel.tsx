@@ -4,10 +4,12 @@
  *--------------------------------------------------------------------------------------------*/
 
 import {
+    Button,
     List,
     ListItem,
     makeStyles,
     MessageBar,
+    MessageBarActions,
     type MessageBarProps,
     ProgressBar,
     Text,
@@ -92,10 +94,13 @@ export const DocumentPanel = () => {
 
     const errors = state.error ? (Array.isArray(state.error) ? state.error : [state.error]) : [];
     const isReadOnly = state.mode === 'view';
-    const inProgress = state.isSaving || state.isRefreshing;
+    const isEditorReadOnly = isReadOnly || !!state.cleanupRequiredMessage;
+    const inProgress = state.isSaving || state.isRefreshing || state.isCleaningUp;
 
     const onChange = useCallback(
-        (newValue: string) => {
+        (newValue: string | undefined) => {
+            if (newValue === undefined) return;
+
             dispatcher.setCurrentDocumentContent(newValue);
 
             const errors = validateDocument(newValue, state.partitionKey);
@@ -112,10 +117,22 @@ export const DocumentPanel = () => {
         void dispatcher?.notifyDirty?.(state.isDirty);
     }, [dispatcher, state.isDirty]);
 
-    if (!state.isReady || !state.currentDocumentContent) {
+    // Show loading state if not ready OR (no document content and no error to display)
+    if (!state.isReady || (!state.currentDocumentContent && !state.error)) {
         return (
             <section className={classes.container} tabIndex={-1}>
                 <ProgressBar />
+            </section>
+        );
+    }
+
+    // Show error state when there's an error and no document content (e.g., document deleted externally)
+    if (!state.currentDocumentContent && state.error) {
+        return (
+            <section className={classes.container} tabIndex={-1}>
+                <MessageBar intent="error">
+                    <Text>{Array.isArray(state.error) ? state.error.join('\n') : state.error}</Text>
+                </MessageBar>
             </section>
         );
     }
@@ -140,6 +157,26 @@ export const DocumentPanel = () => {
                     intent={'warning'}
                 >
                     <Text>{l10n.t('This item has unsaved changes.')}</Text>
+                </MessageBarWrapper>
+                <MessageBarWrapper
+                    key={'cleanupRequired'}
+                    visible={!!state.cleanupRequiredMessage}
+                    debounceTime={0}
+                    intent={'warning'}
+                >
+                    <Text>{state.cleanupRequiredMessage}</Text>
+                    <MessageBarActions>
+                        <Button
+                            appearance={'primary'}
+                            disabled={state.isCleaningUp}
+                            onClick={() => void dispatcher.retryPartitionKeyCleanup()}
+                        >
+                            {l10n.t('Retry cleanup')}
+                        </Button>
+                    </MessageBarActions>
+                </MessageBarWrapper>
+                <MessageBarWrapper key={'cleaningUp'} visible={state.isCleaningUp} debounceTime={0} intent={'info'}>
+                    <Text>{l10n.t('Cleaning up the original item...')}</Text>
                 </MessageBarWrapper>
                 <MessageBarWrapper
                     key={'error'}
@@ -174,7 +211,7 @@ export const DocumentPanel = () => {
                     width={'100%'}
                     defaultLanguage={'json'}
                     value={state.currentDocumentContent ?? l10n.t('No result')}
-                    options={{ domReadOnly: isReadOnly, readOnly: isReadOnly, scrollBeyondLastLine: false }}
+                    options={{ domReadOnly: isEditorReadOnly, readOnly: isEditorReadOnly, scrollBeyondLastLine: false }}
                     onChange={onChange}
                 />
             </section>

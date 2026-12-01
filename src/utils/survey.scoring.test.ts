@@ -4,33 +4,34 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { type IActionContext } from '@microsoft/vscode-azext-utils';
+import { type Mock } from 'vitest';
 import * as vscode from 'vscode';
 import { countExperienceUsageForSurvey, getSurveyConfig, getSurveyState } from './survey';
 import { ExperienceKind } from './surveyTypes';
 
 // Mock vscode-azext-utils module
-jest.mock('@microsoft/vscode-azext-utils', () => ({
-    callWithTelemetryAndErrorHandling: jest.fn(
+vi.mock('@microsoft/vscode-azext-utils', () => ({
+    callWithTelemetryAndErrorHandling: vi.fn(
         async (_eventName, callback: (context: IActionContext) => Promise<void>) => {
             await callback({
                 telemetry: { properties: {}, measurements: {} },
                 errorHandling: { issueProperties: {} },
                 ui: {
-                    showWarningMessage: jest.fn(),
-                    onDidFinishPrompt: jest.fn(),
-                    showQuickPick: jest.fn(),
-                    showInputBox: jest.fn(),
-                    showOpenDialog: jest.fn(),
-                    showWorkspaceFolderPick: jest.fn(),
+                    showWarningMessage: vi.fn(),
+                    onDidFinishPrompt: vi.fn(),
+                    showQuickPick: vi.fn(),
+                    showInputBox: vi.fn(),
+                    showOpenDialog: vi.fn(),
+                    showWorkspaceFolderPick: vi.fn(),
                 },
                 valuesToMask: [],
             });
         },
     ),
-    AzExtTreeDataProvider: jest.fn(),
-    AzExtTreeItem: jest.fn(),
-    createAzExtOutputChannel: jest.fn(),
-    parseError: jest.fn((err) => err),
+    AzExtTreeDataProvider: vi.fn(),
+    AzExtTreeItem: vi.fn(),
+    createAzExtOutputChannel: vi.fn(),
+    parseError: vi.fn((err) => err),
     DialogResponses: {
         yes: { title: 'Yes' },
         no: { title: 'No' },
@@ -39,12 +40,20 @@ jest.mock('@microsoft/vscode-azext-utils', () => ({
 }));
 
 // Mock vscode module
-jest.mock('vscode', () => ({
+vi.mock('vscode', () => ({
     env: {
-        openExternal: jest.fn(() => Promise.resolve(true)),
+        openExternal: vi.fn(() => Promise.resolve(true)),
     },
     Uri: {
-        parse: jest.fn((url) => ({ toString: () => url })),
+        parse: vi.fn((url) => ({ toString: () => url })),
+    },
+    workspace: {
+        getConfiguration: vi.fn(() => ({
+            get: vi.fn().mockReturnValue(true),
+            has: vi.fn(),
+            inspect: vi.fn(),
+            update: vi.fn(),
+        })),
     },
 }));
 
@@ -62,11 +71,18 @@ describe('Survey Scoring', () => {
         surveyState.wasPromptedInSession = false;
 
         // Clear mock calls between tests
-        jest.clearAllMocks();
+        vi.clearAllMocks();
+
+        vi.spyOn(vscode.workspace, 'getConfiguration').mockReturnValue({
+            get: vi.fn().mockReturnValue(true),
+            has: vi.fn(),
+            inspect: vi.fn(),
+            update: vi.fn(),
+        });
     });
 
     afterEach(() => {
-        jest.restoreAllMocks();
+        vi.restoreAllMocks();
     });
 
     describe('countExperienceUsageForSurvey', () => {
@@ -104,17 +120,17 @@ describe('Survey Scoring', () => {
             expect(surveyState.usageScoreByExperience[ExperienceKind.Mongo]).toBe(0);
         });
 
-        test('should not increment score if DISABLE_SURVEY is true', () => {
-            // Save original value to restore later
-            const originalDisableSurvey = surveyConfig.settings.DISABLE_SURVEY;
-            surveyConfig.settings.DISABLE_SURVEY = true;
+        test('should not increment score if telemetry.feedback.enabled is false', () => {
+            vi.spyOn(vscode.workspace, 'getConfiguration').mockReturnValue({
+                get: vi.fn().mockReturnValue(false),
+                has: vi.fn(),
+                inspect: vi.fn(),
+                update: vi.fn(),
+            });
 
             countExperienceUsageForSurvey(ExperienceKind.NoSQL, 40);
 
             expect(surveyState.usageScoreByExperience[ExperienceKind.NoSQL]).toBe(0);
-
-            // Restore original value
-            surveyConfig.settings.DISABLE_SURVEY = originalDisableSurvey;
         });
 
         test('should handle negative score values by treating them as zero', () => {
@@ -141,7 +157,7 @@ describe('Survey Scoring', () => {
             let capturedExperience: ExperienceKind | undefined;
 
             // Mock the implementation for this test
-            (vscode.env.openExternal as jest.Mock).mockImplementation((uri: { toString: () => string }) => {
+            (vscode.env.openExternal as Mock).mockImplementation((uri: { toString: () => string }) => {
                 const urlString = uri.toString();
                 if (urlString.includes(surveyConfig.urls.MONGO)) {
                     capturedExperience = ExperienceKind.Mongo;
@@ -152,7 +168,7 @@ describe('Survey Scoring', () => {
             });
 
             // Call openSurvey which will use calculateScoreMetrics internally
-            openSurvey(undefined);
+            await openSurvey(undefined);
 
             // Calculate fullScore manually for verification
             const fullScore = Math.min(

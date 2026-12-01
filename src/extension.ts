@@ -5,9 +5,10 @@
 
 'use strict';
 
+import { SqlLanguageService } from '@azure/cosmosdb-nosql-language-service';
+import { registerCosmosDbSql } from '@azure/cosmosdb-nosql-language-service/vscode';
 import { registerAzureUtilsExtensionVariables } from '@microsoft/vscode-azext-azureutils';
 import {
-    apiUtils,
     callWithTelemetryAndErrorHandling,
     createApiProvider,
     createAzExtLogOutputChannel,
@@ -16,136 +17,147 @@ import {
     registerReportIssueCommand,
     registerUIExtensionVariables,
     TreeElementStateManager,
-    type AzExtParentTreeItem,
+    type apiUtils,
     type AzureExtensionApi,
     type IActionContext,
 } from '@microsoft/vscode-azext-utils';
 import { type AzureResourcesExtensionApiWithActivity } from '@microsoft/vscode-azext-utils/activity';
 import {
     AzExtResourceType,
-    getAzureResourcesExtensionApi,
+    prepareAzureResourcesApiRequest,
+    type AzureResourcesApiRequestContext,
     type AzureResourcesExtensionApi,
 } from '@microsoft/vscode-azureresources-api';
+import * as fabric from '@microsoft/vscode-fabric-api';
 import * as l10n from '@vscode/l10n';
 import * as vscode from 'vscode';
+import {
+    registerApplyQueryToEditorTool,
+    registerExecuteCurrentQueryTool,
+    registerFocusQueryEditorTool,
+    registerGetQueryEditorContextTool,
+    registerListOpenConnectionsTool,
+    registerOpenQueryEditorTool,
+    registerReportPartitionKeyRecommendationTool,
+    registerSampleDataTool,
+} from './chat';
+import { registerE2eTestCommands } from './commands/e2eTestCommands/registerE2eTestCommands';
+import {
+    affectsMigrationFeatureSetting,
+    isMigrationFeatureEnabled,
+    MIGRATION_ENABLED_CONTEXT_KEY,
+} from './commands/migration/migrationFeatureFlag';
 import { registerCommands } from './commands/registerCommands';
+import { azureResourcesExtensionId, type FabricArtifactType } from './constants';
+import { cleanupLLMInstructionsFiles } from './cosmosdb/commands/cleanupLLMInstructionsFiles';
+import { SCHEMA_STORAGE_KEY } from './cosmosdb/cosmosdb-shared-constants';
 import { getIsRunningOnAzure } from './cosmosdb/utils/managedIdentityUtils';
+import {
+    CosmosDBShellExtension,
+    registerCosmosDBShellLanguageServer,
+    registerMcpServer,
+} from './cosmosDBShell/CosmosDBShellExtension';
 import { DatabasesFileSystem } from './DatabasesFileSystem';
-import { ClustersExtension } from './documentdb/ClustersExtension';
 import { ext } from './extensionVariables';
-import { getResourceGroupsApi } from './getExtensionApi';
-import { StorageNames, StorageService } from './services/storageService';
+import { MigrationAssistantTab } from './panels/MigrationAssistantTab';
+import { QueryEditorTab } from './panels/QueryEditorTab';
+import { FabricService } from './services/FabricService';
+import { SchemaFileStorage } from './services/SchemaFileStorage';
 import { CosmosDBBranchDataProvider } from './tree/azure-resources-view/cosmosdb/CosmosDBBranchDataProvider';
-import { DatabaseResolver } from './tree/v1-legacy-api/resolver/AppResolver';
-import { DatabaseWorkspaceProvider } from './tree/v1-legacy-api/resolver/DatabaseWorkspaceProvider';
+import { FabricTreeNodeProvider } from './tree/fabric-resources-view/FabricTreeNodeProvider';
 import {
     SharedWorkspaceResourceProvider,
     WorkspaceResourceType,
 } from './tree/workspace-api/SharedWorkspaceResourceProvider';
 import { CosmosDBWorkspaceBranchDataProvider } from './tree/workspace-view/cosmosdb/CosmosDBWorkspaceBranchDataProvider';
-import { DisabledClustersWorkspaceBranchDataProvider } from './tree/workspace-view/documentdb-disabled/DisabledClustersWorkspaceBranchDataProvider';
+import { MigrationWorkspaceBranchDataProvider } from './tree/workspace-view/migration/MigrationWorkspaceBranchDataProvider';
+import {
+    AI_FEATURES_ENABLED_CONTEXT_KEY,
+    areAIFeaturesEnabled,
+    onCopilotAvailabilityChanged,
+} from './utils/copilotUtils';
 import { globalUriHandler } from './vscodeUriHandler';
-
-// Interface for the MongoDB connection migration API
-interface MongoConnectionMigrationApi extends AzureExtensionApi {
-    apiVersion: string;
-    exportMongoClusterConnections(callingExtensionContext: vscode.ExtensionContext): Promise<unknown[] | undefined>;
-    renameMongoClusterConnectionStorageId(
-        callingExtensionContext: vscode.ExtensionContext,
-        oldId: string,
-        newId: string,
-    ): Promise<boolean>;
-}
 
 export async function activateInternal(
     context: vscode.ExtensionContext,
-    perfStats: { loadStartTime: number; loadEndTime: number },
-): Promise<apiUtils.AzureExtensionApiProvider> {
+): Promise<apiUtils.AzureExtensionApiProvider | undefined> {
+    const startTime = performance.now();
+
+    // Initialize Azure utils ext variables
+    // Must be before calling registerUIExtensionVariables
     ext.context = context;
     ext.isBundle = !!process.env.IS_BUNDLE;
-
     ext.outputChannel = createAzExtLogOutputChannel('Azure Cosmos DB');
     context.subscriptions.push(ext.outputChannel);
+
+    // Register Azure resources providers
+    // Must be before calling callWithTelemetryAndErrorHandling
     registerUIExtensionVariables(ext);
     registerAzureUtilsExtensionVariables(ext);
 
-    if (vscode.l10n.uri) {
-        l10n.config({
-            contents: vscode.l10n.bundle ?? {},
-        });
-    }
-
-    await callWithTelemetryAndErrorHandling('cosmosDB.activate', async (activateContext: IActionContext) => {
+    return callWithTelemetryAndErrorHandling('cosmosDB.activate', async (activateContext: IActionContext) => {
         activateContext.telemetry.properties.isActivationEvent = 'true';
-        activateContext.telemetry.measurements.mainFileLoad = (perfStats.loadEndTime - perfStats.loadStartTime) / 1000;
+        activateContext.telemetry.measurements.startTime = startTime;
+        activateContext.telemetry.properties.migrationFeatureEnabled = String(isMigrationFeatureEnabled());
 
-        ext.secretStorage = context.secrets;
+        // oxlint-disable-next-line cosmosdb/no-restricted-syntax -- Read the bundle provided by VS Code.
+        if (vscode.l10n.uri) {
+            const l10nStartTime = performance.now();
+
+            l10n.config({
+                // oxlint-disable-next-line cosmosdb/no-restricted-syntax -- Seed @vscode/l10n with the host bundle.
+                contents: vscode.l10n.bundle ?? {},
+            });
+
+            activateContext.telemetry.measurements.l10nLoadTime = performance.now() - l10nStartTime;
+        }
+
+        // Migrate schemas from globalState (SQLite) to file-based storage
+        // This is idempotent and safe to call on every activation
+        void SchemaFileStorage.getInstance().migrateFromGlobalState(SCHEMA_STORAGE_KEY);
+
+        // Remove obsolete LLM instruction files and clear the manifest from globalState
+        void cleanupLLMInstructionsFiles();
 
         // Early initialization to determine whether Managed Identity is available for authentication
+        // Requires ext.outputChannel to be set
         void getIsRunningOnAzure();
 
-        // getAzureResourcesExtensionApi provides a way to get the Azure Resources extension's API V2
-        // and is used to work with the tree view structure, as an improved alternative to the
-        // AzureResourceGraph API V1 provided by the getResourceGroupsApi call above.
-        // TreeElementStateManager is needed here too
+        ext.secretStorage = context.secrets;
         ext.state = new TreeElementStateManager();
-        ext.rgApiV2 = (await getAzureResourcesExtensionApi(context, '2.0.0')) as AzureResourcesExtensionApiWithActivity;
-
         ext.cosmosDBBranchDataProvider = new CosmosDBBranchDataProvider();
         ext.cosmosDBWorkspaceBranchDataProvider = new CosmosDBWorkspaceBranchDataProvider();
-        ext.rgApiV2.resources.registerAzureResourceBranchDataProvider(
-            AzExtResourceType.AzureCosmosDb,
-            ext.cosmosDBBranchDataProvider,
-        );
-        ext.rgApiV2.resources.registerWorkspaceResourceProvider(new SharedWorkspaceResourceProvider());
-        ext.rgApiV2.resources.registerWorkspaceResourceBranchDataProvider(
-            WorkspaceResourceType.AttachedAccounts,
-            ext.cosmosDBWorkspaceBranchDataProvider,
-        );
+        ext.migrationWorkspaceBranchDataProvider = new MigrationWorkspaceBranchDataProvider();
+        ext.fileSystem = new DatabasesFileSystem();
 
-        // V1 Legacy API for Postgres support: begin
-        ext.rgApi = await getResourceGroupsApi();
-
-        ext.rgApi.registerApplicationResourceResolver(
-            AzExtResourceType.PostgresqlServersStandard,
-            new DatabaseResolver(),
-        );
-        ext.rgApi.registerApplicationResourceResolver(
-            AzExtResourceType.PostgresqlServersFlexible,
-            new DatabaseResolver(),
-        );
-
-        const workspaceRootTreeItem = (
-            ext.rgApi.workspaceResourceTree as unknown as { _rootTreeItem: AzExtParentTreeItem }
-        )._rootTreeItem;
-        const databaseWorkspaceProvider = new DatabaseWorkspaceProvider(workspaceRootTreeItem);
-        ext.rgApi.registerWorkspaceResourceProvider('AttachedDatabaseAccount', databaseWorkspaceProvider);
-        // V1 Legacy API for Postgres support: end
-
-        ext.fileSystem = new DatabasesFileSystem(ext.rgApi.appResourceTree);
-
-        registerCommands();
-        // Old commands for old tree view. If need to be quickly returned to V1, uncomment the line below
-        // registerCommandsCompatibility();
-
-        // init and activate mongodb RU and vCore support (branch data provider, commands, ...)
-        if (await isVCoreAndRURolloutEnabled()) {
-            // If the vCore and RU features are disabled in this extension, we register a branch data provider
-            // that will inform the user to install the "DocumentDB for VS Code" extension to manage these resources.
-            ext.mongoClustersWorkspaceBranchDataProvider = new DisabledClustersWorkspaceBranchDataProvider();
-            ext.rgApiV2.resources.registerWorkspaceResourceBranchDataProvider(
-                WorkspaceResourceType.MongoClustersDisabled,
-                ext.mongoClustersWorkspaceBranchDataProvider,
-            );
-        } else {
-            const clustersSupport: ClustersExtension = new ClustersExtension();
-            context.subscriptions.push(clustersSupport); // to be disposed when extension is deactivated.
-            await clustersSupport.activate();
-        }
+        const cosmosDBShellSupport: CosmosDBShellExtension = new CosmosDBShellExtension();
+        context.subscriptions.push(cosmosDBShellSupport);
+        await cosmosDBShellSupport.activate();
 
         context.subscriptions.push(
             vscode.workspace.registerFileSystemProvider(DatabasesFileSystem.scheme, ext.fileSystem),
         );
+
+        context.subscriptions.push(vscode.window.registerUriHandler({ handleUri: globalUriHandler }));
+
+        registerCommands();
+
+        // Mirror the experimental migration feature toggle into a context key so package.json
+        // `when` clauses can show/hide the migration commands. Kept in sync on config change below.
+        void vscode.commands.executeCommand('setContext', MIGRATION_ENABLED_CONTEXT_KEY, isMigrationFeatureEnabled());
+        if (context.extensionMode === vscode.ExtensionMode.Development) {
+            void vscode.commands.executeCommand('setContext', 'cosmosDB.devMode', true);
+        }
+
+        // Test-only commands for the Playwright e2e suite. No-op unless the
+        // `COSMOSDB_E2E_TEST` env var is set (production users never enable it).
+        registerE2eTestCommands();
+
+        const nosqlLanguageService = new SqlLanguageService({ multiQuery: true });
+        registerCosmosDbSql(vscode, nosqlLanguageService, context, { languageId: 'nosql' });
+
+        // Auto-detect migration projects in the workspace
+        void MigrationAssistantTab.promptToReopen();
 
         registerEvent(
             'cosmosDB.onDidChangeConfiguration',
@@ -156,189 +168,186 @@ export async function activateInternal(
                 if (event.affectsConfiguration(ext.settingsKeys.documentLabelFields)) {
                     await vscode.commands.executeCommand('azureDatabases.refresh');
                 }
+
+                if (event.affectsConfiguration('telemetry.feedback.enabled')) {
+                    Array.from(QueryEditorTab.openTabs).forEach((tab) => tab.refreshSurveyFeedbackVisibility());
+                }
+
+                if (affectsMigrationFeatureSetting(event)) {
+                    const migrationEnabled = isMigrationFeatureEnabled();
+                    // Update the context key (toggles command/menu visibility) and refresh the
+                    // workspace tree so the Cosmos DB Migrations node appears/disappears live.
+                    await vscode.commands.executeCommand('setContext', MIGRATION_ENABLED_CONTEXT_KEY, migrationEnabled);
+                    ext.sharedWorkspaceResourceProvider?.refresh();
+                    await callWithTelemetryAndErrorHandling('cosmosDB.migration.featureToggle', (toggleContext) => {
+                        toggleContext.errorHandling.suppressDisplay = true;
+                        toggleContext.errorHandling.rethrow = false;
+                        toggleContext.telemetry.properties.enabled = String(migrationEnabled);
+                    });
+                }
             },
         );
 
-        context.subscriptions.push(
-            vscode.window.registerUriHandler({
-                handleUri: globalUriHandler,
-            }),
-        );
+        // Share Copilot availability across AI entry points and open webviews.
+        const updateAIFeaturesEnabled = (available: boolean): void => {
+            ext.isAIFeaturesEnabled = available;
+            void vscode.commands.executeCommand('setContext', AI_FEATURES_ENABLED_CONTEXT_KEY, available);
+            QueryEditorTab.notifyAIFeaturesChanged(available);
+            void MigrationAssistantTab.notifyAIFeaturesChanged(available);
+        };
+
+        // Register the availability-change listener BEFORE the initial async check.
+        // This prevents a race where Copilot finishes initializing (fires
+        // onDidChangeChatModels) during the `await areAIFeaturesEnabled()` below —
+        // without the listener in place that event would be lost and
+        // `ext.isAIFeaturesEnabled` would stay `false` forever.
+        context.subscriptions.push(onCopilotAvailabilityChanged(updateAIFeaturesEnabled));
+
+        updateAIFeaturesEnabled(await areAIFeaturesEnabled());
+
+        // Register language model tools for the query editor AI agent
+        registerSampleDataTool(context);
+        registerGetQueryEditorContextTool(context);
+        registerApplyQueryToEditorTool(context);
+        registerExecuteCurrentQueryTool(context);
+        registerOpenQueryEditorTool(context);
+        registerListOpenConnectionsTool(context);
+        registerFocusQueryEditorTool(context);
+
+        // Data Modeling wizard: receives Copilot's partition-key recommendation.
+        registerReportPartitionKeyRecommendationTool(context);
 
         // Suppress "Report an Issue" button for all errors in favor of the command
         registerErrorHandler((c) => (c.errorHandling.suppressReportIssue = true));
         registerReportIssueCommand('azureDatabases.reportIssue');
+
+        registerMcpServer(context);
+        registerCosmosDBShellLanguageServer(context);
+
+        const fabricCore = vscode.extensions.getExtension<fabric.IFabricExtensionManager>('fabric.vscode-fabric');
+        if (fabricCore) {
+            const fabricStartTime = performance.now();
+            if (!fabricCore.isActive) {
+                await fabricCore.activate();
+            }
+
+            await registerFabricProviders(context, fabricCore.exports);
+
+            activateContext.telemetry.measurements.fabricLoadTime = performance.now() - fabricStartTime;
+        }
+
+        // The user can turn off Azure Resources extension. Or do not have it at all, only Fabric.
+        let apiProvider: apiUtils.AzureExtensionApiProvider | undefined = undefined;
+        const azureResources = vscode.extensions.getExtension(azureResourcesExtensionId);
+        if (azureResources) {
+            const azureResourcesStartTime = performance.now();
+            if (!azureResources.isActive) {
+                await azureResources.activate();
+            }
+
+            apiProvider = registerAzureResourcesProviders(context);
+
+            activateContext.telemetry.measurements.azureResourcesApiLoadTime =
+                performance.now() - azureResourcesStartTime;
+        } else {
+            ext.setRgApiV2Unavailable();
+        }
+
+        const endTime = performance.now();
+        activateContext.telemetry.measurements.endTime = endTime;
+        activateContext.telemetry.measurements.totalActivationTime = endTime - startTime;
+
+        return apiProvider;
     });
+}
 
-    // TODO: we still don't know for sure if this is needed
-    //  If it is, we need to implement the logic to get the correct API version
-    const exportedApis = [
-        <AzureExtensionApi>{
-            apiVersion: '1.2.0',
-            findTreeItem: () => undefined,
-            pickTreeItem: () => undefined,
-            revealTreeItem: () => undefined,
+function registerAzureResourcesProviders(_context: vscode.ExtensionContext): apiUtils.AzureExtensionApiProvider {
+    const exportedApi: AzureExtensionApi = { apiVersion: '1.2.0' };
+    const v2: string = '^2.0.0';
+    const requestContext: AzureResourcesApiRequestContext = {
+        azureResourcesApiVersions: [v2],
+        clientExtensionId: 'ms-azuretools.vscode-cosmosdb',
+
+        // Successful retrieval of Azure Resources APIs will be returned here
+        onDidReceiveAzureResourcesApis: (
+            azureResourcesApis: (AzureResourcesExtensionApi | AzureExtensionApi | undefined)[],
+        ) => {
+            const [rgApiV2] = azureResourcesApis;
+            if (!rgApiV2) {
+                ext.setRgApiV2Unavailable();
+                return;
+            }
+
+            ext.rgApiV2 = rgApiV2 as AzureResourcesExtensionApiWithActivity;
+
+            ext.rgApiV2.resources.registerAzureResourceBranchDataProvider(
+                AzExtResourceType.AzureCosmosDb,
+                ext.cosmosDBBranchDataProvider,
+            );
+            // Still shows PostgreSQL servers in the tree for now
+            ext.rgApiV2.resources.registerAzureResourceBranchDataProvider(
+                AzExtResourceType.PostgresqlServersStandard,
+                ext.cosmosDBBranchDataProvider,
+            );
+            ext.rgApiV2.resources.registerAzureResourceBranchDataProvider(
+                AzExtResourceType.PostgresqlServersFlexible,
+                ext.cosmosDBBranchDataProvider,
+            );
+            ext.sharedWorkspaceResourceProvider = new SharedWorkspaceResourceProvider();
+            _context.subscriptions.push(ext.sharedWorkspaceResourceProvider);
+            ext.rgApiV2.resources.registerWorkspaceResourceProvider(ext.sharedWorkspaceResourceProvider);
+            ext.rgApiV2.resources.registerWorkspaceResourceBranchDataProvider(
+                WorkspaceResourceType.AttachedAccounts,
+                ext.cosmosDBWorkspaceBranchDataProvider,
+            );
+            ext.rgApiV2.resources.registerWorkspaceResourceBranchDataProvider(
+                WorkspaceResourceType.Migrations,
+                ext.migrationWorkspaceBranchDataProvider,
+            );
         },
-        /**
-         * Temporary API for migrating MongoDB cluster connections to authorized extensions.
-         * This is needed to support user data migration from the vscode-cosmosdb extension
-         * to the vscode-documentdb extension.
-         * The code is inline to keep it easy to maintain and to remove post-migration-phase.
-         */
-        <MongoConnectionMigrationApi>{
-            apiVersion: '2.0.0',
-            exportMongoClusterConnections: async (
-                callingExtensionContext: vscode.ExtensionContext,
-            ): Promise<unknown[] | undefined> => {
-                return (
-                    (await callWithTelemetryAndErrorHandling(
-                        'cosmosDB.exportMongoClusterConnections',
-                        async (context: IActionContext) => {
-                            // Get the calling extension's ID from the context - this cannot be easily spoofed
-                            const callingExtensionId = callingExtensionContext.extension.id;
-                            context.telemetry.properties.requestingExtension = callingExtensionId;
+        onApiRequestError: () => ext.setRgApiV2Unavailable(),
+    };
 
-                            // Only allow the "DocumentDB for VS Code" extension to access this data
-                            if (callingExtensionId !== 'ms-azuretools.vscode-documentdb') {
-                                context.telemetry.properties.authorized = 'false';
-                                return undefined;
-                            }
+    const { clientApi, requestResourcesApis } = prepareAzureResourcesApiRequest(requestContext, exportedApi);
 
-                            context.telemetry.properties.authorized = 'true';
+    requestResourcesApis();
 
-                            const allItems = await StorageService.get(StorageNames.Workspace).getItems(
-                                WorkspaceResourceType.MongoClusters,
-                            );
+    console.log(`Registering APIs: ${exportedApi.apiVersion}, Azure Resources API ${clientApi.apiVersion}`);
 
-                            context.telemetry.measurements.exportedItemCount = allItems.length;
+    return createApiProvider([clientApi]);
+}
 
-                            // Return as unknown[] - this is intentional as only the trusted vscode-documentdb
-                            // partner extension uses this API and we know the schema/interface matches
-                            return allItems as unknown[];
-                        },
-                    )) ?? undefined
-                );
-            },
-            renameMongoClusterConnectionStorageId: async (
-                callingExtensionContext: vscode.ExtensionContext,
-                oldId: string,
-                newId: string,
-            ): Promise<boolean> => {
-                return (
-                    (await callWithTelemetryAndErrorHandling(
-                        'cosmosDB.renameMongoClusterConnectionStorageId',
-                        async (context: IActionContext) => {
-                            // Get the calling extension's ID from the context - this cannot be easily spoofed
-                            const callingExtensionId = callingExtensionContext.extension.id;
-                            context.telemetry.properties.requestingExtension = callingExtensionId;
+function registerFabricProviders(
+    context: vscode.ExtensionContext,
+    fabricApi: fabric.IFabricExtensionManager,
+): Promise<void> {
+    try {
+        ext.fabricNativeTreeNodeProvider = new FabricTreeNodeProvider(context, 'CosmosDBDatabase');
+        ext.fabricMirroredTreeNodeProvider = new FabricTreeNodeProvider(context, 'MirroredDatabase');
 
-                            // Only allow the "DocumentDB for VS Code" extension to access this data
-                            if (callingExtensionId !== 'ms-azuretools.vscode-documentdb') {
-                                context.telemetry.properties.authorized = 'false';
-                                return false;
-                            }
+        // Register Fabric providers and commands
+        // Mirrored DB is currently hidden until we have a better story around it
+        const extension: fabric.IFabricExtension & { artifactTypes: FabricArtifactType[] } = {
+            identity: context.extension.id,
+            apiVersion: String(fabric.apiVersion),
+            artifactTypes: ['CosmosDBDatabase' /*, 'MirroredDatabase'*/],
+            treeNodeProviders: [ext.fabricNativeTreeNodeProvider /*, ext.fabricMirroredTreeNodeProvider*/],
+            localProjectTreeNodeProviders: [],
+            artifactHandlers: [
+                ...FabricService.getArtifactHandlers('CosmosDBDatabase'),
+                ...FabricService.getArtifactHandlers('MirroredDatabase'),
+            ],
+        };
 
-                            context.telemetry.properties.authorized = 'true';
-                            context.telemetry.properties.oldId = oldId;
-                            context.telemetry.properties.newId = newId;
+        ext.fabricServices = fabricApi.addExtension(extension);
+    } catch (e) {
+        console.error('Error registering Fabric providers:', e);
+    }
 
-                            const storageService = StorageService.get(StorageNames.Workspace);
-
-                            // 1. Get all items to find the one with the old ID
-                            const allItems = await storageService.getItems(WorkspaceResourceType.MongoClusters);
-                            const itemToRename = allItems.find((item) => item.id === oldId);
-
-                            if (!itemToRename) {
-                                context.telemetry.properties.renameResult = 'item_not_found';
-                                return false;
-                            }
-
-                            // 2. Create a new item with the new ID but preserve all other properties
-                            const newItem = { ...itemToRename, id: newId };
-
-                            // 3. Save the new item first to ensure we don't lose data
-                            await storageService.push(WorkspaceResourceType.MongoClusters, newItem, true);
-
-                            // 4. Remove the old item
-                            await storageService.delete(WorkspaceResourceType.MongoClusters, oldId);
-
-                            context.telemetry.properties.renameResult = 'success';
-                            return true;
-                        },
-                    )) ?? false
-                ); // Return false if there was an error
-            },
-        },
-    ];
-
-    console.log(
-        'Registering APIs:',
-        exportedApis.map((a) => a.apiVersion),
-    );
-
-    vscode.commands.executeCommand('cosmosDB.ai.deployInstructionFiles');
-
-    return createApiProvider(exportedApis);
+    return Promise.resolve();
 }
 
 // this method is called when your extension is deactivated
 export function deactivateInternal(_context: vscode.ExtensionContext): void {
     // NOOP
-}
-
-/**
- * Checks if vCore and RU features are to be enabled or disabled.
- * This introduces multiple changes to the behavior of the extension.
- *
- * This function is used to determine whether the vCore and RU features should be disabled in this extension.
- * The result of this function depends on the release of a new version of Azure Resources extension.
- * When a new version of the Azure Resources extension is released and emits the signal to roll out the change,
- * this function will return true.
- *
- * When this function returns true, the extension's behavior changes significantly:
- * - The `ClustersExtension`, which contains all the logic for MongoDB vCore and RU support (including commands and tree data providers), will not be activated.
- * - In the workspace view, the regular MongoDB nodes will be replaced by a special node (`DisabledClustersWorkspaceBranchDataProvider`).
- * - This special node informs the user that the functionality has moved and prompts them to install the new "DocumentDB for VS Code" extension.
- * - Once the "DocumentDB for VS Code" extension is installed, this prompt will be hidden to avoid clutter.
- *
- * @returns True if vCore and RU features are enabled, false | undefined otherwise.
- */
-export async function isVCoreAndRURolloutEnabled(): Promise<boolean | undefined> {
-    return callWithTelemetryAndErrorHandling('isVCoreAndRURolloutEnabled', async (context: IActionContext) => {
-        // Suppress error display and don't rethrow - this is feature detection that should fail gracefully
-        context.errorHandling.suppressDisplay = true;
-        context.errorHandling.rethrow = false;
-        context.telemetry.properties.isActivationEvent = 'true';
-
-        const azureResourcesExtensionApi = await apiUtils.getAzureExtensionApi<
-            AzureResourcesExtensionApi & { isDocumentDbExtensionSupportEnabled: () => boolean }
-        >(ext.context, 'ms-azuretools.vscode-azureresourcegroups', '3.0.0');
-
-        // Check if the feature is enabled via the API function
-        if (typeof azureResourcesExtensionApi.isDocumentDbExtensionSupportEnabled === 'function') {
-            const isEnabled = azureResourcesExtensionApi.isDocumentDbExtensionSupportEnabled();
-            context.telemetry.properties.vCoreAndRURolloutEnabled = String(isEnabled);
-            context.telemetry.properties.apiMethodAvailable = 'true';
-            return isEnabled;
-        }
-
-        // If the function doesn't exist, assume DISABLED
-        context.telemetry.properties.vCoreAndRURolloutEnabled = 'false';
-        context.telemetry.properties.apiMethodAvailable = 'false';
-        ext.outputChannel.appendLog(
-            'Expected Azure Resources API v3.0.0 is not available; VCore and RU support remains active in Azure Databases.',
-        );
-        return false;
-    });
-}
-
-/**
- * Checks if the "DocumentDB for VS Code" extension is installed.
- * This is used to coordinate behavior between this extension and the new DocumentDB extension,
- * for example, to avoid duplicating features or to prompt the user to install the new extension.
- * @returns true if the extension is installed, false otherwise.
- */
-export function isDocumentDBExtensionInstalled(): boolean {
-    const extension = vscode.extensions.getExtension('ms-azuretools.vscode-documentdb');
-    return extension !== undefined;
 }

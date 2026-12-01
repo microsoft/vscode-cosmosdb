@@ -6,7 +6,6 @@
 import {
     callWithTelemetryAndErrorHandling,
     callWithTelemetryAndErrorHandlingSync,
-    createContextValue,
     createGenericElement,
     type IActionContext,
     parseError,
@@ -20,8 +19,9 @@ import * as l10n from '@vscode/l10n';
 import * as vscode from 'vscode';
 import { API } from '../AzureDBExperiences';
 import { ext } from '../extensionVariables';
+import { type FabricArtifact } from './fabric/models/FabricArtifact';
 import { type TreeElement } from './TreeElement';
-import { isTreeElementWithContextValue } from './TreeElementWithContextValue';
+import { isTreeElementWithContextValue, TreeElementWithContextValue } from './TreeElementWithContextValue';
 import { isTreeElementWithExperience } from './TreeElementWithExperience';
 
 /**
@@ -47,10 +47,10 @@ import { isTreeElementWithExperience } from './TreeElementWithExperience';
  * - The cache is automatically pruned during refresh operations
  *
  * @abstract
- * @extends vscode.Disposable
+ * @augments vscode.Disposable
  * @implements {BranchDataProvider<T, TreeElement>}
  */
-export abstract class BaseCachedBranchDataProvider<T extends AzureResource | WorkspaceResource>
+export abstract class BaseCachedBranchDataProvider<T extends AzureResource | WorkspaceResource | FabricArtifact>
     extends vscode.Disposable
     implements BranchDataProvider<T, TreeElement>
 {
@@ -60,14 +60,14 @@ export abstract class BaseCachedBranchDataProvider<T extends AzureResource | Wor
 
     /**
      * Gets the name of the provider, used primarily in telemetry and logging.
-     * By default, returns the name of the implementing subclass.
-     * Subclasses can override this if they need a different naming scheme.
+     * Subclasses must return a stable string literal (e.g. the class name).
      *
-     * @returns A string identifier for this provider (the class name by default)
+     * **Important:** Do not use `this.constructor.name` — it gets mangled by
+     * Rolldown/OXC minifier in production builds, producing unreadable telemetry.
+     *
+     * @returns A string identifier for this provider
      */
-    protected get providerName(): string {
-        return this.constructor.name;
-    }
+    protected abstract get providerName(): string;
 
     /**
      * Gets the prefix used for context values in tree items created by this provider.
@@ -162,7 +162,7 @@ export abstract class BaseCachedBranchDataProvider<T extends AzureResource | Wor
         }
     }
 
-    async getResourceItem(resource?: T): Promise<TreeElement> {
+    async getResourceItem(resource: T): Promise<TreeElement> {
         return (
             (await callWithTelemetryAndErrorHandling(
                 `${this.providerName}.getResourceItem`,
@@ -278,7 +278,7 @@ export abstract class BaseCachedBranchDataProvider<T extends AzureResource | Wor
             // AFTER finding the element, update the cache:
             // 1. Clear the cache for this ID to remove any stale references
             // (drops the element and its children)
-            this.pruneCache(element.id!);
+            this.pruneCache(element.id);
 
             // 2. Re-register the node (but not its children)
             if (currentElement?.id) {
@@ -297,7 +297,7 @@ export abstract class BaseCachedBranchDataProvider<T extends AzureResource | Wor
             // NOTE: It is impossible to fall here, but we handle it just in case
             // If anything goes wrong during the lookup, still attempt the refresh with the original element
             // and clear the cache for this ID
-            console.log(`Error finding current element for refresh: ${error}`);
+            console.log(`Error finding current element for refresh: ${String(error)}`);
             this.pruneCache(element.id);
             this.onDidChangeTreeDataEmitter.fire(element);
         }
@@ -371,8 +371,8 @@ export abstract class BaseCachedBranchDataProvider<T extends AzureResource | Wor
                 try {
                     // Set the data provider for the element
                     element.dataProvider = this;
-                    return ext.state.wrapItemInStateHandling(element, (item: TreeElement) =>
-                        this.refresh(item),
+                    return ext.state.wrapItemInStateHandling(element, (item) =>
+                        this.refresh(item as TreeElement),
                     ) as TreeElement;
                 } catch (error) {
                     context.telemetry.properties.wrapError = parseError(error).message;
@@ -386,7 +386,7 @@ export abstract class BaseCachedBranchDataProvider<T extends AzureResource | Wor
 
     private createErrorElement(message: string, id: string): TreeElement {
         return createGenericElement({
-            contextValue: createContextValue([this.contextValue, 'item.error']),
+            contextValue: TreeElementWithContextValue.createContextValue([this.contextValue, 'item.error']),
             label: message,
             id: id,
         }) as TreeElement;

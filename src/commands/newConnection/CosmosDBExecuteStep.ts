@@ -5,46 +5,63 @@
 
 import { AzureWizardExecuteStep } from '@microsoft/vscode-azext-utils';
 import * as l10n from '@vscode/l10n';
-import { API, getExperienceFromApi } from '../../AzureDBExperiences';
+import { CoreExperience } from '../../AzureDBExperiences';
 import { parseCosmosDBConnectionString } from '../../cosmosdb/cosmosDBConnectionStrings';
 import { ext } from '../../extensionVariables';
-import { type StorageItem, StorageNames, StorageService } from '../../services/storageService';
+import { type StorageItem, StorageNames, StorageService } from '../../services/StorageService';
 import { WorkspaceResourceType } from '../../tree/workspace-api/SharedWorkspaceResourceProvider';
+import {
+    getEmulatorItemLabelForApi,
+    getEmulatorItemUniqueId,
+    getIsEmulatorConnection,
+} from '../../utils/emulatorUtils';
+import { revealAttachedAccounts } from '../../utils/revealAttachedAccounts';
 import { type NewConnectionWizardContext } from './NewConnectionWizardContext';
 
 export class CosmosDBExecuteStep extends AzureWizardExecuteStep<NewConnectionWizardContext> {
+    public id = 'cosmosDB.newConnection.executeStep';
     public priority: number = 100;
 
     public async execute(context: NewConnectionWizardContext): Promise<void> {
-        const api = context.experience?.api ?? API.Common;
+        const api = CoreExperience.api;
+        const shortName = CoreExperience.shortName;
         const connectionString = context.connectionString!;
-        const parentId = context.parentId;
+        const parsedCS = parseCosmosDBConnectionString(connectionString);
+        const isEmulator = getIsEmulatorConnection(parsedCS);
+        const parentId = isEmulator ? `${WorkspaceResourceType.AttachedAccounts}/localEmulators` : context.parentId;
+        const label = isEmulator
+            ? getEmulatorItemLabelForApi(api, parsedCS.port)
+            : `${parsedCS.accountId} (${shortName})`;
 
-        if (api === API.Core || api === API.Table || api === API.Graph || api === API.Cassandra) {
-            const parsedCS = parseCosmosDBConnectionString(connectionString);
-            const label = `${parsedCS.accountId} (${getExperienceFromApi(api).shortName})`;
+        // Use tenantId from context (set by tenant prompt or connection string parsing)
+        const tenantId = context.tenantId ?? parsedCS.tenantId;
 
-            return ext.state.showCreatingChild(
-                parentId,
-                l10n.t('Creating "{nodeName}"…', { nodeName: label }),
-                async () => {
-                    await new Promise((resolve) => setTimeout(resolve, 250));
+        await revealAttachedAccounts(parentId);
 
-                    const storageItem: StorageItem = {
-                        id: parsedCS.accountId,
-                        name: label,
-                        properties: { isEmulator: false, api },
-                        secrets: [connectionString],
-                    };
+        return ext.state.showCreatingChild(
+            parentId,
+            l10n.t('Creating "{nodeName}"…', { nodeName: label }),
+            async () => {
+                await new Promise((resolve) => setTimeout(resolve, 250));
 
-                    await StorageService.get(StorageNames.Workspace).push(
-                        WorkspaceResourceType.AttachedAccounts,
-                        storageItem,
-                        true,
-                    );
-                },
-            );
-        }
+                const storageItem: StorageItem = {
+                    id: isEmulator ? getEmulatorItemUniqueId(connectionString) : parsedCS.accountId,
+                    name: label,
+                    properties: {
+                        isEmulator,
+                        api,
+                        ...(tenantId && { tenantId }),
+                    },
+                    secrets: [connectionString],
+                };
+
+                await StorageService.get(StorageNames.Workspace).push(
+                    WorkspaceResourceType.AttachedAccounts,
+                    storageItem,
+                    true,
+                );
+            },
+        );
     }
 
     public shouldExecute(context: NewConnectionWizardContext): boolean {

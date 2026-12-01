@@ -8,25 +8,23 @@ import {
     registerCommand,
     registerCommandWithTreeNodeUnwrapping,
 } from '@microsoft/vscode-azext-utils';
-import type vscode from 'vscode';
+import type * as vscode from 'vscode';
 import { doubleClickDebounceDelay } from '../constants';
-import {
-    deployLLMInstructionsFiles,
-    removeLLMInstructionsFiles,
-} from '../cosmosdb/commands/deployLLMInstructionsFiles';
-import { registerCosmosDBCommands } from '../cosmosdb/registerCosmosDBCommands';
 import { ext } from '../extensionVariables';
-import { registerPostgresCommands } from '../postgres/commands/registerPostgresCommands';
-import { copyAzureConnectionString } from './copyConnectionString/copyConnectionString';
-import { cosmosDBCreateContainer, cosmosDBCreateGraph } from './createContainer/createContainer';
-import { createAzureDatabase } from './createDatabase/createDatabase';
+import { copyConnectionString } from './copyConnectionString/copyConnectionString';
+import { cosmosDBCreateContainer } from './createContainer/createContainer';
+import { cosmosDBCreateDatabase } from './createDatabase/createDatabase';
 import { cosmosDBCreateDocument } from './createDocument/createDocument';
 import { createServer } from './createServer/createServer';
 import { cosmosDBCreateStoredProcedure } from './createStoredProcedure/createStoredProcedure';
 import { cosmosDBCreateTrigger } from './createTrigger/createTrigger';
-import { cosmosDBDeleteGraph, deleteAzureContainer } from './deleteContainer/deleteContainer';
-import { deleteAzureDatabase } from './deleteDatabase/deleteDatabase';
-import { deleteAzureDatabaseAccount } from './deleteDatabaseAccount/deleteDatabaseAccount';
+import { deleteAllDataModelerData } from './dataModeling/deleteAllDataModelerData';
+import { openDataModelingWizard } from './dataModeling/openDataModelingWizard';
+import { type DataModelerAccountSource } from './dataModeling/resolveDataModelerAccount';
+import { deleteAllSavedSchemas } from './deleteAllSavedSchemas/deleteAllSavedSchemas';
+import { cosmosDBDeleteContainer } from './deleteContainer/deleteContainer';
+import { cosmosDBDeleteDatabase } from './deleteDatabase/deleteDatabase';
+import { cosmosDBDeleteDatabaseAccount } from './deleteDatabaseAccount/deleteDatabaseAccount';
 import { cosmosDBDeleteItem } from './deleteItems/deleteItems';
 import { cosmosDBDeleteStoredProcedure } from './deleteStoredProcedure/deleteStoredProcedure';
 import { cosmosDBDeleteTrigger } from './deleteTrigger/deleteTrigger';
@@ -34,16 +32,24 @@ import { cosmosDBExecuteStoredProcedure } from './executeStoredProcedure/execute
 import { filterTreeItems } from './filterTreeItems/filterTreeItems';
 import { importDocuments } from './importDocuments/importDocuments';
 import { cosmosDBLoadMore } from './loadMore/loadMore';
+import { openExistingMigration } from './migration/openExistingMigration';
+import { openMigrationAssistant } from './migration/openMigrationAssistant';
+import { removeMigration } from './migration/removeMigration';
 import { newConnection } from './newConnection/newConnection';
 import { newEmulatorConnection } from './newEmulatorConnection/newEmulatorConnection';
+import {
+    openAccountOverview,
+    registerAccountOverviewNavigationCommands,
+} from './openAccountOverview/openAccountOverview';
 import { cosmosDBOpenItem } from './openDocument/openDocument';
-import { cosmosDBOpenGraphExplorer } from './openGraphExplorer/cosmosDBOpenGraphExplorer';
+import { openInDatabaseHub } from './openInDatabaseHub/openInDatabaseHub';
 import { openNoSqlQueryEditor } from './openNoSqlQueryEditor/openNoSqlQueryEditor';
 import { cosmosDBOpenStoredProcedure } from './openStoredProcedure/openStoredProcedure';
 import { cosmosDBOpenTrigger } from './openTrigger/openTrigger';
 import { openUnsupportedAccount } from './openUnsupportedAccount/openUnsupportedAccount';
+import { resetQuickStart } from './quickStart/resetQuickStart';
 import { refreshTreeElement } from './refreshTreeElement/refreshTreeElement';
-import { removeConnection } from './removeConnection/removeConnection';
+import { cosmosDBRemoveConnection } from './removeConnection/removeConnection';
 import { sortTreeItems } from './sortTreeItems/sortTreeItems';
 import { cosmosDBViewContainerOffer, cosmosDBViewDatabaseOffer } from './viewOffer/viewOffer';
 
@@ -66,52 +72,52 @@ export function registerCommands(): void {
     registerStoredProcedureCommands();
     registerTriggerCommands();
 
-    // old commands
-    registerCosmosDBCommands();
-    registerPostgresCommands();
-
     registerCommandWithTreeNodeUnwrapping('azureDatabases.refresh', refreshTreeElement);
 
-    // For Cosmos DB FileSystem (Scrapbook)
+    // For Cosmos DB FileSystem
     registerCommandWithTreeNodeUnwrapping(
         'azureDatabases.update',
-        async (_actionContext: IActionContext, uri: vscode.Uri) => await ext.fileSystem.updateWithoutPrompt(uri),
+        async (_actionContext: IActionContext, uri?: vscode.Uri) => ext.fileSystem.updateWithoutPrompt(uri),
     );
 
     registerCommandWithTreeNodeUnwrapping('azureDatabases.filterTreeItems', filterTreeItems);
     registerCommandWithTreeNodeUnwrapping('azureDatabases.sortTreeItems', sortTreeItems);
 
-    registerLLMAssetsCommands();
+    registerMigrationCommands();
+
+    registerCommand('cosmosDB.quickStart.reset', resetQuickStart);
+    registerCommand('cosmosDB.dataModeling.deleteAllData', deleteAllDataModelerData);
 }
 
 export function registerAccountCommands() {
-    registerCommandWithTreeNodeUnwrapping('cosmosDB.createDatabase', createAzureDatabase);
-    registerCommandWithTreeNodeUnwrapping('cosmosDB.deleteAccount', deleteAzureDatabaseAccount);
+    registerCommandWithTreeNodeUnwrapping('cosmosDB.createDatabase', cosmosDBCreateDatabase);
+    registerCommandWithTreeNodeUnwrapping('cosmosDB.deleteAccount', cosmosDBDeleteDatabaseAccount);
     registerCommandWithTreeNodeUnwrapping('cosmosDB.newConnection', newConnection);
     registerCommandWithTreeNodeUnwrapping('cosmosDB.newEmulatorConnection', newEmulatorConnection);
-    registerCommandWithTreeNodeUnwrapping('cosmosDB.removeConnection', removeConnection);
-    registerCommandWithTreeNodeUnwrapping('cosmosDB.copyConnectionString', copyAzureConnectionString);
+    registerCommandWithTreeNodeUnwrapping('cosmosDB.removeConnection', cosmosDBRemoveConnection);
+    registerCommandWithTreeNodeUnwrapping('cosmosDB.copyConnectionString', copyConnectionString);
     registerCommandWithTreeNodeUnwrapping('cosmosDB.openUnsupportedAccount', openUnsupportedAccount);
+    registerCommandWithTreeNodeUnwrapping('cosmosDB.openAccountOverview', openAccountOverview);
+    registerCommandWithTreeNodeUnwrapping('cosmosDB.openInDatabaseHub', openInDatabaseHub);
+    registerAccountOverviewNavigationCommands();
 }
 
 export function registerDatabaseCommands() {
-    registerCommandWithTreeNodeUnwrapping('cosmosDB.createGraph', cosmosDBCreateGraph);
     registerCommandWithTreeNodeUnwrapping('cosmosDB.createContainer', cosmosDBCreateContainer);
-    registerCommandWithTreeNodeUnwrapping('cosmosDB.deleteDatabase', deleteAzureDatabase);
+    registerCommandWithTreeNodeUnwrapping('cosmosDB.deleteDatabase', cosmosDBDeleteDatabase);
     registerCommandWithTreeNodeUnwrapping('cosmosDB.viewDatabaseOffer', cosmosDBViewDatabaseOffer);
 }
 
 export function registerContainerCommands() {
     registerCommandWithTreeNodeUnwrapping('cosmosDB.openNoSqlQueryEditor', openNoSqlQueryEditor);
     registerCommandWithTreeNodeUnwrapping('cosmosDB.importDocument', importDocuments);
-    registerCommandWithTreeNodeUnwrapping('cosmosDB.deleteGraph', cosmosDBDeleteGraph);
-    registerCommandWithTreeNodeUnwrapping('cosmosDB.deleteContainer', deleteAzureContainer);
+    registerCommandWithTreeNodeUnwrapping('cosmosDB.deleteContainer', cosmosDBDeleteContainer);
     registerCommandWithTreeNodeUnwrapping('cosmosDB.viewContainerOffer', cosmosDBViewContainerOffer);
+    registerCommand('cosmosDB.deleteAllSavedSchemas', deleteAllSavedSchemas);
 }
 
 export function registerDocumentCommands() {
     registerCommandWithTreeNodeUnwrapping('cosmosDB.createDocument', cosmosDBCreateDocument);
-    registerCommandWithTreeNodeUnwrapping('cosmosDB.openGraphExplorer', cosmosDBOpenGraphExplorer);
     registerCommandWithTreeNodeUnwrapping('cosmosDB.openDocument', cosmosDBOpenItem, doubleClickDebounceDelay);
     registerCommandWithTreeNodeUnwrapping('cosmosDB.deleteDocument', cosmosDBDeleteItem);
     registerCommand('cosmosDB.loadMore', cosmosDBLoadMore);
@@ -132,9 +138,14 @@ export function registerTriggerCommands() {
     registerCommandWithTreeNodeUnwrapping('cosmosDB.createTrigger', cosmosDBCreateTrigger);
     registerCommandWithTreeNodeUnwrapping('cosmosDB.openTrigger', cosmosDBOpenTrigger, doubleClickDebounceDelay);
     registerCommandWithTreeNodeUnwrapping('cosmosDB.deleteTrigger', cosmosDBDeleteTrigger);
+
+    registerCommandWithTreeNodeUnwrapping('cosmosDB.dataModeling.open', (context, source?: DataModelerAccountSource) =>
+        openDataModelingWizard(context, source),
+    );
 }
 
-export function registerLLMAssetsCommands() {
-    registerCommand('cosmosDB.ai.deployInstructionFiles', deployLLMInstructionsFiles);
-    registerCommand('cosmosDB.ai.removeInstructionFiles', removeLLMInstructionsFiles);
+export function registerMigrationCommands() {
+    registerCommandWithTreeNodeUnwrapping('cosmosDB.migration.open', openMigrationAssistant);
+    registerCommandWithTreeNodeUnwrapping('cosmosDB.migration.openExisting', openExistingMigration);
+    registerCommandWithTreeNodeUnwrapping('cosmosDB.migration.remove', removeMigration);
 }

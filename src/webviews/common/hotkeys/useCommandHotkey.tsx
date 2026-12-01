@@ -11,7 +11,7 @@ export interface UseCommandHotkeyOptions {
     disabled?: boolean;
 }
 
-export const useCommandHotkey = <Scope extends HotkeyScope, Command extends HotkeyCommand, T extends unknown[] = []>(
+export const useCommandHotkey = <Scope extends HotkeyScope, Command extends HotkeyCommand>(
     scope: Scope,
     command: Command,
     handler: CommandHandler,
@@ -22,12 +22,11 @@ export const useCommandHotkey = <Scope extends HotkeyScope, Command extends Hotk
 
     // TODO: It is really can be an issue since we do not control handler, but using useEffect is not solution either
     //  The main point of this line is to always have the latest handler without re-registering the handler on every render
-    // eslint-disable-next-line react-hooks/refs
     handlerRef.current = handler;
 
     // Create a stable wrapper function that always calls the current handler
-    const stableWrapper = useCallback((event: KeyboardEvent, ...params: T) => {
-        return handlerRef?.current(event, ...params);
+    const stableWrapper = useCallback((event: KeyboardEvent) => {
+        return handlerRef?.current(event);
     }, []);
 
     // Register/unregister the stable wrapper
@@ -42,9 +41,9 @@ export const useCommandHotkey = <Scope extends HotkeyScope, Command extends Hotk
     // Handle enabled state
     useEffect(() => {
         if (options?.disabled === true) {
-            commandService.disableHandler(scope, command, stableWrapper);
+            commandService.disableHandler(stableWrapper);
         } else {
-            commandService.enableHandler(scope, command, stableWrapper);
+            commandService.enableHandler(stableWrapper);
         }
-    }, [commandService, scope, command, stableWrapper, options?.disabled]);
+    }, [commandService, stableWrapper, options?.disabled]);
 };

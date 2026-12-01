@@ -3,15 +3,15 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import {
-    type CosmosDBManagementClient,
-    type DatabaseAccountGetResults,
-    type DatabaseAccountsListKeysResponse,
-} from '@azure/arm-cosmosdb';
+import { type CosmosDBManagementClient } from '@azure/arm-cosmosdb';
+import { RestError } from '@azure/cosmos';
 import { callWithTelemetryAndErrorHandling, parseError, type IActionContext } from '@microsoft/vscode-azext-utils';
 import * as l10n from '@vscode/l10n';
+import { CosmosDBTimeouts } from '../constants';
 import { ext } from '../extensionVariables';
+import { rejectOnTimeout } from '../utils/timeout';
 import { AuthenticationMethod, getPreferredAuthenticationMethod } from './AuthenticationMethod';
+import { type AzureResourceMetadata } from './AzureResourceMetadata';
 import { getCosmosClient } from './getCosmosClient';
 import { getManagedIdentityAuth } from './utils/managedIdentityUtils';
 
@@ -46,33 +46,38 @@ export function getCosmosDBEntraIdCredential(credentials: CosmosDBCredential[]):
 
 // Common credential retrieval function with source-specific parameters
 export async function getCosmosDBCredentials(params: {
-    //context: IActionContext;
+    // Basic account information, required for all credential types
     accountName: string;
     documentEndpoint: string;
     isEmulator: boolean;
 
     // ARM-specific parameters
-    armClient?: CosmosDBManagementClient;
-    resourceGroup?: string;
-    databaseAccount?: DatabaseAccountGetResults;
+    arm?: AzureResourceMetadata;
 
     // Connection string params
     masterKey?: string;
     tenantId?: string;
 }): Promise<CosmosDBCredential[]> {
     const result = await callWithTelemetryAndErrorHandling('getCredentials', async (context: IActionContext) => {
-        const { accountName, documentEndpoint, isEmulator, resourceGroup, tenantId, masterKey } = params;
+        const { accountName, arm, documentEndpoint, isEmulator, tenantId, masterKey } = params;
+
+        context.telemetry.properties.attachedAccount = 'false';
+
+        // Mask PII
         context.valuesToMask.push(accountName, documentEndpoint);
-        if (resourceGroup) {
-            context.valuesToMask.push(resourceGroup);
+
+        if (arm?.resourceGroup) {
+            context.valuesToMask.push(arm.resourceGroup);
         }
+
         if (tenantId) {
             context.valuesToMask.push(tenantId);
         }
+
         if (masterKey) {
             context.valuesToMask.push(masterKey);
         }
-        context.telemetry.properties.attachedAccount = 'false';
+
         const preferredAuthenticationMethod = getPreferredAuthenticationMethod();
 
         // Skip key retrieval if not preferred or not auto
@@ -95,16 +100,19 @@ export async function getCosmosDBCredentials(params: {
             }
 
             // Try to get key credential from ARM if possible
-            if (params.armClient && params.resourceGroup && params.databaseAccount) {
-                const localAuthDisabled = params.databaseAccount.disableLocalAuth ?? false;
+            const armClient = await arm?.getClient();
+            if (arm && armClient) {
+                const localAuthDisabled = arm.databaseAccount.disableLocalAuth ?? false;
+
                 keyCred = await getKeyCredentialWithARM(
                     context,
                     accountName,
-                    params.resourceGroup,
-                    params.armClient,
+                    arm.resourceGroup,
+                    armClient,
                     localAuthDisabled,
                 );
             }
+
             // Otherwise try with masterKey if provided
             else if (params.masterKey) {
                 keyCred = await getKeyCredentialWithoutARM(
@@ -148,26 +156,52 @@ async function getKeyCredentialWithARM(
     try {
         context.telemetry.properties.localAuthDisabled = localAuthDisabled.toString();
 
-        let keyResult: DatabaseAccountsListKeysResponse | undefined;
         // If the account has local auth disabled, don't even try to use key auth
-        if (!localAuthDisabled) {
-            keyResult = await client.databaseAccounts.listKeys(resourceGroup, accountName);
-            if (keyResult?.primaryMasterKey) {
-                keyCred = {
-                    type: AuthenticationMethod.accountKey,
-                    key: keyResult.primaryMasterKey,
-                };
-                context.valuesToMask.push(keyCred.key);
-            }
-            context.telemetry.properties.receivedKeyCreds = 'true';
-        } else {
+        if (localAuthDisabled) {
             throw new Error(l10n.t('Local auth is disabled'));
         }
+        const key: string | undefined =
+            (await getPrimaryKeyWithARM(client, resourceGroup, accountName, true)) ||
+            (await getPrimaryKeyWithARM(client, resourceGroup, accountName, false));
+        keyCred = {
+            type: AuthenticationMethod.accountKey,
+            key: key!,
+        };
     } catch {
-        context.telemetry.properties.receivedKeyCreds = 'false';
         logLocalAuthDisabledWarning(accountName);
+    } finally {
+        if (keyCred !== undefined) {
+            context.telemetry.properties.hasKeyCred = 'true';
+            context.valuesToMask.push(keyCred.key);
+        } else {
+            context.telemetry.properties.hasKeyCred = 'false';
+        }
     }
     return keyCred;
+}
+
+async function getPrimaryKeyWithARM(
+    client: CosmosDBManagementClient,
+    resourceGroup: string,
+    accountName: string,
+    useWriteEnabledAndHandle403: boolean,
+): Promise<string | undefined> {
+    try {
+        if (useWriteEnabledAndHandle403) {
+            const keyResult = await client.databaseAccounts.listKeys(resourceGroup, accountName);
+            return keyResult.primaryMasterKey;
+        } else {
+            const readonlyKeyResult = await client.databaseAccounts.listReadOnlyKeys(resourceGroup, accountName);
+            return readonlyKeyResult.primaryReadonlyMasterKey;
+        }
+    } catch (e: unknown) {
+        if (useWriteEnabledAndHandle403 && e instanceof RestError && e.statusCode === 403) {
+            logLocalAuthDisabledWarning(accountName);
+            return undefined;
+        } else {
+            throw e;
+        }
+    }
 }
 
 // Helper function for connection string based key retrieval
@@ -199,13 +233,28 @@ async function getKeyCredentialWithoutARM(
             // we can't get DatabaseAccountGetResults to retrieve disableLocalAuth property
             // Will try to connect to the account and catch if it fails due to local auth being disabled.
             const cosmosClient = getCosmosClient(documentEndpoint, [keyCred], isEmulator);
-            await cosmosClient.getDatabaseAccount();
+            const timeout: number = isEmulator
+                ? CosmosDBTimeouts.EMULATOR_CONNECTION_TIMEOUT_MS
+                : CosmosDBTimeouts.CONNECTION_TIMEOUT_MS;
+            // Apply timeout to prevent hanging indefinitely on unreachable hosts
+            await rejectOnTimeout(
+                timeout,
+                () => cosmosClient.getDatabaseAccount(),
+                l10n.t('Connection timed out while verifying account credentials.'),
+            );
         } catch (e) {
             const error = parseError(e);
             // handle errors caused by local auth being disabled only, all other errors will be thrown
             if (error.message.includes('Local Authorization is disabled.')) {
                 context.telemetry.properties.receivedKeyCreds = 'false';
                 localAuthDisabled = true;
+            }
+            // If timeout or other connection error, log it but don't block - we'll try with the key anyway
+            // The actual connection attempt in getDatabases will fail with a proper timeout message
+            else if (error.message.includes('timed out')) {
+                ext.outputChannel.appendLog(
+                    `[getKeyCredentialWithoutARM] Credential verification timed out for ${accountName}, will retry on actual connection`,
+                );
             }
         }
     }

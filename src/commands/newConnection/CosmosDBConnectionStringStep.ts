@@ -9,6 +9,8 @@ import { parseCosmosDBConnectionString } from '../../cosmosdb/cosmosDBConnection
 import { type NewConnectionWizardContext } from './NewConnectionWizardContext';
 
 export class CosmosDBConnectionStringStep extends AzureWizardPromptStep<NewConnectionWizardContext> {
+    public id = 'cosmosDB.newConnection.connectionStringStep';
+
     public async prompt(context: NewConnectionWizardContext): Promise<void> {
         context.connectionString = (
             await context.ui.showInputBox({
@@ -20,6 +22,12 @@ export class CosmosDBConnectionStringStep extends AzureWizardPromptStep<NewConne
         ).trim();
 
         context.valuesToMask.push(context.connectionString);
+
+        // Extract tenantId from connection string if provided
+        const parsedCS = parseCosmosDBConnectionString(context.connectionString);
+        if (parsedCS.tenantId) {
+            context.tenantId = parsedCS.tenantId;
+        }
     }
 
     public shouldPrompt(context: NewConnectionWizardContext): boolean {
@@ -30,14 +38,13 @@ export class CosmosDBConnectionStringStep extends AzureWizardPromptStep<NewConne
         connectionString = connectionString ? connectionString.trim() : '';
 
         if (connectionString.length === 0) {
-            // skip this for now, asyncValidationTask takes care of this case, otherwise it's only warnings the user sees..
+            // skip this for now, asyncValidationTask takes care of this case, otherwise it's only warnings the user sees.
             return undefined;
         }
 
         return undefined;
     }
 
-    //eslint-disable-next-line @typescript-eslint/require-await
     private async validateConnectionString(connectionString: string): Promise<string | null | undefined> {
         try {
             parseCosmosDBConnectionString(connectionString);
@@ -45,7 +52,7 @@ export class CosmosDBConnectionStringStep extends AzureWizardPromptStep<NewConne
             if (error instanceof Error) {
                 return error.message;
             } else {
-                return l10n.t('Connection string must be of the form "AccountEndpoint=…;AccountKey=…"');
+                return l10n.t('Connection string must include "AccountEndpoint=…"');
             }
         }
 

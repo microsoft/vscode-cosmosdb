@@ -3,13 +3,14 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { type ToolbarButtonProps } from '@fluentui/react-components';
 import { ArrowClockwiseFilled } from '@fluentui/react-icons';
 import * as l10n from '@vscode/l10n';
 import { useCallback, useMemo } from 'react';
-import { HotkeyCommandService, useCommandHotkey } from '../../../common/hotkeys';
+import { getShortcutDisplay, useCommandHotkey } from '../../../common/hotkeys';
 import { ToolbarOverflowButton } from '../../../common/ToolbarOverflow/ToolbarOverflowButton';
 import { type ToolbarOverflowItemProps } from '../../../common/ToolbarOverflow/ToolbarOverflowItem';
-import { type QueryEditorHotkeyCommand, type QueryEditorHotkeyScope } from '../QueryEditorHotkeys';
+import { type QueryEditorHotkeyCommand, type QueryEditorHotkeyScope, ResultPanelHotkeys } from '../QueryEditorHotkeys';
 import { useQueryEditorDispatcher, useQueryEditorState } from '../state/QueryEditorContext';
 
 export const ReloadQueryButton = (props: ToolbarOverflowItemProps<HTMLButtonElement>) => {
@@ -17,23 +18,17 @@ export const ReloadQueryButton = (props: ToolbarOverflowItemProps<HTMLButtonElem
     const dispatcher = useQueryEditorDispatcher();
     const { ref, type } = props;
 
-    const isDisabled = !state.isConnected || !state.currentExecutionId;
+    const isDisabled = !state.isConnected || state.isChangingConnection || !state.currentExecutionId;
+    const label = l10n.t('Refresh');
 
     const reloadData = useCallback(() => {
-        void dispatcher.runQuery(state.queryHistory[state.queryHistory.length - 1], {
+        void dispatcher.runQuery(state.queryHistory[0], {
             countPerPage: state.pageSize,
             sessionId: state.currentExecutionId,
         });
     }, [dispatcher, state]);
 
-    const hotkey = useMemo(
-        () =>
-            HotkeyCommandService.getInstance<QueryEditorHotkeyScope, QueryEditorHotkeyCommand>().getShortcutDisplay(
-                'resultPanel',
-                'Refresh',
-            ),
-        [],
-    );
+    const hotkey = useMemo(() => getShortcutDisplay(ResultPanelHotkeys, 'Refresh'), []);
 
     useCommandHotkey<QueryEditorHotkeyScope, QueryEditorHotkeyCommand>('resultPanel', 'Refresh', reloadData, {
         disabled: isDisabled,
@@ -42,8 +37,8 @@ export const ReloadQueryButton = (props: ToolbarOverflowItemProps<HTMLButtonElem
     return (
         <>
             <ToolbarOverflowButton
-                ariaLabel={l10n.t('Reload query results')}
-                content={l10n.t('Refresh')}
+                ariaLabel={type === 'menuitem' ? label : l10n.t('Reload query results')}
+                content={label}
                 disabled={isDisabled}
                 icon={<ArrowClockwiseFilled />}
                 hotkey={hotkey}
@@ -52,6 +47,7 @@ export const ReloadQueryButton = (props: ToolbarOverflowItemProps<HTMLButtonElem
                 showButtonText={false}
                 tooltip={l10n.t('Reload query results')}
                 type={type}
+                toolbarButtonProps={{ 'data-quickstart': 'reload-query' } as ToolbarButtonProps}
             />
         </>
     );

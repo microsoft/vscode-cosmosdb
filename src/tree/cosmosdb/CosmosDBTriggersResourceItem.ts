@@ -3,16 +3,16 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { type CosmosClient, type Resource, type TriggerDefinition } from '@azure/cosmos';
-import { createContextValue } from '@microsoft/vscode-azext-utils';
 import * as l10n from '@vscode/l10n';
 import * as vscode from 'vscode';
 import { type Experience } from '../../AzureDBExperiences';
 import { withClaimsChallengeHandling } from '../../cosmosdb/withClaimsChallengeHandling';
+import { compareResourceIds } from '../../utils/strings';
 import { type TreeElement } from '../TreeElement';
-import { type TreeElementWithContextValue } from '../TreeElementWithContextValue';
+import { TreeElementWithContextValue } from '../TreeElementWithContextValue';
 import { type TreeElementWithExperience } from '../TreeElementWithExperience';
 import { type CosmosDBTriggersModel } from './models/CosmosDBTriggersModel';
+import { type TriggerResource } from './models/CosmosDBTypes';
 
 export abstract class CosmosDBTriggersResourceItem
     implements TreeElement, TreeElementWithExperience, TreeElementWithContextValue
@@ -25,14 +25,22 @@ export abstract class CosmosDBTriggersResourceItem
         public readonly experience: Experience,
     ) {
         this.id = `${model.accountInfo.id}/${model.database.id}/${model.container.id}/triggers`;
-        this.contextValue = createContextValue([this.contextValue, `experience.${this.experience.api}`]);
+        this.contextValue = TreeElementWithContextValue.createContextValue([
+            this.contextValue,
+            `experience.${this.experience.api}`,
+        ]);
     }
 
     public async getChildren(): Promise<TreeElement[]> {
-        const triggers = await withClaimsChallengeHandling(this.model.accountInfo, async (cosmosClient) =>
-            this.getTriggers(cosmosClient),
-        );
-        const sortedTriggers = triggers.sort((a, b) => a.id.localeCompare(b.id));
+        const triggers = await withClaimsChallengeHandling(this.model.accountInfo, async (client) => {
+            const result = await client
+                .database(this.model.database.id)
+                .container(this.model.container.id)
+                .scripts.triggers.readAll()
+                .fetchAll();
+            return result.resources;
+        });
+        const sortedTriggers = triggers.sort((a, b) => compareResourceIds(a.id, b.id));
 
         return this.getChildrenImpl(sortedTriggers);
     }
@@ -47,14 +55,5 @@ export abstract class CosmosDBTriggersResourceItem
         };
     }
 
-    protected async getTriggers(cosmosClient: CosmosClient): Promise<(TriggerDefinition & Resource)[]> {
-        const result = await cosmosClient
-            .database(this.model.database.id)
-            .container(this.model.container.id)
-            .scripts.triggers.readAll()
-            .fetchAll();
-        return result.resources;
-    }
-
-    protected abstract getChildrenImpl(triggers: (TriggerDefinition & Resource)[]): Promise<TreeElement[]>;
+    protected abstract getChildrenImpl(triggers: TriggerResource[]): Promise<TreeElement[]>;
 }

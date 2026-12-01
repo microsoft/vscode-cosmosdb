@@ -50,9 +50,9 @@ For multiple statements, use `new SqlLanguageService({ multiQuery: true })` and 
 ## Add a formatting key
 
 ```ts
-import { keymap } from "@codemirror/view";
 import { SqlLanguageService } from "@azure/cosmosdb-nosql-language-service";
 import { createFormatCommand } from "@azure/cosmosdb-nosql-language-service/codemirror";
+import { keymap } from "@codemirror/view";
 
 const service = new SqlLanguageService();
 const formatKeymap = keymap.of([

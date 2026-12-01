@@ -389,7 +389,7 @@ export const queryEditorRouterDef = queryEditorRouter({
 
     getConnections: queryEditorProcedure.query(async ({ ctx }) => {
         if (!ctx.state.connection) {
-            return { connectionList: {} as Record<string, string[]> };
+            return { connectionList: {} };
         }
 
         const controlPlane = getControlPlaneForConnection(ctx.state.connection);
@@ -814,8 +814,8 @@ export const queryEditorRouterDef = queryEditorRouter({
             await vscode.env.clipboard.writeText(text);
         }),
 
-    provideFeedback: queryEditorProcedure.mutation(() => {
-        openSurvey(ExperienceKind.NoSQL, 'cosmosDB.nosql.queryEditor.provideFeedback');
+    provideFeedback: queryEditorProcedure.mutation(async () => {
+        await openSurvey(ExperienceKind.NoSQL, 'cosmosDB.nosql.queryEditor.provideFeedback');
     }),
 
     // ─── Schema Routes ──────────────────────────────────────────────────────

@@ -1,14 +1,14 @@
 {
   "name": "vscode-cosmosdb",
-  "version": "0.37.2",
+  "version": "0.39.4",
   "preview": true,
   "aiKey": "0c6ae279ed8443289764825290e4f9e2-1a736e7c-1324-4338-be46-fc2a58ae4d14-7255",
   "publisher": "ms-azuretools",
   "displayName": "Azure Cosmos DB",
   "description": "Connect Azure CosmosDB databases in Azure, inspect and edit your data and run powerful queries with the visual query editor.",
   "engines": {
-    "vscode": "^1.109.0",
-    "node": ">=22.18.0"
+    "vscode": "^1.125.0",
+    "node": ">=24.15"
   },
   "galleryBanner": {
     "color": "#3c3c3c",
@@ -63,18 +63,21 @@
     "docs:preview": "npm --prefix packages/docs run preview",
     "docs:test": "playwright test --config test/docs/playwright.config.ts",
     "build": "concurrently -n tsc,vitest,test -c cyan,magenta,yellow \"tsc --noEmit\" \"tsc -p tsconfig.vitest.json --noEmit\" \"tsc -p tsconfig.test.json --noEmit\"",
-    "build:go": "concurrently -n tsgo,vitest,test -c cyan,magenta,yellow \"tsgo --noEmit\" \"tsgo -p tsconfig.vitest.json --noEmit\" \"tsgo -p tsconfig.test.json --noEmit\"",
     "clean": "git clean -dfx",
     "compile": "tsc -watch",
     "package": "node scripts/package-vsix.mjs",
-    "lint": "concurrently -n oxlint,eslint -c blue,green \"oxlint --quiet\" \"eslint --quiet .\"",
-    "lint-fix": "concurrently -n oxlint,eslint -c blue,green \"oxlint --fix\" \"eslint --fix .\"",
+    "lint": "oxlint --quiet && npm run lint:restricted-syntax -- --quiet",
+    "lint-fix": "oxlint --fix && npm run lint:restricted-syntax",
+    "lint:restricted-syntax": "oxlint -c .oxlintrc.restricted-syntax.jsonc -A all --ignore-pattern \"**/main.js\" --ignore-pattern \"**/vitest.config.ts\" --ignore-pattern \"**/__mocks__/**\" --ignore-pattern \"**/*.d.ts\" scripts resources skills",
     "prettier": "oxfmt --check",
     "prettier-fix": "oxfmt",
     "pretest": "rimraf out && tsc -p tsconfig.test.json && node -e \"require('fs').writeFileSync('out/package.json', JSON.stringify({type:'module'}))\"",
     "test": "node scripts/run-integration-tests.mjs",
-    "vitest": "vitest run",
-    "vitest:coverage": "vitest run --coverage",
+    "test:proxy": "node scripts/test-proxy.mjs",
+    "test:migration-skill": "node --test skills/cosmosdb-relational-migration/tests/*.test.mjs",
+    "test:shell-mcp": "cross-env COSMOSDB_SHELL_MCP_INTEGRATION=1 vitest run src/cosmosDBShell/mcpProvider.test.ts",
+    "vitest": "concurrently -P -n vitest,migration-skill -c magenta,cyan \"vitest run {@}\" \"npm run test:migration-skill\" --",
+    "vitest:coverage": "concurrently -P -n vitest,migration-skill -c magenta,cyan \"vitest run --coverage {@}\" \"npm run test:migration-skill\" --",
     "vitest:ui": "vitest --ui",
     "vite-dev": "rimraf ./dist && concurrently -n ext,views -c redBright,whiteBright \"npm run vite-dev-ext\" \"npm run vite-dev-wv\"",
     "vite-prod": "rimraf ./dist && concurrently -n ext,views -c redBright,whiteBright \"npm run vite-prod-ext\" \"npm run vite-prod-wv\"",
@@ -89,6 +92,7 @@
     "resapi.link": "npm link @microsoft/vscode-azureresources-api",
     "l10n": "node l10n/scripts/build.l10n.mjs",
     "l10n:check": "node l10n/scripts/check.l10n.mjs",
+    "feed:check": "node scripts/check-package-feed.mjs",
     "l10n:auto": "cross-env AZURE_TRANSLATOR_KEY= cross-env AZURE_TRANSLATOR_REGION= npx @vscode/l10n-dev generate-azure --outDir ./l10n ./l10n/bundle.l10n.json ./package.nls.json",
     "l10n:export": "npx @vscode/l10n-dev generate-xlf ./l10n/bundle.l10n.json --outFile vscode-cosmosdb.xlf",
     "l10n:import": "npx @vscode/l10n-dev import-xlf ./translations.xlf",
@@ -109,7 +113,7 @@
     "cosmosdb-best-practices": {
       "repo": "AzureCosmosDB/cosmosdb-agent-kit",
       "path": "skills/cosmosdb-best-practices",
-      "commit": "a7a7c2c23214edd36a06d13b674ed392b1fefae8",
+      "commit": "3ddc18fcd4d6fe0fae154f408395ff83c39495ee",
       "exclude": [
         "metadata.json",
         "README.md",
@@ -121,90 +125,88 @@
     }
   },
   "devDependencies": {
-    "@playwright/test": "~1.61.0",
-    "@testing-library/jest-dom": "~6.9.1",
+    "@playwright/test": "~1.65.0",
+    "@testing-library/jest-dom": "~7.0.0",
     "@testing-library/react": "~16.3.2",
     "@testing-library/user-event": "~14.6.1",
     "@types/json-schema": "~7.0.15",
-    "@types/node": "~25.9.1",
-    "@types/react": "~19.2.15",
-    "@types/react-dom": "~19.2.3",
-    "@types/semver": "~7.7.1",
-    "@types/vscode": "~1.109.0",
+    "@types/node": "~26.6.4",
+    "@types/react": "~19.3.0",
+    "@types/react-dom": "~19.3.0",
+    "@types/semver": "~7.8.0",
+    "@types/vscode": "~1.125.0",
     "@types/vscode-webview": "~1.57.5",
-    "@vitejs/plugin-react": "^6.0.1",
-    "@vitest/coverage-v8": "^4.1.8",
+    "@vitejs/plugin-react": "~6.3.0",
+    "@vitest/coverage-v8": "~5.1.0",
     "@vscode/l10n-dev": "~0.0.35",
-    "@vscode/test-electron": "~3.0.0",
-    "@vscode/vsce": "~3.9.1",
+    "@vscode/test-electron": "~3.1.0",
+    "@vscode/vsce": "~4.1.0",
     "concurrently": "~10.0.4",
     "cross-env": "~10.1.0",
     "diff": "~9.0.0",
-    "eslint": "~10.5.0",
-    "eslint-plugin-license-header": "~0.9.0",
-    "glob": "~13.0.6",
-    "globals": "~17.6.0",
-    "jest-mock-vscode": "~4.12.0",
-    "jsdom": "~25.0.1",
-    "oxfmt": "~0.55.0",
-    "oxlint": "~1.70.0",
-    "oxlint-tsgolint": "~0.23.0",
-    "react": "~19.2.1",
-    "react-dom": "~19.2.1",
-    "react-refresh": "~0.18.0",
+    "glob": "~14.0.3",
+    "globals": "~17.14.0",
+    "jest-mock-vscode": "~4.14.0",
+    "jsdom": "~31.0.1",
+    "oxfmt": "~0.79.0",
+    "oxlint": "~1.94.0",
+    "oxlint-tsgolint": "~7.0.2007",
+    "react": "~19.3.0",
+    "react-dom": "~19.3.0",
+    "react-refresh": "~0.19.0",
     "rimraf": "~6.1.0",
-    "sass": "~1.101.0",
-    "typescript": "~6.0.2",
-    "typescript-eslint": "~8.61.0",
-    "vite": "~8.0.16",
+    "sass": "~1.108.0",
+    "typescript": "~7.0.2",
+    "vite": "~8.3.0",
     "vite-bundle-analyzer": "~1.3.7",
-    "vite-plugin-static-copy": "~4.1.0",
-    "vitest": "~4.1.11"
+    "vitest": "~5.1.0"
   },
   "dependencies": {
     "@azure/arm-advisor": "~3.2.0",
     "@azure/arm-alertsmanagement": "~1.0.0-beta.1",
-    "@azure/arm-cosmosdb": "~16.4.0",
+    "@azure/arm-cosmosdb": "~17.0.0",
     "@azure/arm-features": "~3.1.0",
-    "@azure/arm-monitor": "~7.0.0",
+    "@azure/arm-monitor": "~8.0.0",
     "@azure/arm-postgresql": "~6.1.0",
-    "@azure/arm-postgresql-flexible": "~9.0.0",
-    "@azure/arm-resources": "~7.0.0",
-    "@azure/core-rest-pipeline": "~1.24.0",
-    "@azure/cosmos": "~4.9.0",
-    "@azure/identity": "~4.13.0",
-    "@azure/monitor-query-logs": "^1.0.0",
+    "@azure/arm-postgresql-flexible": "~10.0.0",
+    "@azure/arm-resources": "~8.0.0",
+    "@azure/core-rest-pipeline": "~1.25.0",
+    "@azure/cosmos": "~4.10.0",
+    "@azure/identity": "~4.14.1",
+    "@azure/monitor-query-logs": "~1.0.0",
     "@fluentui/react-components": "~9.74.1",
     "@fluentui/react-icons": "~2.0.313",
     "@microsoft/vscode-azext-azureauth": "~5.1.1",
-    "@microsoft/vscode-azext-azureutils": "~4.3.0",
-    "@microsoft/vscode-azext-utils": "~4.1.0",
+    "@microsoft/vscode-azext-azureutils": "~5.1.0",
+    "@microsoft/vscode-azext-utils": "~5.1.0",
     "@microsoft/vscode-azureresources-api": "~3.1.0",
     "@microsoft/vscode-ext-webview": "~0.10.0",
-    "@microsoft/vscode-ext-webview-fluentui": "~1.1.0",
+    "@microsoft/vscode-ext-webview-fluentui": "~1.2.0",
     "@microsoft/vscode-fabric-api": "~0.35.6",
+    "@modelcontextprotocol/sdk": "~1.32.1",
     "@monaco-editor/react": "~4.7.0",
     "@prantlf/jsonlint": "~17.0.0",
-    "@tanstack/react-virtual": "^3.14.5",
-    "@trpc/client": "~11.18.0",
-    "@trpc/server": "~11.18.0",
+    "@tanstack/react-virtual": "~3.14.23",
+    "@trpc/client": "~11.29.5",
+    "@trpc/server": "~11.29.5",
     "@vscode/l10n": "~0.0.18",
-    "@vscode/prompt-tsx": "^0.4.0-alpha.8",
+    "@vscode/prompt-tsx": "~0.4.0-alpha.9",
     "allotment": "~1.20.4",
-    "es-toolkit": "~1.47.0",
+    "es-toolkit": "~1.53.0",
     "monaco-editor": "~0.52.2",
-    "react-data-grid": "~7.0.0-beta.59",
-    "react-hotkeys-hook": "~5.3.2",
-    "recharts": "~3.9.0",
+    "react-data-grid": "7.0.0-beta.61",
+    "react-hotkeys-hook": "~5.4.0",
+    "recharts": "~3.11.0",
     "semver": "~7.8.0",
-    "vscode-languageclient": "~10.0.0",
-    "zod": "~4.4.3"
+    "vscode-languageclient": "~11.0.0",
+    "zod": "~4.6.0"
   },
   "overrides": {
+    "@fluentui/react-provider": "9.22.23",
     "@prantlf/jsonlint": {
       "ajv": "~8.18.0"
     },
-    "glob": "~13.0.6"
+    "glob": "~14.0.3"
   },
   "extensionDependencies": [
     "ms-azuretools.vscode-azureresourcegroups"
@@ -219,6 +221,12 @@
       },
       {
         "path": "./skills/cosmosdb-nosql-query-editor/SKILL.md"
+      },
+      {
+        "path": "./skills/cosmosdb-relational-migration/SKILL.md"
+      },
+      {
+        "path": "./skills/cosmosdb-data-model-recommendation/SKILL.md"
       }
     ],
     "x-azResources": {
@@ -260,6 +268,322 @@
       }
     },
     "languageModelTools": [
+      {
+        "name": "cosmosdb_reportPartitionKeyRecommendation",
+        "displayName": "Report Partition Key Recommendation",
+        "modelDescription": "Displays a partition-key recommendation on the Result page of the open Cosmos DB Data Modeling wizard. Call this once after analyzing the data model the wizard sent, passing a structured recommendation: an overall summary and, for each container, the recommended partition key with a short rationale, scored candidate keys (with per-rule assessments), a hot-partition risk comparison, a query-routing analysis, and a document-id strategy. Include relevant absolute-rule guardrails as the final section. If required information or guidance is missing, or you are unsure which recommendation is supported, send only wizardTabId and error explaining the blocker instead of inventing a recommendation. Pass the wizardTabId supplied with the analysis request so the recommendation reaches its originating wizard.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "cosmosdb_reportPartitionKeyRecommendation",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "wizardTabId": {
+              "type": "string",
+              "description": "The wizardTabId included in the partition-key analysis request."
+            },
+            "requestId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The requestId included in the analysis request. Include it in success and failure reports when supplied."
+            },
+            "error": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S",
+              "description": "Why a recommendation cannot be provided, shown to the user: one short line per input to fix, naming the container, read query, problem, and fix. Send with wizardTabId only; omit summary and containers."
+            },
+            "summary": {
+              "type": "string",
+              "description": "One or two sentences summarizing the recommendation across all containers."
+            },
+            "containers": {
+              "type": "array",
+              "minItems": 1,
+              "description": "Per-container recommendation.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "entity": {
+                    "type": "string",
+                    "description": "Name of the container this recommendation applies to."
+                  },
+                  "partitionKey": {
+                    "type": "string",
+                    "description": "Recommended partition-key path, e.g. \"/customerId\". Supply exactly one path: hierarchical (multi-path) keys are not recommended by this wizard."
+                  },
+                  "rationale": {
+                    "type": "string",
+                    "description": "Why this key is recommended (short text; may name the workload pattern)."
+                  },
+                  "candidates": {
+                    "type": "array",
+                    "description": "Scored partition-key candidates, ordered best first.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "partitionKey": {
+                          "type": "string",
+                          "description": "Candidate partition-key path."
+                        },
+                        "verdict": {
+                          "type": "string",
+                          "enum": [
+                            "recommended",
+                            "alternative",
+                            "avoid"
+                          ],
+                          "description": "Ranking verdict for this candidate."
+                        },
+                        "score": {
+                          "type": "number",
+                          "description": "Best-practice score 0-100 (higher is better)."
+                        },
+                        "assessments": {
+                          "type": "array",
+                          "description": "Decisive reasons explaining the score, selected by importance and ordered pass, warn, then fail. Preserve importance order within each category. Include 4-5 reasons for recommended candidates and at most 2 for avoid candidates.",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "label": {
+                                "type": "string",
+                                "description": "Short rule name, e.g. \"Query match\", \"Cardinality\"."
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "pass",
+                                  "warn",
+                                  "fail"
+                                ],
+                                "description": "Classify as pass (supported strength, green check), warn (trade-off or unverified constraint, yellow exclamation), or fail (known weakness or violation, red cross)."
+                              },
+                              "detail": {
+                                "type": "string",
+                                "description": "One-line explanation."
+                              }
+                            },
+                            "required": [
+                              "label",
+                              "status",
+                              "detail"
+                            ],
+                            "additionalProperties": {
+                              "not": {}
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "partitionKey",
+                        "verdict",
+                        "score",
+                        "assessments"
+                      ],
+                      "additionalProperties": {
+                        "not": {}
+                      }
+                    }
+                  },
+                  "hotPartitionRisk": {
+                    "type": "array",
+                    "description": "Hot-partition risk comparison across candidates.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "partitionKey": {
+                          "type": "string"
+                        },
+                        "risk": {
+                          "type": "string",
+                          "enum": [
+                            "low",
+                            "medium",
+                            "high",
+                            "severe"
+                          ],
+                          "description": "Risk band for this candidate."
+                        },
+                        "pct": {
+                          "type": "number",
+                          "description": "Relative skew 0 (best) - 100 (worst) for the bar width."
+                        }
+                      },
+                      "required": [
+                        "partitionKey",
+                        "risk",
+                        "pct"
+                      ],
+                      "additionalProperties": {
+                        "not": {}
+                      }
+                    }
+                  },
+                  "queryRouting": {
+                    "type": "object",
+                    "description": "How the container reads route under the recommended key.",
+                    "properties": {
+                      "headline": {
+                        "type": "string",
+                        "description": "e.g. \"1/3 reads single-partition with /conversationId\"."
+                      },
+                      "routes": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "pattern": {
+                              "type": "string",
+                              "description": "Read pattern description."
+                            },
+                            "filters": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "Property names the read filters on, taken from its query or inferred from its description, e.g. [\"customerId\", \"status\"]. Use [] for no filters. Do not include SQL predicates, operators, parameter names, or values."
+                            },
+                            "qps": {
+                              "type": "string",
+                              "description": "Peak QPS as displayed, e.g. \"200/s\"."
+                            },
+                            "routing": {
+                              "type": "string",
+                              "enum": [
+                                "single",
+                                "cross"
+                              ],
+                              "description": "Single-partition or cross-partition."
+                            },
+                            "estCost": {
+                              "type": "string",
+                              "description": "Rough RU cost, e.g. \"3 RU\" or \"50-100x RU\"."
+                            }
+                          },
+                          "required": [
+                            "pattern",
+                            "filters",
+                            "qps",
+                            "routing",
+                            "estCost"
+                          ],
+                          "additionalProperties": {
+                            "not": {}
+                          }
+                        }
+                      },
+                      "analysis": {
+                        "type": "string",
+                        "description": "Analysis of cross-partition reads and how to resolve them."
+                      }
+                    },
+                    "required": [
+                      "headline",
+                      "routes",
+                      "analysis"
+                    ],
+                    "additionalProperties": {
+                      "not": {}
+                    }
+                  },
+                  "documentIdStrategy": {
+                    "type": "object",
+                    "description": "Document-id strategy guidance.",
+                    "properties": {
+                      "tag": {
+                        "type": "string",
+                        "description": "Short access-pattern tag, e.g. \"Query-driven access\"."
+                      },
+                      "recommendation": {
+                        "type": "string",
+                        "description": "The recommendation text."
+                      }
+                    },
+                    "required": [
+                      "tag",
+                      "recommendation"
+                    ],
+                    "additionalProperties": {
+                      "not": {}
+                    }
+                  },
+                  "guardrails": {
+                    "type": "array",
+                    "description": "Relevant absolute constraints and evidence of compliance for the recommended key, displayed as the last section. Never claim compliance without evidence.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "rule": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "Name of the absolute rule."
+                        },
+                        "detail": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "Applicable limit, scope, supporting evidence, and any rejected alternative."
+                        }
+                      },
+                      "required": [
+                        "rule",
+                        "detail"
+                      ],
+                      "additionalProperties": {
+                        "not": {}
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "entity",
+                  "partitionKey",
+                  "rationale"
+                ],
+                "additionalProperties": {
+                  "not": {}
+                }
+              }
+            }
+          },
+          "required": [
+            "wizardTabId"
+          ],
+          "oneOf": [
+            {
+              "required": [
+                "summary",
+                "containers"
+              ],
+              "not": {
+                "required": [
+                  "error"
+                ]
+              }
+            },
+            {
+              "required": [
+                "error"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "summary"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "containers"
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "additionalProperties": {
+            "not": {}
+          }
+        }
+      },
       {
         "name": "cosmosdb_sampleContainerSchema",
         "displayName": "Sample Container Schema",
@@ -517,6 +841,66 @@
         "title": "%cosmosdb.command.account.overview.open%"
       },
       {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openInDatabaseHub",
+        "title": "%cosmosdb.command.account.databaseHub.open%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.overview",
+        "title": "%cosmosdb.command.account.overview.overview%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.normalizedRu",
+        "title": "%cosmosdb.command.account.overview.normalizedRu%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.totalRequests",
+        "title": "%cosmosdb.command.account.overview.totalRequests%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.totalRequestUnits",
+        "title": "%cosmosdb.command.account.overview.totalRequestUnits%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.metadataRequests",
+        "title": "%cosmosdb.command.account.overview.metadataRequests%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.serverLatency",
+        "title": "%cosmosdb.command.account.overview.serverLatency%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.serviceAvailability",
+        "title": "%cosmosdb.command.account.overview.serviceAvailability%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.dataIndexUsage",
+        "title": "%cosmosdb.command.account.overview.dataIndexUsage%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.provisionedThroughput",
+        "title": "%cosmosdb.command.account.overview.provisionedThroughput%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.documentCount",
+        "title": "%cosmosdb.command.account.overview.documentCount%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.advisories",
+        "title": "%cosmosdb.command.account.overview.advisories%"
+      },
+      {
         "category": "NoSQL",
         "command": "cosmosDB.createContainer",
         "title": "%cosmosdb.command.container.create%"
@@ -634,6 +1018,18 @@
       },
       {
         "category": "Cosmos DB",
+        "command": "cosmosDB.dataModeling.open",
+        "title": "%cosmosdb.command.dataModeling.open%",
+        "enablement": "cosmosDB.aiFeaturesEnabled && config.cosmosDB.experimental.dataModeler.enabled",
+        "icon": "$(type-hierarchy)"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.dataModeling.deleteAllData",
+        "title": "%cosmosdb.command.dataModeling.deleteAllData%"
+      },
+      {
+        "category": "Cosmos DB",
         "command": "cosmosDB.e2e.openQueryEditor",
         "title": "[E2E Test] Open Query Editor"
       },
@@ -666,9 +1062,18 @@
         "category": "Cosmos DB",
         "command": "cosmosDB.e2e.openMigrationFresh",
         "title": "[E2E Test] Open Empty Migration Assistant"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.e2e.openDataModeler",
+        "title": "[E2E Test] Open Data Modeler"
       }
     ],
     "submenus": [
+      {
+        "id": "cosmosDB.submenus.accountOverview",
+        "label": "%cosmosdb.command.account.overview.menu%"
+      },
       {
         "id": "azureDatabases.submenus.workspaceActions",
         "label": "Azure Cosmos DB",
@@ -679,6 +1084,52 @@
       }
     ],
     "menus": {
+      "cosmosDB.submenus.accountOverview": [
+        {
+          "command": "cosmosDB.openAccountOverview.overview",
+          "group": "1_overview@1"
+        },
+        {
+          "command": "cosmosDB.openAccountOverview.normalizedRu",
+          "group": "2_monitoring@1"
+        },
+        {
+          "command": "cosmosDB.openAccountOverview.totalRequests",
+          "group": "2_monitoring@2"
+        },
+        {
+          "command": "cosmosDB.openAccountOverview.totalRequestUnits",
+          "group": "2_monitoring@3"
+        },
+        {
+          "command": "cosmosDB.openAccountOverview.metadataRequests",
+          "group": "2_monitoring@4"
+        },
+        {
+          "command": "cosmosDB.openAccountOverview.serverLatency",
+          "group": "2_monitoring@5"
+        },
+        {
+          "command": "cosmosDB.openAccountOverview.serviceAvailability",
+          "group": "2_monitoring@6"
+        },
+        {
+          "command": "cosmosDB.openAccountOverview.dataIndexUsage",
+          "group": "2_monitoring@7"
+        },
+        {
+          "command": "cosmosDB.openAccountOverview.provisionedThroughput",
+          "group": "2_monitoring@8"
+        },
+        {
+          "command": "cosmosDB.openAccountOverview.documentCount",
+          "group": "2_monitoring@9"
+        },
+        {
+          "command": "cosmosDB.openAccountOverview.advisories",
+          "group": "3_advisories@1"
+        }
+      ],
       "azureDatabases.submenus.workspaceActions": [
         {
           "command": "cosmosDB.newConnection",
@@ -720,13 +1171,18 @@
       ],
       "view/item/context": [
         {
+          "command": "cosmosDB.openInDatabaseHub",
+          "when": "view =~ /azure(ResourceGroups|FocusView)/ && viewItem =~ /hasarmmetadata/i && viewItem =~ /experience[.]core/i && viewItem =~ /supportsDatabaseHub/i",
+          "group": "9@2.1"
+        },
+        {
           "command": "azureDatabases.createServer",
           "when": "view == azureResourceGroups && viewItem =~ /(AzureCosmosDb)/i && viewItem =~ /azureResourceTypeGroup/i",
           "group": "1@1"
         },
         {
-          "//": "[Account] Open Account Overview - Azure Resources accounts only (ARM metadata required)",
-          "command": "cosmosDB.openAccountOverview",
+          "//": "[Account] Account Overview navigation - Azure Resources accounts only (ARM metadata required)",
+          "submenu": "cosmosDB.submenus.accountOverview",
           "when": "view =~ /azure(ResourceGroups|FocusView)/ && viewItem =~ /hasarmmetadata/i",
           "group": "1@1"
         },
@@ -934,8 +1390,16 @@
       ],
       "commandPalette": [
         {
+          "command": "cosmosDB.openInDatabaseHub",
+          "when": "never"
+        },
+        {
+          "command": "cosmosDB.dataModeling.open",
+          "when": "cosmosDB.aiFeaturesEnabled && config.cosmosDB.experimental.dataModeler.enabled"
+        },
+        {
           "command": "cosmosDB.migration.open",
-          "when": "cosmosDB.migration.enabled"
+          "when": "config.cosmosDB.experimental.migration.enabled"
         },
         {
           "command": "azureDatabases.refresh",
@@ -983,6 +1447,10 @@
         },
         {
           "command": "cosmosDB.e2e.openMigrationFresh",
+          "when": "cosmosDB.e2eTestMode"
+        },
+        {
+          "command": "cosmosDB.e2e.openDataModeler",
           "when": "cosmosDB.e2eTestMode"
         }
       ]
@@ -1048,6 +1516,13 @@
             "default": 8081,
             "description": "%cosmosdb.configuration.emulator.port%"
           },
+          "cosmosDB.connectionTimeout": {
+            "type": "integer",
+            "default": 30,
+            "minimum": 1,
+            "maximum": 2147483,
+            "description": "%cosmosdb.configuration.connection.timeout%"
+          },
           "cosmosDB.enableEndpointDiscovery": {
             "type": "boolean",
             "default": true,
@@ -1086,6 +1561,32 @@
             "default": true,
             "description": "%cosmosdb.configuration.queryEditor.generateSchemaBasedOnQueries%"
           },
+          "cosmosDB.quickStart.enabled": {
+            "type": "boolean",
+            "default": true,
+            "description": "%cosmosdb.configuration.quickStart.enabled%"
+          },
+          "cosmosDB.experimental.dataModeler.enabled": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%cosmosdb.configuration.experimental.dataModeler.enabled%",
+            "tags": [
+              "experimental"
+            ]
+          },
+          "cosmosDB.experimental.migration.enabled": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%cosmosdb.configuration.experimental.migration.enabled%",
+            "tags": [
+              "experimental"
+            ]
+          }
+        }
+      },
+      {
+        "title": "%cosmosdb.configuration.accountOverview.title%",
+        "properties": {
           "cosmosDB.accountOverview.health.criticalRuPercent": {
             "type": "number",
             "default": 90,
@@ -1106,232 +1607,26 @@
             "minimum": 1,
             "description": "%cosmosdb.configuration.accountOverview.partition.topN%"
           },
-          "cosmosDB.accountOverview.advisories.partitionSaturationPercent": {
+          "cosmosDB.accountOverview.health.partitionSaturationPercent": {
             "type": "number",
             "default": 90,
             "minimum": 0,
             "maximum": 100,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.partitionSaturationPercent%"
+            "description": "%cosmosdb.configuration.accountOverview.health.partitionSaturationPercent%"
           },
-          "cosmosDB.accountOverview.advisories.partitionHeadroomPercent": {
+          "cosmosDB.accountOverview.health.partitionHeadroomPercent": {
             "type": "number",
             "default": 70,
             "minimum": 0,
             "maximum": 100,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.partitionHeadroomPercent%"
+            "description": "%cosmosdb.configuration.accountOverview.health.partitionHeadroomPercent%"
           },
-          "cosmosDB.accountOverview.advisories.throttleRatePercent": {
-            "type": "number",
-            "default": 1,
-            "minimum": 0,
-            "maximum": 100,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.throttleRatePercent%"
-          },
-          "cosmosDB.accountOverview.advisories.overProvisioningBandPercent": {
-            "type": "number",
-            "default": 30,
-            "minimum": 0,
-            "maximum": 100,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.overProvisioningBandPercent%"
-          },
-          "cosmosDB.accountOverview.advisories.autoscaleMaxPercent": {
-            "type": "number",
-            "default": 40,
-            "minimum": 0,
-            "maximum": 100,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.autoscaleMaxPercent%"
-          },
-          "cosmosDB.accountOverview.advisories.autoscaleAvgPercent": {
-            "type": "number",
-            "default": 30,
-            "minimum": 0,
-            "maximum": 100,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.autoscaleAvgPercent%"
-          },
-          "cosmosDB.accountOverview.advisories.autoscalePeakToAvgRatio": {
-            "type": "number",
-            "default": 5,
-            "minimum": 1,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.autoscalePeakToAvgRatio%"
-          },
-          "cosmosDB.accountOverview.advisories.storageGrowthHorizonDays": {
-            "type": "number",
-            "default": 180,
-            "minimum": 0,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.storageGrowthHorizonDays%"
-          },
-          "cosmosDB.accountOverview.advisories.storageSkewBalanceRatio": {
+          "cosmosDB.accountOverview.health.storageSkewBalanceRatio": {
             "type": "number",
             "default": 0.7,
             "minimum": 0,
             "maximum": 1,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.storageSkewBalanceRatio%"
-          },
-          "cosmosDB.accountOverview.advisories.indexingUsageRatio": {
-            "type": "number",
-            "default": 0.3,
-            "minimum": 0,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.indexingUsageRatio%"
-          },
-          "cosmosDB.accountOverview.advisories.idlePeakRuPerBucket": {
-            "type": "number",
-            "default": 50,
-            "minimum": 0,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.idlePeakRuPerBucket%"
-          },
-          "cosmosDB.accountOverview.advisories.autoscaleToManualAvgPercent": {
-            "type": "number",
-            "default": 66,
-            "minimum": 0,
-            "maximum": 100,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.autoscaleToManualAvgPercent%"
-          },
-          "cosmosDB.accountOverview.advisories.autoscaleToManualPeakToAvgRatio": {
-            "type": "number",
-            "default": 1.3,
-            "minimum": 1,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.autoscaleToManualPeakToAvgRatio%"
-          },
-          "cosmosDB.accountOverview.advisories.serverlessSporadicRatio": {
-            "type": "number",
-            "default": 0.1,
-            "minimum": 0,
-            "maximum": 1,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.serverlessSporadicRatio%"
-          },
-          "cosmosDB.accountOverview.advisories.serverlessPeakFloorRuPerSec": {
-            "type": "number",
-            "default": 10,
-            "minimum": 0,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.serverlessPeakFloorRuPerSec%"
-          },
-          "cosmosDB.accountOverview.advisories.serverlessPeakCeilingRuPerSec": {
-            "type": "number",
-            "default": 5000,
-            "minimum": 0,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.serverlessPeakCeilingRuPerSec%"
-          },
-          "cosmosDB.accountOverview.advisories.crossPartitionMinQueries": {
-            "type": "number",
-            "default": 50,
-            "minimum": 0,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.crossPartitionMinQueries%"
-          },
-          "cosmosDB.accountOverview.advisories.crossPartitionFanoutThreshold": {
-            "type": "number",
-            "default": 1.5,
-            "minimum": 0,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.crossPartitionFanoutThreshold%"
-          },
-          "cosmosDB.accountOverview.advisories.crossPartitionHighPct": {
-            "type": "number",
-            "default": 30,
-            "minimum": 0,
-            "maximum": 100,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.crossPartitionHighPct%"
-          },
-          "cosmosDB.accountOverview.advisories.crossPartitionMedPct": {
-            "type": "number",
-            "default": 10,
-            "minimum": 0,
-            "maximum": 100,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.crossPartitionMedPct%"
-          },
-          "cosmosDB.accountOverview.advisories.shardKeyStructuralPct": {
-            "type": "number",
-            "default": 60,
-            "minimum": 0,
-            "maximum": 100,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.shardKeyStructuralPct%"
-          },
-          "cosmosDB.accountOverview.advisories.shardKeyHighPct": {
-            "type": "number",
-            "default": 80,
-            "minimum": 0,
-            "maximum": 100,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.shardKeyHighPct%"
-          },
-          "cosmosDB.accountOverview.advisories.ingestionWriteRuPctFloor": {
-            "type": "number",
-            "default": 80,
-            "minimum": 0,
-            "maximum": 100,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.ingestionWriteRuPctFloor%"
-          },
-          "cosmosDB.accountOverview.advisories.ingestionThrottleRatePct": {
-            "type": "number",
-            "default": 10,
-            "minimum": 0,
-            "maximum": 100,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.ingestionThrottleRatePct%"
-          },
-          "cosmosDB.accountOverview.advisories.ingestionHighPct": {
-            "type": "number",
-            "default": 20,
-            "minimum": 0,
-            "maximum": 100,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.ingestionHighPct%"
-          },
-          "cosmosDB.accountOverview.advisories.ingestionMinRequests": {
-            "type": "number",
-            "default": 1000,
-            "minimum": 0,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.ingestionMinRequests%"
-          },
-          "cosmosDB.accountOverview.advisories.sharedThroughputMinRequests": {
-            "type": "number",
-            "default": 100,
-            "minimum": 0,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.sharedThroughputMinRequests%"
-          },
-          "cosmosDB.accountOverview.advisories.sharedThroughputPoolThrottlePct": {
-            "type": "number",
-            "default": 5,
-            "minimum": 0,
-            "maximum": 100,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.sharedThroughputPoolThrottlePct%"
-          },
-          "cosmosDB.accountOverview.advisories.sharedThroughputDominancePct": {
-            "type": "number",
-            "default": 60,
-            "minimum": 0,
-            "maximum": 100,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.sharedThroughputDominancePct%"
-          },
-          "cosmosDB.accountOverview.advisories.sharedThroughputVictimThrottlePct": {
-            "type": "number",
-            "default": 5,
-            "minimum": 0,
-            "maximum": 100,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.sharedThroughputVictimThrottlePct%"
-          },
-          "cosmosDB.accountOverview.advisories.sharedThroughputVictimSharePct": {
-            "type": "number",
-            "default": 20,
-            "minimum": 0,
-            "maximum": 100,
-            "description": "%cosmosdb.configuration.accountOverview.advisories.sharedThroughputVictimSharePct%"
-          },
-          "cosmosDB.quickStart.enabled": {
-            "type": "boolean",
-            "default": true,
-            "description": "%cosmosdb.configuration.quickStart.enabled%"
-          },
-          "cosmosDB.experimental.migration.showTokenEstimate": {
-            "type": "boolean",
-            "default": false,
-            "markdownDescription": "%cosmosdb.configuration.experimental.migration.showTokenEstimate%",
-            "tags": [
-              "experimental"
-            ]
-          },
-          "cosmosDB.experimental.migration.enabled": {
-            "type": "boolean",
-            "default": true,
-            "markdownDescription": "%cosmosdb.configuration.experimental.migration.enabled%",
-            "tags": [
-              "experimental"
-            ]
+            "description": "%cosmosdb.configuration.accountOverview.health.storageSkewBalanceRatio%"
           }
         }
       },

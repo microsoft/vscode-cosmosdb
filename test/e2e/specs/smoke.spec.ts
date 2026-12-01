@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { expect, test } from '../fixtures/vscode';
-import { closeAllEditorTabs } from '../fixtures/webviewHelpers';
+import { closeAllEditorTabs, closeEditorTab, runCommand } from '../fixtures/webviewHelpers';
 import { openDocument, openMigrationAssistant, openQueryEditor } from '../fixtures/webviews';
 
 /**
@@ -37,8 +37,21 @@ test.describe('webview smoke', () => {
 
     test('Migration Assistant mounts', async ({ vscodeWindow }) => {
         const webview = await openMigrationAssistant(vscodeWindow);
+        expect(await webview.getByTestId('migration-phase-preflight').isVisible()).toBe(true);
         await expect(webview.locator('#root')).toBeVisible();
         await expect(webview.locator('#vscode-ext-webview-fluentui-overrides')).toHaveCount(1);
+    });
+
+    test('reopens the hydrated Migration Assistant rather than a retained Query Editor', async ({ vscodeWindow }) => {
+        const migration = await openMigrationAssistant(vscodeWindow);
+        const queryEditor = await openQueryEditor(vscodeWindow);
+        expect(queryEditor).not.toBe(migration);
+        await expect(queryEditor.getByRole('button', { name: 'Run', exact: true })).toBeVisible();
+
+        const reopened = await openMigrationAssistant(vscodeWindow);
+
+        expect(reopened).toBe(migration);
+        expect(await reopened.getByTestId('migration-phase-preflight').isVisible()).toBe(true);
     });
 
     test('Query Editor mounts', async ({ vscodeWindow }) => {
@@ -52,6 +65,41 @@ test.describe('webview smoke', () => {
         const webview = await openDocument(vscodeWindow);
         await expect(webview.locator('#root')).toBeVisible();
     });
+
+    for (const activeEditor of ['Document', 'Query Editor']) {
+        test(`closing a named Document tab preserves the Query Editor with ${activeEditor} active`, async ({
+            vscodeWindow,
+        }) => {
+            const queryEditor = await openQueryEditor(vscodeWindow);
+            await expect(queryEditor.getByRole('button', { name: 'Run', exact: true })).toBeVisible();
+            if (process.env.COSMOSDB_E2E_SKIP_EMULATOR !== '1') {
+                await expect(queryEditor.getByRole('button', { name: 'Run', exact: true })).toBeEnabled({
+                    timeout: 30_000,
+                });
+            }
+            await runCommand(vscodeWindow, 'Cosmos DB: [E2E Test] Open Document');
+            await expect(vscodeWindow.getByRole('tab', { name: 'New Item.json' })).toHaveAttribute(
+                'aria-selected',
+                'true',
+            );
+            // Connecting renames the Query Editor tab; the only other tab here is the Document.
+            const editorTabs = vscodeWindow.locator('div[role="tab"]');
+            await expect(editorTabs).toHaveCount(2);
+            const queryTab = editorTabs.filter({ hasNotText: 'New Item.json' });
+            await expect(queryTab).toHaveCount(1);
+            if (activeEditor === 'Query Editor') {
+                await queryTab.click();
+                await expect(queryTab).toHaveAttribute('aria-selected', 'true');
+            }
+
+            await closeEditorTab(vscodeWindow, 'New Item.json');
+
+            await expect(queryTab).toHaveAttribute('aria-selected', 'true');
+            await expect(queryEditor.getByRole('button', { name: 'Run', exact: true })).toBeVisible();
+            expect(queryEditor.isDetached()).toBe(false);
+            await expect(editorTabs).toHaveCount(1);
+        });
+    }
 
     test('Fluent and Monaco follow live theme colors without remounting', async ({ vscodeWindow }, testInfo) => {
         const webview = await openDocument(vscodeWindow);

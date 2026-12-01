@@ -10,6 +10,7 @@ import { type AccountInfo } from '../../tree/cosmosdb/AccountInfo';
 
 export interface CreateContainerWizardContext extends IActionContext {
     containerName?: string;
+    dataModelerSelected?: boolean;
     partitionKey?: PartitionKeyDefinition;
     throughput?: number;
     maxThroughput?: number;
@@ -17,5 +18,4 @@ export interface CreateContainerWizardContext extends IActionContext {
     accountInfo: AccountInfo;
     databaseId: string;
     experience: Experience;
-    nodeId: string;
 }

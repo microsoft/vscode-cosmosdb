@@ -4,12 +4,16 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { accountOverviewRouter } from '../trpc';
+import { accountHealthProcedures } from './accountOverview/accountHealthRouter';
 import { accountInventoryProcedures } from './accountOverview/accountInventoryRouter';
 import { actionsProcedures } from './accountOverview/actionsRouter';
+import { aiFeaturesProcedures } from './accountOverview/aiFeaturesRouter';
 import { alertsRecommendationsProcedures } from './accountOverview/alertsRecommendationsRouter';
 import { derivedAdvisoriesProcedures } from './accountOverview/derivedAdvisoriesRouter';
+import { feedbackProcedures } from './accountOverview/feedbackRouter';
 import { inventoryMetricsProcedures } from './accountOverview/inventoryMetricsRouter';
 import { metricSeriesProcedures } from './accountOverview/metricSeriesRouter';
+import { navigationProcedures } from './accountOverview/navigationRouter';
 import { partitionHealthProcedures } from './accountOverview/partitionHealthRouter';
 
 // ─── Account Overview Router ────────────────────────────────────────────────
@@ -25,6 +29,7 @@ import { partitionHealthProcedures } from './accountOverview/partitionHealthRout
 export type { InventoryContainerRow, ThroughputMode } from '../../accountOverview/services/inventory';
 
 export const accountOverviewRouterDef = accountOverviewRouter({
+    ...accountHealthProcedures,
     ...accountInventoryProcedures,
     ...metricSeriesProcedures,
     ...inventoryMetricsProcedures,
@@ -32,4 +37,7 @@ export const accountOverviewRouterDef = accountOverviewRouter({
     ...alertsRecommendationsProcedures,
     ...derivedAdvisoriesProcedures,
     ...actionsProcedures,
+    ...navigationProcedures,
+    ...aiFeaturesProcedures,
+    ...feedbackProcedures,
 });

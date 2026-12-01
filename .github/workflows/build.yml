@@ -4,7 +4,7 @@
 # Design:
 #   - All these checks are fast, so they live as steps in ONE job (no per-job runner spin-up / dependency
 #     reinstall). The SLOW tests run in their own workflows so they execute IN PARALLEL with this job on
-#     separate runners: unit + integration in test.yml, Playwright in e2e.yml.
+#     separate runners: unit-tests.yml, integration-tests.yml and Playwright in e2e.yml.
 #   - "Run everything, then fail if anything failed": after `npm ci` succeeds, every analyzer step carries
 #     `if: ${{ !cancelled() && steps.install.outcome == 'success' }}`, so a failing analyzer does NOT stop the
 #     others — one run surfaces ALL problems (e.g. both a lint and a localization failure). Any failed step
@@ -48,7 +48,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: 📦 Using Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: 'npm'
@@ -104,24 +104,35 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run l10n:check
 
+      - name: 🧪 Test external skill verification
+        id: skills-tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node --test scripts/verify-external-skills.test.mjs
+
       - name: 🔍 Verify External Skills
         id: skills
-        # Warning-only: this step never fails the workflow. It emits a ::warning:: when the committed skills/
-        # drift from the pinned commit, but committed-skill drift should not block a PR.
+        # Download failures and committed-skill drift are warning-only. Fetch into an isolated copy so failures
+        # cannot modify the checkout or leave backup files for subsequent analyzers to scan.
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         shell: bash
         run: |
-          cp -r skills/ skills-backup/
-          npm run fetch-skill
+          check_dir=$(mktemp -d "${RUNNER_TEMP}/external-skills.XXXXXX")
+          trap 'rm -rf "$check_dir"' EXIT
+          mkdir "$check_dir/scripts"
+          cp scripts/fetch-skill.mjs "$check_dir/scripts/"
+          cp package.json "$check_dir/"
+          cp -r skills "$check_dir/skills"
+          if ! node "$check_dir/scripts/fetch-skill.mjs"; then
+              echo "::warning::Unable to verify external skills because the download failed. Committed skills were left unchanged. See the fetch errors above and rerun the job."
+              exit 0
+          fi
           # Use --strip-trailing-cr -B -b to ignore line ending, blank line, and whitespace differences
-          if ! diff -rq --strip-trailing-cr -B -b skills/ skills-backup/ > /dev/null 2>&1; then
+          if ! diff -rq --strip-trailing-cr -B -b "$check_dir/skills/" skills/ > /dev/null 2>&1; then
               echo "::warning::Committed skills/ does not match the pinned commit in package.json. If you have local skill changes, submit them to the upstream skill repository first, then update the pinned commit in package.json and run 'npm run fetch-skill' to pull the latest version."
-              diff -r --strip-trailing-cr -B -b skills/ skills-backup/ || true
+              diff -r --strip-trailing-cr -B -b "$check_dir/skills/" skills/ || true
           else
               echo "✅ External skills are up to date."
           fi
-          rm -rf skills/
-          mv skills-backup/ skills/
 
       - name: 🧹 Lint
         id: lint
@@ -178,14 +189,14 @@ jobs:
           Write-Output "✅ VSIX filename is correct: $vsixFileName"
 
           # Compute a short commit SHA (7 chars) and a filesystem-safe branch slug.
-          # Use head_ref for pull_request events, otherwise ref_name.
-          $rawRef = if ("${{ github.event_name }}" -eq "pull_request") {
-              "${{ github.head_ref }}"
+          # Read refs as environment data so branch names cannot become PowerShell source.
+          $rawRef = if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
+              $env:GITHUB_HEAD_REF
           } else {
-              "${{ github.ref_name }}"
+              $env:GITHUB_REF_NAME
           }
           $branchSlug = ($rawRef -replace '[^A-Za-z0-9._-]', '-').Trim('-')
-          $shortSha = "${{ github.sha }}".Substring(0, 7)
+          $shortSha = $env:GITHUB_SHA.Substring(0, 7)
 
           # Artifact name convention:
           # - main / rel/* : <name>-<version>-<sha7>
@@ -206,7 +217,7 @@ jobs:
       - name: 📤 Upload VSIX
         id: upload-vsix
         if: ${{ !cancelled() && steps.verify-vsix.outcome == 'success' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.verify-vsix.outputs.artifact_name }}
           path: ${{ steps.verify-vsix.outputs.vsix_file }}
@@ -220,6 +231,7 @@ jobs:
           VALIDATE_RESULT: ${{ steps.validate-version.outcome }}
           L10N_RESULT: ${{ steps.l10n.outcome }}
           SKILLS_RESULT: ${{ steps.skills.outcome }}
+          SKILLS_TEST_RESULT: ${{ steps.skills-tests.outcome }}
           LINT_RESULT: ${{ steps.lint.outcome }}
           PRETTIER_RESULT: ${{ steps.prettier.outcome }}
           COMPILE_RESULT: ${{ steps.compile.outcome }}
@@ -232,7 +244,7 @@ jobs:
         shell: bash
         run: |
           # ── Helpers ──────────────────────────────────────────────────
-          # Each CI workflow (build.yml, test.yml, e2e.yml, nosql-language-service.yml) posts and
+          # Each CI workflow (build, unit tests, integration tests, e2e and NoSQL language service) posts and
           # maintains its OWN PR comment, identified by a stable marker. The shell helpers below are
           # duplicated across workflows because GitHub Actions has no first-class way to share inline
           # shell — keep them in sync when editing.
@@ -317,16 +329,17 @@ jobs:
           validate_icon=$(result_icon "$VALIDATE_RESULT")
           l10n_icon=$(result_icon "$L10N_RESULT")
           skills_icon=$(result_icon "$SKILLS_RESULT")
+          skills_test_icon=$(result_icon "$SKILLS_TEST_RESULT")
           lint_icon=$(result_icon "$LINT_RESULT")
           prettier_icon=$(result_icon "$PRETTIER_RESULT")
           compile_icon=$(result_icon "$COMPILE_RESULT")
           package_icon=$(result_icon "$PACKAGE_RESULT")
           build_artifacts=$(list_run_artifacts "${GITHUB_RUN_ID}")
 
-          # Overall status — green only when every gating step succeeded or was skipped. verify-skills is
-          # warning-only and excluded from pass/fail. Drives the title icon (no separate status section).
+          # Overall status — green only when every gating step succeeded or was skipped. Skill downloads are
+          # advisory, but their regression tests gate the build. Drives the title icon (no separate status section).
           all_green=true
-          for r in "$VALIDATE_RESULT" "$L10N_RESULT" "$LINT_RESULT" \
+          for r in "$VALIDATE_RESULT" "$L10N_RESULT" "$SKILLS_TEST_RESULT" "$LINT_RESULT" \
               "$PRETTIER_RESULT" "$COMPILE_RESULT" "$PACKAGE_RESULT"; do
               case "$r" in
                   success|skipped) ;;
@@ -342,7 +355,7 @@ jobs:
           # "Meaningful" run = at least one tracked check actually produced a real result. If every check
           # was skipped (e.g. a commit that didn't run the build), we won't overwrite an existing PR comment.
           comment_meaningful=false
-          for r in "$VALIDATE_RESULT" "$L10N_RESULT" "$LINT_RESULT" \
+          for r in "$VALIDATE_RESULT" "$L10N_RESULT" "$SKILLS_TEST_RESULT" "$LINT_RESULT" \
               "$PRETTIER_RESULT" "$COMPILE_RESULT" "$PACKAGE_RESULT"; do
               case "$r" in
                   success|failure) comment_meaningful=true ;;
@@ -362,7 +375,7 @@ jobs:
           - **Prettier:** ${prettier_icon} ${PRETTIER_RESULT}
           - **Compile (tsc):** ${compile_icon} ${COMPILE_RESULT}
           - **Package:** ${package_icon} ${PACKAGE_RESULT}
-          - **External Skills (info):** ${skills_icon} ${SKILLS_RESULT}
+          - **External Skills:** verification ${skills_icon} ${SKILLS_RESULT}; tests ${skills_test_icon} ${SKILLS_TEST_RESULT}
 
           ## 📥 Artifacts ([run](${SERVER_URL}/${REPO}/actions/runs/${GITHUB_RUN_ID}))
           ${build_artifacts}

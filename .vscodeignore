@@ -23,14 +23,12 @@ testWorkspace/**
 *.ts
 *.zip
 .editorconfig
-.eslintignore
-.eslintrc.js
+.env*
 .gitignore
 .nvmrc
 .prettierrc
 .swcrc
 .travis.yml
-eslint.config.mjs
 prettier.config.mjs
 gulp*
 stats.json

@@ -239,16 +239,13 @@ class ExtensionService {
     // — Constants (replaces nested settingsKeys namespace) ———————————————————————
     readonly settingsKeys = {
         documentLabelFields: 'cosmosDB.documentLabelFields',
+        connectionTimeout: 'cosmosDB.connectionTimeout',
         enableEndpointDiscovery: 'cosmosDB.enableEndpointDiscovery',
         batchSize: 'azureDatabases.batchSize',
         confirmationStyle: 'azureDatabases.confirmationStyle',
         showOperationSummaries: 'azureDatabases.showOperationSummaries',
         cosmosDbAuthentication: 'azureDatabases.cosmosDB.preferredAuthenticationMethod',
         authManagedIdentityClientId: 'azureDatabases.authentication.managedIdentity.clientID',
-
-        vsCode: {
-            proxyStrictSSL: 'http.proxyStrictSSL',
-        },
     } as const;
 }
 

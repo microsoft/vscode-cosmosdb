@@ -220,8 +220,8 @@ npm install @azure/cosmosdb-schema-analyzer@1.0.0 mongodb@^6
 ```
 
 ```ts
-import { ObjectId } from "mongodb";
 import { SchemaAnalyzer } from "@azure/cosmosdb-schema-analyzer/bson";
+import { ObjectId } from "mongodb";
 
 const analyzer = new SchemaAnalyzer();
 analyzer.addDocument({

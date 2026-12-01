@@ -1,214 +1,392 @@
-# Account Overview Dashboard
+# Account Overview guide
 
-A read-only, at-a-glance dashboard for a single Cosmos DB (NoSQL) account, hosted as a VS Code webview.
-Open it from an account node in the Azure resources tree (**Open Account Overview**). All Azure Resource
-Manager (ARM) and Azure Monitor calls run on the extension host; the webview holds no tokens and talks to
-the host over tRPC.
+Account Overview helps you answer three questions about an Azure Cosmos DB for NoSQL account:
+**What is happening? Which resources need attention? What should I investigate next?**
 
-This document describes **what the dashboard ships today** — the metrics it renders, the detections it
-computes, where each one surfaces in the UI, and the ARM endpoints it calls. The broader detection
-methodology and fleet-grounded thresholds live in the CODA project (see [CODA reference](#coda-reference));
-this page is _what we have_, not what CODA has.
+In the Azure resources Explorer, open your account's **Account Overview (Preview) → Overview**.
+Alternatively, run **Cosmos DB: Open Account Overview** from the Command Palette and select an Azure account.
+Selection stops at the account; no database or container selection is required.
+The account stays the same as you move between tabs or select a database.
+Reading the dashboard does not change Azure resources. Actions such as **Add database**, **Add container**
+and **Delete account** are separate, explicit operations with the extension's usual wizard or confirmation.
 
-## Layout
+This guide explains the current repository implementation. Maintainers and coding agents should use the
+[implementation specification](../specs/account-overview.md) for exact calculations, lifecycle rules and known limitations.
 
-The panel is two columns:
+## Start here
 
-- **Main column (left)** — account header, metric charts, the inventory table, and the partition-health
-  heatmap. Several detections surface **inline** here (health badges, flagged tiles, throttling bands).
-- **Right rail (`aside`)** — three cards: **Active Alerts** and **Recommendations** (both Azure
-  passthrough), and **Derived Advisories** (our client-side rule engine).
+1. Check **Health** beside the account name. Activate the badge to read what was checked and what is unknown.
+2. Use **Monitoring** to compare traffic, throughput, storage and latency over the last hour, day or week.
+3. Open **Databases and Containers** to find a particular container and investigate its physical partitions.
+4. Open **Advisories** for suggested investigations, Azure Advisor recommendations and Azure Monitor alerts.
+5. Select **Refresh** when you want a new snapshot. Overview does not update automatically.
 
-## Metrics rendered (Azure Monitor)
+The header remains visible across the three tabs. **Account details** is expanded by default and shows
+all account properties in one grid, including API type, consistency and automatic failover, without a nested expander.
+**View Cost** and **View JSON** are alongside **Add database**
+and **Add container** in the account actions row, even when Account details is collapsed.
+The Explorer's metric shortcuts select a chart in the same dashboard, preserving your filters.
+Use the smiley **Provide Feedback** button beside **Refresh**, then choose **Provide Feedback** in its menu,
+to open the same NoSQL survey available in Query Editor. The button respects VS Code's
+`telemetry.feedback.enabled` preference, including changes made while Overview is open.
+Opening Overview does not accumulate survey usage or trigger an automatic feedback prompt.
 
-| Metric (Azure Monitor name) | Aggregation | Split dimension                   | Feeds                                                     |
-| --------------------------- | ----------- | --------------------------------- | --------------------------------------------------------- |
-| `NormalizedRUConsumption`   | Maximum     | — / `PartitionKeyRangeId`         | RU trend chart, per-row peak RU, hot-partition share      |
-| `ProvisionedThroughput`     | Maximum     | —                                 | provisioned RU/s reference line (min interval `PT5M`)     |
-| `DataUsage`                 | Maximum     | `DatabaseName` / `CollectionName` | storage usage, 7-day storage growth                       |
-| `IndexUsage`                | Maximum     | `DatabaseName` / `CollectionName` | index usage, indexing-cost signal                         |
-| `DocumentCountV2`           | Maximum     | `DatabaseName` / `CollectionName` | per-container document count (best-effort snapshot gauge) |
-| `TotalRequests`             | Total       | `StatusCode`                      | request volume + throttling (429 share) bands             |
-| `TotalRequestUnits`         | Total       | —                                 | RU-volume metric chart                                    |
-| `MetadataRequests`          | Total       | —                                 | metadata-ops metric chart                                 |
-| `PhysicalPartitionSizeInfo` | Maximum     | `PhysicalPartitionId`             | partition storage skew                                    |
+## Understanding health
 
-Chart granularity follows the selected time range: `1H` → `PT1M`, `24H` → `PT5M`, `7D` → `PT1H`.
+**Health is an extension diagnostic summary, not Azure Resource Health or an availability guarantee.**
+It combines provisioning problems, account-wide throttling, active Azure alerts, selected Azure Advisor
+recommendations and critical containers.
 
-## Detections we compute
+| Badge               | What it means                                                                                                                                                                       |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Critical**        | Account provisioning failed/was canceled, sustained account-wide throttling was detected, or a Sev0/Sev1 active alert was found.                                                    |
+| **Needs Attention** | The account is being created/updated/deleted, a Sev2/Sev3 active alert exists, a High-impact Performance/Cost Advisor recommendation exists, or at least one container is Critical. |
+| **Healthy**         | Account request observations support a healthy result and none of the available contributing signals escalates it. This does not mean every check has complete data.                |
+| **Unknown**         | There is insufficient evidence for a healthy result, or active alerts could not be checked and there is no known problem to show instead.                                           |
 
-Numbered `AO-Dx` for our own reference and mapped to the nearest CODA equivalent (`DX-xxx`). The
-**CODA parity** column records how each rule compares to CODA's authoritative detector: ✅ at parity, 🟡
-partial, ❌ different signal. Reaching full parity with CODA — both the divergent native rules and the
-not-yet-ported detectors — is a tracked goal (see Phase 9/10 in the plan). All defaults live under
-`cosmosDB.accountOverview.*` and can be tuned without a redeploy.
+Known problems take priority over Healthy or Unknown. One unavailable check does not erase a known critical alert.
+If an alert refresh fails, Overview retains previously known alert problems until a successful check replaces them.
+The checklist tells you whether each check passed, found a problem, is still running, or could not be assessed.
 
-| #      | Detection                       | Trigger (default)                                                                                        | Surface                                           | CODA map                 | CODA parity                                 |
-| ------ | ------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------ | ------------------------------------------- |
-| AO-D1  | Account / row health            | peak RU ≥ 80 / 90 %; sustained 429                                                                       | Header pill + inventory row badges                | DX-005                   | RU bands ✅ (growth → AO-D9)                |
-| AO-D2  | Hot partition                   | busiest physical-partition p99 ≥ 90 % saturation while another < 70 % headroom (7-day)                   | Heatmap tile (flagged) **and** Derived Advisories | DX-006                   | ✅ p99 saturation + headroom (DX-006)       |
-| AO-D3  | Storage skew                    | coolest ÷ busiest partition size < 0.7, busiest ≥ 1 GiB                                                  | Heatmap (storage mode) **and** Derived Advisories | DX-015                   | ✅ balance ratio (DX-015)                   |
-| AO-D4  | Sustained throttling            | 429 rate ≥ 1 % with every partition p99 ≥ 90 % (uniform saturation, 7-day)                               | RU-chart bands **and** Derived Advisories         | DX-005 / DX-018          | ✅ 429-rate + uniform saturation (DX-005)   |
-| AO-D5  | Over-provisioning               | 7-day p99 RU < 30 % (manual only), 90 % peak guard, relative-materiality severity                        | Derived Advisories                                | DX-001                   | ✅ band + peak guard + materiality (DX-001) |
-| AO-D6  | Autoscale candidate             | peak ≥ 40 %, avg ≤ 30 %, peak/avg ≥ 5 (manual only)                                                      | Derived Advisories                                | DX-012                   | ✅ duty cycle (DX-012)                      |
-| AO-D7  | Indexing cost risk              | index/data storage > 0.3, 0 excluded paths                                                               | Derived Advisories                                | — (CODA gap)             | ⚠️ storage proxy; wants write-RU share      |
-| AO-D8  | Advisor + Alerts                | severity / impact from Azure                                                                             | Right rail (Active Alerts, Recommendations)       | — (ext-only passthrough) | ✅ passthrough                              |
-| AO-D9  | Rapid storage growth            | physical-partition size trajectory reaches 50 GiB within horizon (High ≤ 30 d, Med ≤ 90 d)               | Derived Advisories                                | DX-017                   | ✅ least-squares horizon (DX-017)           |
-| AO-D10 | Premium consistency             | Strong / Bounded Staleness across ≥ 2 regions (config fact)                                              | Derived Advisories                                | DX-016                   | ✅ config parity (DX-016)                   |
-| AO-D11 | Multi-region writes antipattern | multi-region writes enabled on wrong-API, single write region, or non-prod (config fact)                 | Derived Advisories                                | DX-008                   | ✅ config parity (DX-008)                   |
-| AO-D12 | Idle container                  | peak `TotalRequestUnits` ≤ 50 RU per bucket over 30 days (manual/autoscale); mode-aware recoverable RU/s | Derived Advisories                                | DX-004                   | ✅ idle signal + materiality (DX-004)       |
-| AO-D13 | Partition-merge candidate       | physical partitions > max(ceil(RU/10 000), ceil(storage/50 GiB), 1) and ≥ 2                              | Derived Advisories                                | DX-009                   | ✅ actual vs needed (DX-009)                |
-| AO-D14 | Autoscale max over-provisioned  | peak `AutoscaledRU` < 30 % of the configured max (autoscale only), idle-floor materiality                | Derived Advisories                                | DX-011                   | ✅ peak band + autoscale billing (DX-011)   |
-| AO-D15 | Autoscale → manual candidate    | autoscale avg ≥ 66 % of max and peak/avg ≤ 1.3 (steady-high, autoscale only)                             | Derived Advisories                                | DX-013                   | ✅ duty cycle (DX-013)                      |
-| AO-D16 | Serverless candidate            | account-total peak in (10, 5000] RU/s and avg/peak < 0.10 over 30 days (skipped if serverless)           | Derived Advisories                                | DX-014                   | ✅ low/sporadic shape (DX-014)              |
-| AO-D17 | Cross-partition query fan-out   | ≥ 10 % of query executions fan out (avg ≥ 1.5 partitions), container ≥ 2 partitions, ≥ 50 queries (logs) | Derived Advisories (Tier-2)                       | DX-002                   | ✅ fan-out share + volume (DX-002)          |
-| AO-D18 | Shard-key misalignment          | ≥ 60 % of executions fan out across ≥ 2 partitions (logs); supersedes AO-D17 on the container            | Derived Advisories (Tier-2)                       | DX-007                   | ✅ structural fan-out (DX-007)              |
-| AO-D19 | Uncontrolled ingestion          | write-RU ≥ 80 % and 429 rate ≥ 10 % over ≥ 1000 requests (logs); burst factor as evidence                | Derived Advisories (Tier-2)                       | DX-010                   | ✅ write-dominance + throttling (DX-010)    |
-| AO-D20 | Shared-throughput starvation    | pool 429 ≥ 5 %, one collection ≥ 60 % of RU, a sibling throttling ≥ 5 % at ≤ 20 % share (logs)           | Derived Advisories (Tier-2)                       | DX-003                   | ✅ 429 + consumption disparity (DX-003)     |
+### What counts as account throttling?
 
-### Where each detection surfaces
+HTTP **429** means a request was throttled. For the health badge, Overview checks the **whole account**
+over the last hour, in one-minute buckets. It flags a run lasting at least five minutes when **more than 1%**
+of requests in each qualifying bucket received 429.
 
-Detections are **not** confined to the right rail. Some render inline in the charts/tables, some only as a
-text advisory, and a few in both places:
+For example, five consecutive minutes above 1% can make account health Critical.
+A single busy container does not do so by itself: its 429s are compared with all account requests.
+Changing the selected database or chart period does not change this account-wide check.
+Actual observations of zero requests are valid; missing observations are not the same as zero.
 
-| Detection                              | Right rail (Derived Advisories)            | Main column (chart / table)                       |
-| -------------------------------------- | ------------------------------------------ | ------------------------------------------------- |
-| AO-D1 Account / row health             | —                                          | Health pill (header) + per-row badges (inventory) |
-| AO-D2 Hot partition                    | ✅ advisory                                | ✅ flagged tile in the partition heatmap          |
-| AO-D3 Storage skew                     | ✅ advisory                                | ✅ heatmap in storage mode                        |
-| AO-D4 Sustained throttling             | ✅ advisory                                | ✅ shaded bands on the RU trend chart             |
-| AO-D5 Over-provisioning                | ✅ advisory                                | —                                                 |
-| AO-D6 Autoscale candidate              | ✅ advisory                                | —                                                 |
-| AO-D7 Indexing cost risk               | ✅ advisory                                | —                                                 |
-| AO-D8 Advisor + Alerts (passthrough)   | ✅ (Active Alerts + Recommendations cards) | —                                                 |
-| AO-D9 Rapid storage growth             | ✅ advisory                                | —                                                 |
-| AO-D10 Premium consistency             | ✅ advisory                                | —                                                 |
-| AO-D11 Multi-region writes antipattern | ✅ advisory                                | —                                                 |
-| AO-D12 Idle container                  | ✅ advisory                                | —                                                 |
-| AO-D13 Partition-merge candidate       | ✅ advisory                                | —                                                 |
-| AO-D14 Autoscale max over-provisioned  | ✅ advisory                                | —                                                 |
-| AO-D15 Autoscale → manual candidate    | ✅ advisory                                | —                                                 |
-| AO-D16 Serverless candidate            | ✅ advisory                                | —                                                 |
-| AO-D17 Cross-partition query fan-out   | ✅ advisory (Tier-2 logs)                  | —                                                 |
-| AO-D18 Shard-key misalignment          | ✅ advisory (Tier-2 logs)                  | —                                                 |
-| AO-D19 Uncontrolled ingestion          | ✅ advisory (Tier-2 logs)                  | —                                                 |
-| AO-D20 Shared-throughput starvation    | ✅ advisory (Tier-2 logs)                  | —                                                 |
+### Why can a tab be red while account health only needs attention?
 
-**Passthrough vs derived:** the **Active Alerts** and **Recommendations** cards are Azure's own output
-(Azure Monitor fired alerts and Azure Advisor), surfaced verbatim. The **Derived Advisories** card is the
-only place our own `§13` rule engine writes to.
+Tab warning icons point to the **source** of a problem, not a copy of the overall badge:
 
-**Tier-1 vs Tier-2 (partial coverage):** most advisories (AO-D1..16) are **Tier-1** — computed from Azure
-Monitor metrics + ARM config, always available. AO-D17..20 are **Tier-2**: they query the account's
-`CDB*` diagnostic-log tables via a resource-centric Log Analytics query, so they need **Diagnostic Settings →
-Log Analytics** enabled on the account **and** the **Log Analytics Reader** (or Monitoring Reader) role. When
-Tier-2 is unavailable the Derived Advisories card still renders every Tier-1 advisory and surfaces the gap
-explicitly — an inline, reason-specific notice ("diagnostic settings off" / "missing role" / "no data yet" /
-"transient error") plus a **Partial coverage** pill — rather than a card-level empty state that would hide the
-Tier-1 results.
+- **Monitoring:** sustained account-wide throttling.
+- **Databases and Containers:** critical or warning container health.
+- **Advisories:** active alert severity or qualifying Azure Advisor recommendations.
 
-## Threshold grounding
+A Critical container gives its tab a red indicator but raises the account only to Needs Attention.
+Warning-only containers give a yellow indicator without raising account health.
+Informational alerts and the extension's Derived Advisories do not escalate account health.
 
-Every constant the rule engine ships is one of two kinds. A **platform limit** is a hard Azure number the
-detector is _structurally_ correct to use (e.g. a physical partition's 50 GiB ceiling) — these are grounded
-against public Azure documentation below. An **internal-guidance** constant is a heuristic cutoff calibrated
-by CODA's fleet analysis, not a published Azure number; each is exposed under
-`cosmosDB.accountOverview.advisories.*` and should be read as a tunable starting point, not an Azure-sanctioned
-threshold.
+### Health and Status are different
 
-### Grounded in public Azure documentation (platform limits)
+**Status** in Account details describes Azure provisioning; **Online** means provisioning succeeded.
+It does not prove that the workload is healthy.
 
-| Constant (code)                                                          | Default     | Grounding                                                                                                                                                                                                                     |
-| ------------------------------------------------------------------------ | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RU_PER_PARTITION` (DX-009 needed-partition math; DX-005/006 base)       | 10,000 RU/s | A physical partition serves up to **10,000 RU/s** — [Partitioning](https://learn.microsoft.com/azure/cosmos-db/partitioning#physical-partitions).                                                                             |
-| `BYTES_PER_PARTITION` / `PARTITION_STORAGE_LIMIT_BYTES` (DX-009/015/017) | 50 GiB      | A physical partition stores up to **50 GB** — [Partitioning](https://learn.microsoft.com/azure/cosmos-db/partitioning#physical-partitions).                                                                                   |
-| `AUTOSCALE_IDLE_FRACTION` (DX-011 recoverable idle-floor)                | 0.1         | Autoscale bills between **10% and 100%** of `Tmax` (`0.1*Tmax ≤ T ≤ Tmax`) — [Autoscale](https://learn.microsoft.com/azure/cosmos-db/provision-throughput-autoscale#how-autoscale-throughput-works).                          |
-| `serverlessPeakCeilingRuPerSec` (DX-014 serverless fit ceiling)          | 5,000 RU/s  | A serverless container caps at **5,000 RU/s** — [Serverless performance](https://learn.microsoft.com/azure/cosmos-db/serverless-performance#request-unit-changes).                                                            |
-| `OVERPROVISIONING_MIN_RU` (DX-001 right-size floor)                      | 400 RU/s    | Minimum manual throughput per container is **400 RU/s** — [Provision throughput](https://learn.microsoft.com/azure/cosmos-db/set-throughput).                                                                                 |
-| `autoscaleToManualAvgPercent` (DX-013 break-even)                        | 66 %        | Autoscale saves money only if `Tmax` is used **66% or fewer hours/month**; steadier use is cheaper on manual — [Autoscale](https://learn.microsoft.com/azure/cosmos-db/provision-throughput-autoscale#benefits-of-autoscale). |
+The health badge does **not** evaluate HTTP 5xx, service availability, latency, storage limits or index health.
+Those charts and advisories may still contain important information when the badge is Healthy.
+Also check any **Not assessed** entries: Healthy is not an all-clear for every possible issue.
 
-### Internal-guidance (CODA fleet-calibrated; tune via settings)
+## Reading Monitoring
 
-The signals these ride on (e.g. `NormalizedRUConsumption` %, 429 rate) are Azure-published metrics; the
-cutoffs below are CODA guidance, not Azure limits.
+Choose a period (**1 hour**, **24 hours** or **7 days**) and either **All databases** or one database.
+Select a metric tile to show its chart. Switching charts does not trigger another data collection.
+**Service availability always describes the account**, even when a database is selected.
 
-| Constant(s)                                                         | Default       | Role                                                                                    |
-| ------------------------------------------------------------------- | ------------- | --------------------------------------------------------------------------------------- |
-| `partitionSaturationPercent` / `partitionHeadroomPercent`           | 90 % / 70 %   | p99 bands separating a saturated partition from one with headroom (DX-005/006).         |
-| `throttleRatePercent`                                               | 1 %           | 429-rate floor above which throttling counts as active (DX-005).                        |
-| `overProvisioningBandPercent` + `OVERPROVISIONING_PEAK_GUARD_PCT`   | 30 % / 90 %   | Idle band + peak-saturation guard (DX-001).                                             |
-| Materiality `MATERIALITY_*` (rel `5 % / 1 %`, abs `5000 / 1000 RU`) | —             | Relative capacity-materiality severity (DX-001/004/011).                                |
-| Under-provisioning severity `20 % / 5 %`                            | —             | 429-rate severity bands (DX-005).                                                       |
-| Autoscale-candidate `40 % / 30 % / 5×`                              | —             | Duty-cycle burst signal (DX-012).                                                       |
-| `storageGrowthHorizonDays` + `30 / 90 d` severity                   | 180 d         | Days-to-50-GiB projection horizon (DX-017).                                             |
-| `storageSkewBalanceRatio` + `1 / 25 / 40 GiB`                       | 0.7           | Partition-balance ratio + materiality (DX-015).                                         |
-| `indexingUsageRatio`                                                | 0.3           | Index/data storage proxy (AO-D7; no CODA detector).                                     |
-| `idlePeakRuPerBucket`                                               | 50 RU         | Near-zero per-bucket floor for idle (DX-004).                                           |
-| `autoscaleToManualPeakToAvgRatio`                                   | 1.3           | Steadiness cap pairing with the 66 % floor (DX-013).                                    |
-| `serverlessSporadicRatio` + `serverlessPeakFloorRuPerSec`           | 0.1 / 10 RU/s | Sporadic-shape ratio + activity floor for serverless fit (DX-014).                      |
-| `ADVISORY_WINDOW_DAYS` / `ADVISORY_INTERVAL`                        | 30 d / `PT1H` | Look-back window + bucketing so periodic (monthly-batch) workloads aren't flagged idle. |
+The number on a tile is not always the last point on its chart:
 
-## Health model
+| Metric                     | Meaning of the tile                                                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| **Normalized RU**          | Highest observed throughput utilization in the selected period. 100% is the provisioned-capacity reference, not “100 RU/s.”          |
+| **Total requests**         | Sum of observed request counts in the selected period.                                                                               |
+| **Total request units**    | Total observed RU consumed in the period. This is usage volume, not RU/s or your configured throughput.                              |
+| **Metadata requests**      | Total observed metadata/control-plane requests, a separate metric from Total requests.                                               |
+| **Server-side latency**    | Highest observed bucket average, taking the higher of Direct and Gateway latency. It is not a client round-trip time or p99 latency. |
+| **Service availability**   | Latest available account-level availability reading. It is not an average calculated by Overview over the selected period.           |
+| **Data + index usage**     | Data and index storage in the newest observed chart bucket, including a partial reading when only one component is available.        |
+| **Provisioned throughput** | Latest observed provisioned RU/s. This is different from the account's total throughput limit.                                       |
+| **Document count**         | Latest combined snapshot from collections that reported observations; not the number of documents created during the period.         |
 
-- **Account health** (`Healthy / Needs Attention / Critical`): base state from ARM `provisioningState` plus
-  sustained throttling, then **escalated** (never downgraded) by fired alerts (Sev0/1 → Critical; Sev2/3 →
-  Needs Attention) and high-impact Advisor Performance/Cost recommendations.
-- **Row health** (per database/container): `Critical` on throttling or `peakRuPercent ≥ 90 %`;
-  `Needs Attention` on `peakRuPercent ≥ 80 %`; else `Healthy`. Storage growth no longer feeds row health —
-  proximity to the 50 GiB per-partition limit surfaces as the **AO-D9 / `StorageGrowthRisk`** derived
-  advisory instead.
+Charts normally use one-minute buckets for 1 hour, five-minute buckets for 24 hours, and hourly buckets for 7 days.
+Some metrics are coarser: storage, throughput and document count start at five minutes;
+service availability uses hourly readings. A wider window can therefore smooth short spikes.
+Tile values may be rounded; thresholds use the underlying values.
 
-## Data sources — ARM endpoints
+**State** tiles describe stored or provisioned state. **Activity** tiles describe request activity.
+These groups help explain why some readings remain visible on an idle account while others are blank;
+they do not guarantee that Azure has returned every expected sample.
 
-Each ARM SDK below is **dynamically imported** so it stays in the dashboard's lazy chunk, off the extension
-activation hot path. Clients are created on the host from the account's `AzureSubscription` credentials
-(Entra ID / AAD; no account keys).
+### Shaded throttling periods
 
-| Data source             | SDK (lazy) / client                                      | api-version          | Operations called                                                                                                                                                              | tRPC procedure(s)                                                                      |
-| ----------------------- | -------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| Cosmos DB control plane | `@azure/arm-cosmosdb` · `CosmosDBManagementClient`       | `2024-11-15`         | Account config read from the tree's `DatabaseAccountGetResults`; `sqlResources.listSqlDatabases`, `getSqlDatabaseThroughput`, `listSqlContainers`, `getSqlContainerThroughput` | `getAccountSummary`, `getInventory`                                                    |
-| Azure Monitor metrics   | `@azure/arm-monitor` · `MonitorClient`                   | `2019-07-01`         | `metrics.list(resourceUri, { metricnames, aggregation, timespan, interval, filter })`                                                                                          | `getMetricSeries`, `getInventoryMetrics`, `getPartitionHealth`, `getDerivedAdvisories` |
-| Azure Advisor           | `@azure/arm-advisor` · `AdvisorManagementClient`         | `2024-11-18-preview` | `recommendations.list()` — **one subscription-wide call**, coalesced/cached (~55 s) and sharded client-side by `accountId` across open panels                                  | `getRecommendations`                                                                   |
-| Azure Monitor Alerts    | `@azure/arm-alertsmanagement` · `AlertsManagementClient` | `2019-05-05-preview` | `alerts.getAll(scope, { timeRange, … })`                                                                                                                                       | `getAlerts`                                                                            |
+Normalized RU and Total requests charts can mark periods with sustained 429s.
+These overlays follow the selected **chart scope, period and bucket size**.
+The account health badge uses its separate account-wide, one-minute check.
+Consequently a chart band and the health badge can differ without contradicting each other.
+If overlay collection fails, the main chart can still be shown without bands.
 
-The three lazy SDKs (`arm-monitor`, `arm-advisor`, `arm-alertsmanagement`) must **not** enter the main
-activation bundle — verified via `bundle-analysis/extension-report-vite.json`.
+### Storage: data, indexes and partial readings
 
-### Action procedures (mutations, no ARM reads)
+The storage chart shows **Data** as a solid line and **Indexes** as a dashed line.
+Its point details explain what was observed for each component.
 
-`openUrl`, `revealInTree`, `openQueryEditor` (deep-links / existing extension commands) and `reportEvent`
-(telemetry). The dashboard never mutates Azure resources — all "fix" affordances deep-link out.
+- Both readings available: the tile can show their total.
+- Only one available: the tile shows the available amount with **Partial data**. It is not the full storage size.
+- Neither available: a dash replaces the number.
 
-### Polling
+A missing component is never silently treated as a measured zero. Missing chart buckets remain gaps.
+For example, a 2 GB data reading with indexes unavailable means “at least the observed 2 GB,” not “2 GB total.”
+The tile uses the newest observed bucket rather than showing an older complete total as if it were current.
 
-- Metric trend charts: every 60 s.
-- Lightweight ARM polls (account, throughput, inventory, alerts, advisor): every 30 s, staggered.
-- Polling pauses when the panel is hidden (`document.visibilityState !== 'visible'`) and via the header's
-  **Pause auto-refresh** toggle.
+The inventory table uses each component's latest observation over seven days.
+Monitoring uses the selected scope/period and aligns components at the same timestamp.
+Azure's aggregation and collection coverage also differ, so these views are **not guaranteed to match exactly**.
+Current byte labels use binary sizes: for example, a displayed GB uses 1,024³ bytes.
 
-## Permissions (RBAC)
+### Serverless accounts
 
-Each section reads with the user's Azure credentials and renders an **Access required** empty state (naming
-the missing role) if a role is absent; the rest of the dashboard keeps working. See the role matrix in the
-[README](../README.md#account-overview-dashboard). Least-privilege action strings per data source are
-catalogued in CODA's [`docs/permissions.md`](https://github.com/azure-data-database-platform/coda/blob/main/docs/permissions.md).
+**Normalized RU** and **Provisioned throughput** tiles are hidden because Serverless has no provisioned RU/s.
+The inventory also hides Throughput, Peak normalized RU and the throughput-mode filter.
+The account header and details omit Total throughput limit; Capacity mode still identifies Serverless.
+The first chart is **Total request units** instead of Normalized RU.
+Partition investigation shows **Storage distribution**, without an RU/Storage switch.
+Request counts, consumed RU and account-wide throttling remain useful on Serverless.
 
-## Checks & validations
+### No data is not zero
 
-- Unit tests per host service — `src/panels/accountOverview/services/*.test.ts`,
-  `src/panels/accountOverview/metrics/*.test.ts`.
-- Multi-panel Advisor rate-limit smoke test — asserts subscription-wide coalescing (reads are independent of
-  the number of open panels).
-- Bundle budget — the three ARM SDKs stay in the lazy chunk.
-- Accessibility — `accessibility-aria-expert` checklist (live regions, focus management, heatmap SR labels,
-  chart text alternatives, keyboard reach).
-- Localization — every user-facing string via `l10n.t(...)`; run `npm run l10n` after string changes.
+| Display                             | How to interpret it                                                                         |
+| ----------------------------------- | ------------------------------------------------------------------------------------------- |
+| **0**                               | A numeric zero was observed.                                                                |
+| **No data**                         | No usable result is available. It does not establish that the account is healthy or unused. |
+| **Not applicable**                  | The metric does not apply to this capacity mode.                                            |
+| **Not supported**                   | This source/view is not supported for the account/API.                                      |
+| **No permission / Access required** | Your Azure identity cannot read the source at the required scope.                           |
+| **Unable to load**                  | The metric request failed; retry or investigate access/connectivity.                        |
+| **Partial data / Partial coverage** | Some readings or checks succeeded, but the result is incomplete.                            |
 
-## CODA reference
+Some older data sources also use No data for request failures. If the result is unexpected, try Refresh,
+check the account in Azure Portal, and use **Show Output** where diagnostic details are offered.
 
-The numbered detection taxonomy (`DX-001…DX-018`), fleet-grounded thresholds, RU-materiality, and $-savings
-methodology live in the CODA project — a read-only Cosmos DB diagnostic engine. We treat it as the reference
-source of truth for detection methodology:
-[`azure-data-database-platform/coda`](https://github.com/azure-data-database-platform/coda) (EMU) — see
-`docs/detections/`, `docs/evidence/`, and `docs/permissions.md`. A rule-by-rule critique of the dashboard's
-current thresholds against CODA is in `docs/exploration/vscode-coda-integration/THRESHOLD-CRITIQUE.md` there.
+## Databases and Containers
+
+Use the inventory table to search, filter and sort containers. Critical containers come first even when sorting
+another column; pagination shows 25 containers per page. The table scrolls within the panel.
+Container actions let you locate a resource in Explorer or open its query editor.
+
+The main measurements are:
+
+- **Peak RU:** highest normalized RU in the selected chart period.
+- **Storage:** latest observed data plus index storage, with partial-data details.
+- **Data growth:** latest minus first observed **data** size over seven days. Index growth is not included.
+- **Document count:** latest observed count for the container, not a live data-plane count.
+
+### Container throttling
+
+The **Throttling** column is a scoped diagnostic, not an overall container-health assessment.
+For **Provisioned** containers, the default thresholds are Critical at a normalized RU peak of **90% or more**
+or sustained 429s, and Needs Attention at a peak of **80% or more**. Lower observed RU gives Passed.
+For **Serverless**, normalized RU is not required: usable request observations without sustained 429s give Passed,
+sustained 429s give Critical, and missing observations or a failed request check give Unknown.
+
+Sustained 429s mean **more than 1% of all requests** for **at least five minutes** in the last hour, not an absolute
+number of 429s. Observed zero counts are usable observations; an empty response is not.
+Container 429 checks use the last hour even when Peak RU uses another period.
+Storage growth does not directly change this assessment. Consumed RU remains useful for Serverless cost and load
+analysis, but is not a percentage of available capacity.
+
+Missing metric health normally shows Unknown.
+There is a current limitation: a provisioned row with no metric result at all can retain its initial Passed label.
+Use the account checklist's unassessed count and the actual metric values rather than treating that row label
+as proof that telemetry was collected.
+
+### Physical-partition distribution
+
+Select a container in the partition section; this selection is independent of the header database filter.
+
+**RU mode** shows each partition's p99 normalized utilization in the selected period.
+P99 is a high-end value that is less sensitive to one isolated spike than a maximum.
+The percentage is that partition's utilization, **not its share of all account RU**.
+A partition is flagged hot when it reaches at least 90% while another is below 70%.
+If all partitions are busy, this is not classified as uneven distribution; it may instead indicate insufficient throughput.
+
+**Storage mode** compares partition sizes. With default settings, a partition is flagged when it has at least
+1 GiB and the smallest sibling is less than 70% of its size.
+Its percentage is a share of the observed partition-size peaks, not a share of the account's capacity limit.
+The view uses physical partitions, not individual logical partition-key values.
+
+## Advisories and alerts
+
+### Derived Advisories: investigations suggested by the extension
+
+These findings help you investigate hot partitions, throttling, uneven or growing storage, indexing overhead,
+unused or oversized throughput, possible capacity-mode changes, expensive configuration choices,
+query fan-out and shared-throughput contention.
+
+Open a finding for its evidence and suggested action. Shared guidance appears before resource-specific details.
+Dismissal hides that finding in the current dashboard; it does not fix the resource or dismiss an Azure alert.
+Dismissals survive Refresh but reset when the dashboard is remounted.
+
+**High / Medium / Low ranks the finding; it does not directly set account health.**
+Some checks use seven days of history, others 30 days, while log-based checks use 24 hours.
+Changing the chart period does not change those diagnostic windows.
+For example, a quiet last hour can coexist with a recommendation based on a burst earlier in the month.
+
+Recommendations are heuristics, not automatic changes, guaranteed savings or proof that a proposed RU target is legal.
+Validate workload requirements, current Azure limits and migration constraints before acting.
+Some minimum-throughput cases can currently suggest no actual reduction; check the before/after values.
+**Partial coverage** means successful findings are still useful but some checks could not run.
+No findings does not prove that every resource was checked or that no problem exists.
+
+Certain query/ingestion checks need resource-specific diagnostic logs in Log Analytics.
+Without those logs or access to them, other available checks still run. See [Permissions](#permissions).
+Derived Advisory thresholds follow an internal policy maintained against CODA; they cannot be overridden through
+VS Code Settings or `settings.json`. Health and view controls remain configurable separately.
+See [Account Overview settings](#account-overview-settings).
+
+### Azure Advisor recommendations
+
+These are recommendations from Azure, separate from the extension's derived findings.
+**View in Azure portal** opens the recommendation details for the affected resource in Azure Advisor.
+If Azure omits the recommendation type, it opens the account's recommendations page instead.
+**Learn more** also appears when Azure supplies a documentation link.
+Only **High-impact Performance or Cost** recommendations raise account health to Needs Attention.
+Refresh may reuse an Advisor response collected in the last 55 seconds; it does not ask Azure to rerun its analysis.
+
+### Azure Monitor alerts
+
+The list has **Active** and **Resolved** modes plus **1h / 1d / 7d / 30d** periods.
+It starts with Active over 1 day. **View in Azure portal** opens the individual alert;
+**Open alerts in Azure portal** opens the account's Alerts page.
+Each period displays its matching count in parentheses. Switching Active/Resolved switches these counts too.
+Resource Graph calculates all period counts in one aggregate query, without downloading alerts to count them.
+Periods are nested lookback windows based on when an alert started and its current condition, not when it resolved.
+Azure Monitor retains alert instances for 30 days; the dashboard does not imply 60/90-day coverage.
+After a filter change, assistive technology announces the matching aggregate count, not the loaded row count.
+Unavailable counts display a dash rather than zero. Counts and details can differ temporarily due to source propagation.
+
+**Active means the alert condition is Fired. It does not mean the incident workflow is New or unclosed.**
+Azure's New/Acknowledged/Closed workflow state is a separate field, and Overview does not filter or change it.
+
+The account-wide summary checks retained Fired alerts independently of the list's time filter.
+For example, an alert outside the selected one-day list can still contribute to health.
+Conversely, switching the list to Resolved does not make resolved alerts affect health.
+Sev0/Sev1 raise health to Critical; Sev2/Sev3 raise it to Needs Attention; Sev4 does not raise it.
+
+The summary is limited by Azure retention, your access and propagation delays.
+A Closed-but-Fired alert can still affect current health.
+There is not yet a separate notification specifically for unclosed active incidents.
+
+## Account Overview settings
+
+Open Settings (`Ctrl+,` on Windows/Linux, `Cmd+,` on macOS), expand **Extensions → Azure Cosmos DB**,
+and select **Account Overview**. This category contains exactly six Health and view controls.
+General extension settings and **Authentication** remain in their existing categories.
+
+All keys below have the prefix `cosmosDB.accountOverview.`:
+
+| Key                                 | Default | Applies to                            |
+| ----------------------------------- | ------- | ------------------------------------- |
+| `health.criticalRuPercent`          | 90      | Container critical normalized RU peak |
+| `health.warningRuPercent`           | 80      | Container warning normalized RU peak  |
+| `health.partitionSaturationPercent` | 90      | Partition Health RU saturation        |
+| `health.partitionHeadroomPercent`   | 70      | Partition Health RU headroom          |
+| `health.storageSkewBalanceRatio`    | 0.7     | Partition Health storage-skew flags   |
+| `partition.topN`                    | 5       | Partition ranked-list length          |
+
+All five `health.*` controls are independent of Derived Advisories.
+With user overrides, the heatmap flags and Derived findings can differ.
+Defaults, allowed ranges and scopes are unchanged. The three Partition Health keys were renamed from `advisories.*`
+to `health.*`; move any custom partition thresholds to the new keys to retain them.
+All former `advisories.*` keys are unregistered and ignored even if left in `settings.json`.
+Existing overrides for the other three controls remain valid; no configuration files are rewritten automatically.
+
+Search for **Account Overview** or an existing full setting ID such as
+`cosmosDB.accountOverview.health.criticalRuPercent` to find a setting directly.
+Choose the **User** or **Workspace** tab to edit that scope; use the setting's gear menu and **Reset Setting**
+to remove its override at the selected scope.
+
+The fixed Health rules are not hidden user settings: sustained 429s require more than 1% in each bucket for at
+least five minutes over the last hour (one-minute buckets; gaps over 1.5 buckets break a run).
+Partition Health uses p99 RU observations, requires at least two partitions, and requires at least 1 GiB for a
+storage-skew flag. Provisioning state, Fired-alert severity and High-impact Performance/Cost Azure Advisor findings
+also affect account health as described above; there are no additional extension-setting overrides for these rules.
+
+Maintainers can find Health/view defaults (`OVERVIEW_DEFAULTS`) and fixed Health rules (`HEALTH_POLICY`) in
+[`healthPolicy.ts`](../src/panels/accountOverview/services/healthPolicy.ts), and the independent Derived policy in
+[`advisories/core/thresholds.ts`](../src/panels/accountOverview/services/advisories/core/thresholds.ts).
+Settings registration and runtime readers determine which values can be overridden, not the constant names.
+Derived policy is maintained locally against CODA; this separation does not add an automatic CODA download or sync.
+
+## Refresh and timestamps
+
+Overview loads when opened. It does not refresh on a timer or just because you return to the editor.
+**Refresh** reloads all sections and waits for them to finish, including failures.
+While data is loading, affected selectors and Refresh cannot start another update; your selected values are retained.
+
+Changing the chart period reloads charts, inventory RU metrics and the selected partition view.
+Changing the header database reloads charts only.
+Alert-list filters reload only the list, not the account-wide alert summary.
+Switching tabs does not reload data.
+
+**Charts generated at** shows when the displayed chart batch was produced, in local time.
+It does not describe every section's freshness or when Azure observed the latest sample.
+Azure Monitor ingestion delays and different collection windows can explain differences from Portal or another section.
+
+## Account actions and capacity
+
+**Add database** and **Add container** use the existing native VS Code wizards for this account.
+When AI features and Data Modeler are enabled, empty **Add database** and **Add container** name prompts offer **Try Data Modeler**, with **Add container** preselecting its database for deployment and the selected database shown beneath the workload heading.
+With All databases selected, Add container asks you to choose a database in the same account.
+During manual container creation, use **Back** to revisit the name, partition keys, or throughput without restarting.
+Overview is dimmed with a centered progress spinner while a creation wizard runs and until inventory reload finishes.
+Cancel returns without changes; successful creation refreshes inventory.
+Delete account uses the existing confirmation and requires permission to delete the resource.
+
+**View Cost** opens account-scoped Azure Portal Cost Analysis.
+**View JSON** opens the ARM account resource as formatted JSON; it does not retrieve account keys or connection strings.
+The **Data Modeler** callout above the action row explains the guided experience.
+**Start guided data modeling** opens the modeler for this account without an account picker.
+It requires AI features enabled and available GitHub Copilot models.
+
+**Capacity mode** and **Total throughput limit** are different:
+
+- Capacity mode tells you whether the account is Serverless or uses provisioned throughput.
+- Total throughput limit caps the RU/s that can be allocated across throughput-bearing resources.
+  It is not current usage or an estimate of available performance.
+
+For provisioned accounts, **No total throughput limit** means the account-wide cap is disabled.
+An explicit **0 RU/s** is not the disabled value; **Unknown** means the cap metadata is absent.
+Serverless hides Total throughput limit because a provisioned-throughput allocation cap does not apply.
+Disabling an account cap does not remove per-resource throughput or service limits.
+See [Limit total account throughput](https://learn.microsoft.com/azure/cosmos-db/limit-total-account-throughput).
+
+## Permissions
+
+Overview uses your signed-in Azure identity. The following are typical role assignments;
+equivalent custom-role permissions and assignment scope can also determine access.
+Missing access to one source does not grant or remove access to another.
+
+| Source                                              | Typical read access                                           |
+| --------------------------------------------------- | ------------------------------------------------------------- |
+| Account properties, inventory and throughput offers | Reader on the account or a containing scope                   |
+| Monitor metrics and alerts                          | Monitoring Reader at the relevant scope                       |
+| Azure Advisor subscription read                     | Reader on the subscription                                    |
+| Log-based derived checks                            | Log Analytics Reader or equivalent effective log-query access |
+
+Log-based checks additionally require **DataPlaneRequests** and **QueryRuntimeStatistics** sent to Log Analytics
+in **resource-specific** mode. Legacy AzureDiagnostics tables are not used by these checks.
+Log collection and permission to query the logs are separate requirements.
+Creating/deleting resources requires the corresponding Azure write permissions.
+
+See [Azure RBAC](https://learn.microsoft.com/azure/role-based-access-control/overview) and
+[Log Analytics access control](https://learn.microsoft.com/azure/azure-monitor/logs/manage-access).
+
+## Keyboard use
+
+Overview tooltips use Fluent UI's standard `inverted` appearance in dark themes: a dark surface with light text,
+not a custom light surface. They follow theme changes while Overview remains open; light and high-contrast themes
+retain normal styling unless a tooltip explicitly sets its appearance.
+Chart-value popups retain their existing chart colors in every theme, without custom color inversion.
+
+Use Tab to reach controls and focusable badges. Activate the health badge with Enter, Space or a click to open its details.
+Focus moves into the scrollable popover, where screen readers can navigate the checklist. Escape closes it and returns
+focus to the badge. Clicking outside also closes it.
+Focus a metric badge or the State/Activity legend for its associated explanation.
+Use Left/Right to move between tab labels, then Enter or Space to activate.
+Sortable table headers support Enter/Space; pagination and filters expose their selected values.
+Loading controls remain in the keyboard focus order but cannot start duplicate requests.
+
+Labels and explanations accompany color indicators. However, complete screen-reader access to individual chart values
+and an exact-data table alternative are not yet established; do not rely on chart color alone to investigate an issue.

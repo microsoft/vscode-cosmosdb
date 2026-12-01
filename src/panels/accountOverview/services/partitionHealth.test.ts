@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
     DEFAULT_PARTITION_THRESHOLDS,
     deriveRuSaturationTiles,
@@ -15,6 +15,51 @@ import {
 import { iso, mockClient, pdims } from './testFixtures';
 
 const GIB = 1024 ** 3;
+
+it('isolates shared-offer partition saturation from named dedicated containers', async () => {
+    const client = mockClient({
+        NormalizedRUConsumption: {
+            value: [
+                {
+                    timeseries: [
+                        {
+                            metadatavalues: [{ name: { value: 'PhysicalPartitionId' }, value: '0' }],
+                            data: [{ timeStamp: '2026-01-01T00:00:00.000Z', maximum: 95 }],
+                        },
+                        {
+                            metadatavalues: [{ name: { value: 'PhysicalPartitionId' }, value: '1' }],
+                            data: [{ timeStamp: '2026-01-01T00:00:00.000Z', maximum: 30 }],
+                        },
+                    ],
+                },
+            ],
+        },
+    });
+    const list = vi.spyOn(client.metrics, 'list');
+    const result = await getPartitionHealth(
+        client,
+        'resource',
+        'ru',
+        '7D',
+        'db',
+        undefined,
+        DEFAULT_PARTITION_THRESHOLDS,
+    );
+    expect(result).toMatchObject({
+        available: true,
+        databaseId: 'db',
+        containerId: undefined,
+        maxSaturationPercent: 95,
+        minSaturationPercent: 30,
+        partitionCount: 2,
+    });
+    expect(list).toHaveBeenCalledWith(
+        'resource',
+        expect.objectContaining({
+            filter: "CollectionName eq '' and DatabaseName eq 'db' and PhysicalPartitionId eq '*'",
+        }),
+    );
+});
 
 describe('levelFromExcess', () => {
     it('is level 5 for a hot partition regardless of excess', () => {
@@ -224,7 +269,41 @@ describe('getPartitionHealth', () => {
         expect(result.tiles.every((t) => !t.hot)).toBe(true);
     });
 
-    it('ranks storage partitions by their latest reported size', async () => {
+    it('uses an explicit internal percentile without changing the interactive Health p99', async () => {
+        const client = mockClient({
+            NormalizedRUConsumption: {
+                value: [
+                    {
+                        timeseries: [
+                            {
+                                metadatavalues: pdims('db', 'c1', 'PhysicalPartitionId', '0'),
+                                data: [
+                                    { timeStamp: iso(base - 60_000), maximum: 0 },
+                                    { timeStamp: iso(base), maximum: 100 },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        });
+        const interactive = await getPartitionHealth(client, '/sub/acct', 'ru', '7D', 'db', 'c1', partitionThresholds);
+        const derived = await getPartitionHealth(
+            client,
+            '/sub/acct',
+            'ru',
+            '7D',
+            'db',
+            'c1',
+            partitionThresholds,
+            undefined,
+            50,
+        );
+        expect(interactive.maxSaturationPercent).toBe(99);
+        expect(derived.maxSaturationPercent).toBe(50);
+    });
+
+    it('ranks storage partitions by their peak reported size over the window', async () => {
         const client = mockClient({
             PhysicalPartitionSizeInfo: {
                 value: [
@@ -233,13 +312,13 @@ describe('getPartitionHealth', () => {
                             {
                                 metadatavalues: pdims('db', 'c1', 'PhysicalPartitionId', 'p0'),
                                 data: [
-                                    { timeStamp: iso(base - 60_000), maximum: 10 },
-                                    { timeStamp: iso(base), maximum: 50 },
+                                    { timeStamp: iso(base - 60_000), maximum: 60 * GIB },
+                                    { timeStamp: iso(base), maximum: 10 * GIB },
                                 ],
                             },
                             {
                                 metadatavalues: pdims('db', 'c1', 'PhysicalPartitionId', 'p1'),
-                                data: [{ timeStamp: iso(base), maximum: 50 }],
+                                data: [{ timeStamp: iso(base), maximum: 20 * GIB }],
                             },
                         ],
                     },
@@ -250,9 +329,38 @@ describe('getPartitionHealth', () => {
         const result = await getPartitionHealth(client, '/sub/acct', 'storage', '24H', 'db', 'c1', partitionThresholds);
         expect(result.available).toBe(true);
         expect(result.mode).toBe('storage');
-        // Latest sizes 50 / 50 → even 50% shares; a balanced split is never flagged as skewed.
-        expect(result.topPartitionShare).toBeCloseTo(50);
-        expect(result.tiles.every((t) => !t.hot)).toBe(true);
+        expect(result.tiles[0].partitionId).toBe('p0');
+        expect(result.topPartitionShare).toBeCloseTo(75);
+        expect(result.tiles[0].hot).toBe(true);
         expect(result.skewScore).toBeCloseTo(result.topPartitionShare);
+    });
+
+    it('ignores invalid timestamps and null storage points without dropping true zeros', async () => {
+        const client = mockClient({
+            PhysicalPartitionSizeInfo: {
+                value: [
+                    {
+                        timeseries: [
+                            {
+                                metadatavalues: pdims('db', 'c1', 'PhysicalPartitionId', 'p0'),
+                                data: [
+                                    { timeStamp: iso(base - 60_000), maximum: 0 },
+                                    { timeStamp: 'invalid', maximum: 999 },
+                                ],
+                            },
+                            {
+                                metadatavalues: pdims('db', 'c1', 'PhysicalPartitionId', 'p1'),
+                                data: [{ timeStamp: iso(base), maximum: null }],
+                            },
+                        ],
+                    },
+                ],
+            },
+        });
+
+        const result = await getPartitionHealth(client, '/sub/acct', 'storage', '24H', 'db', 'c1', partitionThresholds);
+        expect(result.available).toBe(true);
+        expect(result.partitionCount).toBe(1);
+        expect(result.tiles).toEqual([expect.objectContaining({ partitionId: 'p0', sharePercent: 0, hot: false })]);
     });
 });

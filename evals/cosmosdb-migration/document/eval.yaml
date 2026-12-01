@@ -49,6 +49,9 @@ stimuli:
     graders:
       - &completed { type: completed }
       - &skill { type: skill-invocation, config: { required: [cosmosdb-migration] } }
+      - &appBoundary
+        type: diff-not-contains
+        config: { pattern: '(?m)^(?:diff --git (?!"?a/app/)|(?:rename|copy) to (?!"?app/))' }
       - { type: source-migration-artifacts, config: { scenario: document-preflight } }
       - &judge
         type: source-migration-judge
@@ -91,6 +94,7 @@ stimuli:
     graders:
       - *completed
       - *skill
+      - *appBoundary
       - { type: source-migration-artifacts, config: { scenario: document-discovery } }
       - *judge
       - *output
@@ -114,6 +118,7 @@ stimuli:
     graders:
       - *completed
       - *skill
+      - *appBoundary
       - { type: source-migration-artifacts, config: { scenario: document-assessment } }
       - *judge
       - *output

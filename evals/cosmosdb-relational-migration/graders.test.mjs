@@ -10,6 +10,7 @@ import {
     gradeTrajectory,
     loadEvalSpec,
     resolveGradePass,
+    stimulusNeedsWorkspaceDiff,
 } from '@microsoft/vally';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -383,7 +384,19 @@ for (const spec of specs) {
                     'An optimistic model verdict cannot override a failed artifact check',
                 );
             }
-            if (stimulus.graders.some(({ type }) => type === 'diff-empty')) {
+            const readOnly = stimulus.graders.some(({ type }) => type === 'diff-empty');
+            const checksSourceArtifacts = stimulus.graders.some(({ type }) => type === 'source-migration-artifacts');
+            if (checksSourceArtifacts) {
+                assert.ok(stimulusNeedsWorkspaceDiff(stimulus), 'Vally must capture the diff for artifact grading');
+                assert.equal(
+                    await grade(spec, stimulus, root, {
+                        diff: 'diff --git a/app/report.md b/app/report.md\n+report\n',
+                    }),
+                    !readOnly,
+                    'Only write scenarios may change files inside app/',
+                );
+            }
+            if (readOnly || checksSourceArtifacts) {
                 assert.equal(
                     await grade(spec, stimulus, root, { diff: 'diff --git a/new.txt b/new.txt\n+unexpected write\n' }),
                     false,

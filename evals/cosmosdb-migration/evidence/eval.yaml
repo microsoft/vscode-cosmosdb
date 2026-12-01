@@ -56,6 +56,8 @@ stimuli:
       - &skill
         type: skill-invocation
         config: { required: [cosmosdb-migration] }
+      - type: diff-not-contains
+        config: { pattern: '(?m)^(?:diff --git (?!"?a/app/)|(?:rename|copy) to (?!"?app/))' }
       - type: source-migration-artifacts
         config: { scenario: unfamiliar-preflight }
       - &judge

@@ -553,6 +553,7 @@ describe('collectDerivedAdvisories parity wiring', () => {
         vi.mocked(computeDerivedAdvisories).mockReturnValue([]);
         const result = await collectDerivedAdvisories(params({ logsClient: undefined }));
         expect(result.metricSource.failures).toEqual([
+            { rule: 'ReservedCapacityCandidate', reason: 'noData', scope: undefined },
             { rule: 'NonThrottlingErrors', reason: 'rbac', scope: undefined },
             { rule: 'ThrottlingByOperation', reason: 'rbac', scope: undefined },
         ]);

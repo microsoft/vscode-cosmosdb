@@ -322,7 +322,7 @@ export async function collectDerivedAdvisories(
     const scopeProvisionedRuTotal =
         inventory.value?.throughputInventoryComplete !== true || invalidOfferScopes.size > 0
             ? undefined
-            : offerTargets.reduce((sum, offer) => sum + offer.throughputRU, 0);
+            : offerTargets.reduce<number | undefined>((sum, offer) => (sum ?? 0) + offer.throughputRU, undefined);
     if (!isServerless && scopeProvisionedRuTotal === undefined) {
         addMetricFailure(metricFailures, 'ReservedCapacityCandidate', inventory.reason ?? 'noData');
     }

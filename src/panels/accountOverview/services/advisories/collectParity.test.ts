@@ -387,10 +387,16 @@ describe('collectDerivedAdvisories parity wiring', () => {
         expect(identityReads).toBeLessThan(128 * count);
     });
 
-    it('preserves denied inventory as backup cost access denial', async () => {
+    it.each([
+        [{ statusCode: 403 }, 'accessDenied', 'rbac'],
+        [{ code: 'AuthorizationFailed' }, 'accessDenied', 'rbac'],
+        [{ statusCode: 429 }, 'rateLimited', 'noData'],
+        [{ statusCode: 503 }, 'serviceError', 'noData'],
+        [{ name: 'TimeoutError' }, 'timeout', 'noData'],
+    ])('preserves inventory failure %j as backup cost %s', async (error, kind, reason) => {
         const engine = await vi.importActual<typeof EngineModule>('./engine');
         vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
-        vi.mocked(getSqlInventoryDetails).mockRejectedValue({ statusCode: 403 });
+        vi.mocked(getSqlInventoryDetails).mockRejectedValue(error);
         const defaults = params();
         const result = await collectDerivedAdvisories(
             params({
@@ -412,7 +418,7 @@ describe('collectDerivedAdvisories parity wiring', () => {
         expect(backup?.costEstimate).toBeUndefined();
         expect(result.costSource).toEqual({
             available: false,
-            failures: [{ operation: 'backup', kind: 'accessDenied' }],
+            failures: [{ operation: 'backup', kind }],
         });
         expect(result.detectorCoverage).toEqual(
             expect.arrayContaining([
@@ -421,7 +427,7 @@ describe('collectDerivedAdvisories parity wiring', () => {
                     status: 'unavailable',
                     evaluatedCount: 0,
                     matchedCount: 0,
-                    unavailableReasons: ['rbac'],
+                    unavailableReasons: [reason],
                 }),
                 expect.objectContaining({
                     rule: 'PaidContinuousBackup',
@@ -861,6 +867,7 @@ describe('collectDerivedAdvisories parity wiring', () => {
         vi.mocked(analyzeDerivedAdvisories).mockReturnValue({ advisories: [], detectorCoverage: [] });
         const result = await collectDerivedAdvisories(params({ logsClient: undefined }));
         expect(result.metricSource.failures).toEqual([
+            { rule: 'ReservedCapacityCandidate', reason: 'noData', scope: undefined },
             { rule: 'NonThrottlingErrors', reason: 'rbac', scope: undefined },
             { rule: 'ThrottlingByOperation', reason: 'rbac', scope: undefined },
         ]);

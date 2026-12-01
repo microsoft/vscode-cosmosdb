@@ -30,6 +30,7 @@ import {
     type AccountRequestMetricsInput,
     type CrossPartitionInput,
     type ConsistencyReadRuInput,
+    type CostFailureKind,
     type CostSourceStatus,
     type DerivedAdvisory,
     type DerivedAdvisoryRule,
@@ -51,7 +52,7 @@ import { completeDetectorCoverage } from './coverage';
 import { expensiveConsistencyDetector } from './detectors/ExpensiveConsistencyDetector';
 import { hasSingleObservedStoragePartition, hasSingleStoragePartition } from './detectors/storageMath';
 import { analyzeDerivedAdvisories } from './engine';
-import { type CostContext } from './fetchers/costManagement';
+import { classifyCostFailure, type CostContext } from './fetchers/costManagement';
 import {
     fetchConsistencyReadRu,
     fetchCrossPartitionShapes,
@@ -182,12 +183,15 @@ async function mapInBatches<TItem, TResult>(
     return results;
 }
 
-async function capture<T>(work: () => Promise<T>): Promise<CollectResult<T>> {
+async function capture<T>(
+    work: () => Promise<T>,
+    costFailureFor?: (error: unknown) => CostFailureKind,
+): Promise<CollectResult<T> & { costFailure?: CostFailureKind }> {
     const captured = await captureReadDiagnostics(async () => {
         try {
             return { value: await work() };
         } catch (error) {
-            return { reason: classifyUnavailable(error) };
+            return { reason: classifyUnavailable(error), costFailure: costFailureFor?.(error) };
         }
     });
 
@@ -282,8 +286,9 @@ export async function collectDerivedAdvisories(
 
     let rows: InventoryContainerRow[] = [];
     let offers: InventoryThroughputOffer[] = [];
-    const inventory = await capture(() =>
-        getSqlInventoryDetails(cosmosClient, resourceGroup, accountName, isServerless),
+    const inventory = await capture(
+        () => getSqlInventoryDetails(cosmosClient, resourceGroup, accountName, isServerless),
+        classifyCostFailure,
     );
     if (inventory.value) {
         rows = inventory.value.rows;
@@ -357,7 +362,7 @@ export async function collectDerivedAdvisories(
     const scopeProvisionedRuTotal =
         inventory.value?.throughputInventoryComplete !== true || invalidOfferScopes.size > 0
             ? undefined
-            : offerTargets.reduce((sum, offer) => sum + offer.throughputRU, 0);
+            : offerTargets.reduce<number | undefined>((sum, offer) => (sum ?? 0) + offer.throughputRU, undefined);
     if (!isServerless && scopeProvisionedRuTotal === undefined) {
         recordMetricFailure('ReservedCapacityCandidate', inventory, undefined, inventory.reason ?? 'noData');
     }
@@ -902,7 +907,7 @@ export async function collectDerivedAdvisories(
         context: params.costContext,
         accountId,
         inventoryRows: inventory.value?.rows,
-        inventoryFailureReason: inventory.reason,
+        inventoryCostFailure: inventory.costFailure,
         now,
     });
 

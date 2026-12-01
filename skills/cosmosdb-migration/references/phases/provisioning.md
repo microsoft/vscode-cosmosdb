@@ -406,7 +406,8 @@ or manifest fields. Record the deployment outcome and any retry in the existing 
    Check stored object/array nesting against the 128-level limit before serialization.
    Reject items exceeding 2 MiB of UTF-8 JSON before decoding embedded JSON or validating relationships.
 - Resolve each `id` from its typed `identity` or legacy `idTemplate` and the selected identity mapping.
-   Preserve the corresponding source-key values in their separate mapped fields.
+   Preserve the corresponding source-key values in their separate mapped fields unless
+   `identity.sourceKey` is `"rename"`; then preserve the value in `id` without recreating the original source-key property.
    For `{uuid}` fallback entities, generate a valid UUID once and persist it directly
    as the synthetic document's `id` in `sample-data.json`; validation and seeding reuse
    that value. Generate a replacement only during explicit sample-data regeneration.

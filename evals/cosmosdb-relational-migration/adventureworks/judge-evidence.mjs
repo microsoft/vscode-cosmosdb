@@ -4,13 +4,20 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import { markdownSections } from '../../../skills/cosmosdb-migration/scripts/phase-summary.mjs';
+import {
+    auditJudgeEvents as auditEvents,
+    confinedJudgeFile as confinedFile,
+    JudgeEvidenceError,
+    readJudgeText as readText,
+} from '../../packet-judge.mjs';
+
+export { JudgeEvidenceError } from '../../packet-judge.mjs';
 
 export const MAX_EVIDENCE_BYTES = 384_000;
 export const MAX_SCHEMA_DESIGN_EVIDENCE_BYTES = 512_000;
-const MAX_FILE_BYTES = 512_000;
 const migration = '.cosmosdb-migration/';
 const discovery = `${migration}phases/1-discovery/`;
 const assessment = `${migration}phases/2-assessment/`;
@@ -38,13 +45,6 @@ const implementationOnlySections = new Set([
     'configuration and authentication',
     'applied rules',
 ]);
-
-export class JudgeEvidenceError extends Error {
-    constructor(category, message) {
-        super(message);
-        this.category = category;
-    }
-}
 
 export function evidencePhase(stimulus) {
     const phase = stimulus.tags?.scenario === 'inferred-ddl' ? 'inferred-ddl' : stimulus.tags?.phase;
@@ -93,87 +93,6 @@ export function judgeEvidenceGroups(stimulus, config) {
         indices,
         rubric: indices.map((index) => stimulus.rubric[index]),
     }));
-}
-
-function confinedFile(root, path) {
-    if (isAbsolute(path) || path.split(/[\\/]/).some((part) => part === '..' || part === '')) {
-        throw new JudgeEvidenceError('evidence-path', `Unsafe evidence path: ${path}`);
-    }
-    let current = root;
-    for (const part of path.split('/')) {
-        current = join(current, part);
-        if (lstatSync(current).isSymbolicLink()) {
-            throw new JudgeEvidenceError('evidence-path', `Evidence must not follow symlinks: ${path}`);
-        }
-    }
-    const rel = relative(root, realpathSync(current));
-    if (isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`)) {
-        throw new JudgeEvidenceError('evidence-path', `Evidence escapes the application: ${path}`);
-    }
-    return current;
-}
-
-function readText(root, path) {
-    const file = confinedFile(root, path);
-    const stat = lstatSync(file);
-    if (!stat.isFile()) throw new JudgeEvidenceError('evidence-path', `Not an evidence file: ${path}`);
-    if (stat.size > MAX_FILE_BYTES) {
-        throw new JudgeEvidenceError('evidence-too-large', `Evidence file exceeds ${MAX_FILE_BYTES} bytes: ${path}`);
-    }
-    const bytes = readFileSync(file);
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    if (text.includes('\0')) throw new JudgeEvidenceError('evidence-format', `Non-text evidence: ${path}`);
-    return { bytes, text };
-}
-
-function auditEvents(events) {
-    return events.flatMap((event, index) => {
-        const { type, data } = event;
-        if (type === 'tool_call') {
-            const args = data.arguments;
-            if (data.toolName === 'apply_patch') {
-                const text = typeof args === 'string' ? args : JSON.stringify(args);
-                // Preserve executable edits; omit only duplicated migration artifact patch bodies.
-                const paths = [
-                    ...text.matchAll(/\*\*\* (?:Add File|Update File|Delete File|Move to): ([^\r\n\\]+)/g),
-                ].map((match) => match[1]);
-                if (
-                    paths.length &&
-                    paths.every((path) => path.includes('.cosmosdb-migration/') && /\.(?:md|json)$/.test(path))
-                ) {
-                    return [
-                        {
-                            index,
-                            type,
-                            tool: data.toolName,
-                            paths,
-                            argumentsSha256: digest(text),
-                            note: 'Patch body omitted; selected final artifacts are included separately.',
-                        },
-                    ];
-                }
-            }
-            return [{ index, type, tool: data.toolName, arguments: args }];
-        }
-        if (type === 'tool_result') {
-            return [{ index, type, tool: data.toolName, success: data.success }];
-        }
-        if (type === 'skill_activation') {
-            return [
-                {
-                    index,
-                    type,
-                    name: data.name,
-                    path: data.path,
-                    ...(typeof data.content === 'string' ? { contentSha256: digest(data.content) } : {}),
-                },
-            ];
-        }
-        if (['assistant_message', 'error'].includes(type)) {
-            return [{ index, type, data }];
-        }
-        return [];
-    });
 }
 
 export function buildJudgeEvidence(trajectory, stimulus, structuralValidation, scope = 'complete') {

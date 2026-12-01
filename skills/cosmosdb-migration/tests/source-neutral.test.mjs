@@ -457,6 +457,45 @@ test('non-document expiration replays TTL mappings against each referenced sourc
     assert.doesNotThrow(validate);
 });
 
+test('non-document TTL and partition replay resolve legacy columns by name, not field ID', t => {
+    const data = fixture(workspace(t));
+    const dataset = data.inventory.datasets[0];
+    dataset.kind = 'other';
+    const source = data.evidence.documentMappings[0].examples[0].source;
+    data.evidence.documentMappings = [];
+    data.model.containers[0].defaultTtl = -1;
+    const tenant = dataset.fields.find(field => field.id === 'tenant');
+    tenant.id = '$.tenant';
+    data.entity.attributes.find(attribute => attribute.target === 'tenant').source = { table: 'orders', column: 'tenant', type: 'string' };
+    dataset.fields.push({ ...tenant, id: '$.duration', path: [property('duration')], nativeTypes: ['integer'] });
+    const ttl = { target: 'ttl', type: 'integer', source: { table: 'orders', column: 'duration', type: 'integer' } };
+    data.entity.attributes.push(ttl);
+    const target = { domain: 'Orders', container: 'Orders', entity: 'Order' };
+    const mapping = { ...target, target: 'ttl', operation: 'copy', inputs: [{ dataset: 'orders', field: 'duration' }],
+        examples: [30, 10].map(seconds => ({ inputs: [value(seconds)], output: value(seconds) })) };
+    data.evidence.fieldMappings.push(mapping);
+    const cases = [30, 10].map(seconds => ({
+        sources: { orders: { ...source, duration: seconds } }, item: { ...data.item, ttl: seconds }, id: data.item.id,
+    }));
+    data.evidence.identityExamples[0].cases = cases;
+    data.inventory.semantics.push({ id: 'retention', kind: 'expiration', required: true, datasets: ['orders'], expirationBasis: 'fixed' });
+    data.evidence.behaviorDecisions = [{ semantic: 'retention', action: 'preserve', rationale: 'Fixed deadline',
+        implementation: 'Copy remaining duration', examples: [{ ...target, operation: 'ttl-relative', expected: { equivalent: true },
+            input: { backfill: { exampleIndex: 0, lastModifiedSeconds: 100, sourceExpiresAtSeconds: 130 },
+                update: { exampleIndex: 1, lastModifiedSeconds: 120, sourceExpiresAtSeconds: 130 } } }] }];
+    const validate = () => validateMappingEvidence(data.inventory, data.models, data.evidence, new Map([['orders', 'Orders']]));
+    assert.doesNotThrow(validate);
+    cases[1].sources.orders.tenant = 'other';
+    assert.throws(validate, /target route does not match/u);
+    cases[1].sources.orders.tenant = source.tenant;
+
+    ttl.source = { dataset: 'orders', field: 'duration', type: 'integer' };
+    assert.throws(validate, /Unknown source field: orders\.duration/u);
+    ttl.source = { table: 'orders', column: '$.duration', type: 'integer' };
+    mapping.inputs[0].field = '$.duration';
+    assert.throws(validate, /Unknown source field: orders\.\$\.duration/u);
+});
+
 test('non-document expiration binds each source identity and full partition tuple to the claimed target route', t => {
     for (const ttlMode of ['mapped', 'constant', 'inherited']) {
         const data = fixture(workspace(t));

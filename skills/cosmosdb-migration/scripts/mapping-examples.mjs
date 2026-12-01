@@ -3,7 +3,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { encodeSourceIdentity, resolveItemId } from './identity-mapping.mjs';
 import { isPartitionKeyValue, readPartitionKeyValue } from './partition-key-values.mjs';
-import { directIdentityField, entitySource, isFieldPathPrefix, resolveField, sourceRefs, validateFieldPath } from './source-contract.mjs';
+import { directIdentityField, entitySource, isFieldPathPrefix, resolvedSourceRefs, sourceRefs, validateFieldPath } from './source-contract.mjs';
 import { classifyItemIdentity, isValidTtl } from './validate-cosmos-model.mjs';
 
 export const DOCUMENT_MAPPING_VERSION = 5;
@@ -315,19 +315,17 @@ export function executeBehaviorExample(example) {
     throw new Error('Unsupported behavior example; this helper does not execute application hooks');
 }
 
-function replayExpirationMapping(mapping, sources, inventory) {
-    const inputs = mapping.inputs.map(reference => {
-        const source = Object.hasOwn(sources ?? {}, reference.dataset) ? sources[reference.dataset] : undefined;
+function replayExpirationMapping(mapping, references, sources, inventory) {
+    const inputs = references.map(({ dataset, field }) => {
+        const source = Object.hasOwn(sources ?? {}, dataset.id) ? sources[dataset.id] : undefined;
         if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('Expiration evidence requires source records for mapping inputs');
         assertJson(source);
-        const dataset = inventory.datasets.find(entry => entry.id === reference.dataset);
-        if (!dataset) throw new Error('Unknown expiration source dataset');
-        return readFieldValue(source, resolveField(dataset, reference.field).path);
+        return readFieldValue(source, field.path);
     });
     return executeFieldMapping(mapping, inputs, inventory);
 }
 
-function validateExpirationExamples(semantic, examples, inventory, models, evidence) {
+function validateExpirationExamples(semantic, examples, inventory, models, evidence, refsByMapping) {
     if (!['fixed', 'sliding'].includes(semantic.expirationBasis)) throw new Error('Preserved expiration requires a fixed or sliding source deadline');
     const declaredTargets = (evidence.sourceDispositions ?? [])
         .filter(disposition => semantic.datasets.includes(entitySource(disposition)))
@@ -372,7 +370,7 @@ function validateExpirationExamples(semantic, examples, inventory, models, evide
             const override = Object.hasOwn(item, 'ttl');
             if (!documents && (mapping || override)) {
                 if (!mapping) throw new Error('Item ttl is not supported by an executable field mapping');
-                if (!isDeepStrictEqual(replayExpirationMapping(mapping, identityCase.sources, inventory),
+                if (!isDeepStrictEqual(replayExpirationMapping(mapping, refsByMapping.get(mapping), identityCase.sources, inventory),
                     override ? valueState(item.ttl) : missing)) throw new Error('Item ttl does not match the mapping replay for its source inputs');
             }
             const ttl = override ? item.ttl : target.container.defaultTtl;
@@ -382,7 +380,7 @@ function validateExpirationExamples(semantic, examples, inventory, models, evide
             if (!documents) {
                 const replayed = {};
                 for (const fieldMapping of mappings.filter(entry => routeTargets.has(entry.target))) {
-                    const result = replayExpirationMapping(fieldMapping, identityCase.sources, inventory);
+                    const result = replayExpirationMapping(fieldMapping, refsByMapping.get(fieldMapping), identityCase.sources, inventory);
                     if (result.state === 'array') throw new Error('Expiration route mappings must produce JSON values');
                     if (result.state === 'value') Object.defineProperty(replayed, fieldMapping.target, {
                         value: result.value, enumerable: true, writable: true, configurable: true,
@@ -408,12 +406,20 @@ export function validateMappingEvidence(inventory, models, evidence, owners) {
     const expected = new Map(models.flatMap(({ domainName, model }) => model.containers.flatMap(container =>
         container.entities.flatMap(entity => entity.attributes.filter(attribute => attribute.target !== 'id').map(attribute =>
             [JSON.stringify([domainName, container.name, entity.name, attribute.target]), attribute])))));
+    const refsByMapping = new Map();
+    const resolveDataset = id => {
+        const dataset = inventory.datasets.find(entry => entry.id === id);
+        if (!dataset) throw new Error(`Unknown source dataset ID: ${id}`);
+        return dataset;
+    };
     for (const mapping of mappings) {
         const key = JSON.stringify([mapping.domain, mapping.container, mapping.entity, mapping.target]);
         const attribute = expected.get(key);
         if (!attribute) throw new Error('Unknown or duplicate field mapping');
         expected.delete(key);
         if (!isDeepStrictEqual(mapping.inputs, sourceRefs(attribute.source))) throw new Error('Executable mapping inputs differ from target lineage');
+        const references = resolvedSourceRefs(attribute.source, resolveDataset);
+        refsByMapping.set(mapping, references);
         if (!Array.isArray(mapping.examples) || !mapping.examples.length) throw new Error('Every field mapping requires executable examples');
         for (const example of mapping.examples) {
             if (example.inputs?.length !== mapping.inputs.length ||
@@ -426,15 +432,13 @@ export function validateMappingEvidence(inventory, models, evidence, owners) {
             }
             if (output.state === 'array') throw new Error('Traversal states are evidence, not JSON values; use an explicit array envelope');
         }
-        for (const reference of mapping.inputs) {
-            const field = inventory.datasets.find(dataset => dataset.id === reference.dataset)?.fields.find(value => value.id === reference.field);
-            const inputIndex = mapping.inputs.indexOf(reference);
+        for (const [inputIndex, { field }] of references.entries()) {
             if (!mapping.examples.some(example => example.inputs[inputIndex]?.state === 'array' ||
-                (example.inputs[inputIndex]?.state === 'value' && (example.inputs[inputIndex].value !== null || field?.nativeTypes.includes('null'))))) throw new Error('Field mapping requires a present-value example, not only missing/null cases');
-            if (field?.presence !== 'required' && !mapping.examples.some(example => example.inputs.some(input => input.state === 'missing'))) throw new Error('Optional/unknown fields need a missing example');
-            if (field?.nullable !== false && !mapping.examples.some(example => example.inputs.some(input => input.state === 'value' && input.value === null))) throw new Error('Nullable/unknown fields need a null example');
-            if (field?.nativeTypes.some(type => /(?:objectid|decimal128|int64|long|binary|bson)/iu.test(type)) && mapping.operation === 'copy' && attribute.type !== 'object') throw new Error('Native BSON/precision-sensitive values require explicit conversion');
-            if (field?.nativeTypes.length > 1) {
+                (example.inputs[inputIndex]?.state === 'value' && (example.inputs[inputIndex].value !== null || field.nativeTypes.includes('null'))))) throw new Error('Field mapping requires a present-value example, not only missing/null cases');
+            if (field.presence !== 'required' && !mapping.examples.some(example => example.inputs.some(input => input.state === 'missing'))) throw new Error('Optional/unknown fields need a missing example');
+            if (field.nullable !== false && !mapping.examples.some(example => example.inputs.some(input => input.state === 'value' && input.value === null))) throw new Error('Nullable/unknown fields need a null example');
+            if (field.nativeTypes.some(type => /(?:objectid|decimal128|int64|long|binary|bson)/iu.test(type)) && mapping.operation === 'copy' && attribute.type !== 'object') throw new Error('Native BSON/precision-sensitive values require explicit conversion');
+            if (field.nativeTypes.length > 1) {
                 for (const nativeType of field.nativeTypes) {
                     if (!mapping.examples.some(example => example.nativeTypes?.[inputIndex] === nativeType && example.inputs[inputIndex].state === 'value')) throw new Error('Every native variant requires a typed executable example');
                 }
@@ -470,7 +474,7 @@ export function validateMappingEvidence(inventory, models, evidence, owners) {
             const operation = { atomicity: 'partition-batch', expiration: 'ttl-relative' }[semantic.kind];
             if (!operation || !Array.isArray(decision.examples) || !decision.examples.length) throw new Error('Required preservation lacks executable evidence; obtain an explicit replacement/waiver decision rather than claim parity');
             if (semantic.kind === 'expiration') {
-                validateExpirationExamples(semantic, decision.examples, inventory, models, evidence);
+                validateExpirationExamples(semantic, decision.examples, inventory, models, evidence, refsByMapping);
             } else {
                 for (const example of decision.examples) {
                     const actual = executeBehaviorExample(example);

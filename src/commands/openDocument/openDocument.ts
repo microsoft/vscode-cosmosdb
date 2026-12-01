@@ -5,19 +5,19 @@
 
 import { type IActionContext } from '@microsoft/vscode-azext-utils';
 import { AzExtResourceType } from '@microsoft/vscode-azureresources-api';
-import { ViewColumn } from 'vscode';
-import { DocumentFileDescriptor } from '../../docdb/fs/DocumentFileDescriptor';
-import { createNoSqlQueryConnection } from '../../docdb/utils/NoSqlQueryConnection';
-import { ext } from '../../extensionVariables';
-import { type DocumentDBItemResourceItem } from '../../tree/docdb/DocumentDBItemResourceItem';
+import * as vscode from 'vscode';
+import { createNoSqlQueryConnection } from '../../cosmosdb/NoSqlQueryConnection';
+import { DocumentTab } from '../../panels/DocumentTab';
+import { type CosmosDBItemResourceItem } from '../../tree/cosmosdb/CosmosDBItemResourceItem';
 import { pickAppResource } from '../../utils/pickItem/pickAppResource';
-import { DocumentsViewController } from '../../webviews/mongoClusters/documentView/documentsViewController';
+import { countExperienceUsageForSurvey } from '../../utils/survey';
+import { ExperienceKind, UsageImpact } from '../../utils/surveyTypes';
 
-export async function openDocumentDBItem(context: IActionContext, node?: DocumentDBItemResourceItem): Promise<void> {
+export async function cosmosDBOpenItem(context: IActionContext, node?: CosmosDBItemResourceItem): Promise<void> {
     if (!node) {
-        node = await pickAppResource<DocumentDBItemResourceItem>(context, {
+        node = await pickAppResource<CosmosDBItemResourceItem>(context, {
             type: [AzExtResourceType.AzureCosmosDb],
-            expectedChildContextValue: ['treeItem.document'],
+            expectedChildContextValue: ['treeItem.item'],
         });
     }
 
@@ -27,41 +27,13 @@ export async function openDocumentDBItem(context: IActionContext, node?: Documen
 
     context.telemetry.properties.experience = node.experience.api;
 
-    const fsNode = new DocumentFileDescriptor(
-        node.id,
-        node.experience,
-        createNoSqlQueryConnection(node.model),
-        node.model.container.partitionKey,
-        node.model.item,
+    DocumentTab.render(
+        createNoSqlQueryConnection(node),
+        'edit',
+        node.documentId ?? node.model.item,
+        vscode.ViewColumn.Active,
     );
-    // Clear un-uploaded local changes to the document before opening https://github.com/microsoft/vscode-cosmosdb/issues/1619
-    ext.fileSystem.fireChangedEvent(fsNode);
-    await ext.fileSystem.showTextDocument(fsNode);
-}
 
-export function openMongoDocumentView(
-    _context: IActionContext,
-    props: {
-        id: string;
-
-        clusterId: string;
-        databaseName: string;
-        collectionName: string;
-        documentId: string;
-
-        mode: string;
-    },
-): void {
-    const view = new DocumentsViewController({
-        id: props.id,
-
-        clusterId: props.clusterId,
-        databaseName: props.databaseName,
-        collectionName: props.collectionName,
-        documentId: props.documentId,
-
-        mode: props.mode,
-    });
-
-    view.revealToForeground(ViewColumn.Active);
+    const experienceKind = ExperienceKind.NoSQL;
+    countExperienceUsageForSurvey(experienceKind, UsageImpact.Low);
 }

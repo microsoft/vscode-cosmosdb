@@ -4,27 +4,35 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { type Experience } from '../../AzureDBExperiences';
-import { type CosmosDBTreeElement } from '../CosmosDBTreeElement';
-import { DocumentDBContainerResourceItem } from '../docdb/DocumentDBContainerResourceItem';
-import { type DocumentDBContainerModel } from '../docdb/models/DocumentDBContainerModel';
+import { CosmosDBContainerResourceItem } from '../cosmosdb/CosmosDBContainerResourceItem';
+import { type CosmosDBContainerModel } from '../cosmosdb/models/CosmosDBContainerModel';
+import { type TreeElement } from '../TreeElement';
 import { NoSqlItemsResourceItem } from './NoSqlItemsResourceItem';
+import { NoSqlQueryEditorResourceItem } from './NoSqlQueryEditorResourceItem';
 import { NoSqlStoredProceduresResourceItem } from './NoSqlStoredProceduresResourceItem';
 import { NoSqlTriggersResourceItem } from './NoSqlTriggersResourceItem';
 
-export class NoSqlContainerResourceItem extends DocumentDBContainerResourceItem {
-    constructor(model: DocumentDBContainerModel, experience: Experience) {
+export class NoSqlContainerResourceItem extends CosmosDBContainerResourceItem {
+    constructor(model: CosmosDBContainerModel, experience: Experience) {
         super(model, experience);
     }
 
-    protected getChildrenTriggersImpl(): Promise<CosmosDBTreeElement | undefined> {
+    async getChildren(): Promise<TreeElement[]> {
+        const items = await super.getChildren();
+        const queryEditor = new NoSqlQueryEditorResourceItem({ ...this.model }, this.experience);
+
+        return [queryEditor, ...items];
+    }
+
+    protected getChildrenTriggersImpl(): Promise<TreeElement | undefined> {
         return Promise.resolve(new NoSqlTriggersResourceItem({ ...this.model }, this.experience));
     }
 
-    protected getChildrenStoredProceduresImpl(): Promise<CosmosDBTreeElement | undefined> {
+    protected getChildrenStoredProceduresImpl(): Promise<TreeElement | undefined> {
         return Promise.resolve(new NoSqlStoredProceduresResourceItem({ ...this.model }, this.experience));
     }
 
-    protected getChildrenItemsImpl(): Promise<CosmosDBTreeElement | undefined> {
+    protected getChildrenItemsImpl(): Promise<TreeElement | undefined> {
         return Promise.resolve(new NoSqlItemsResourceItem({ ...this.model }, this.experience));
     }
 }

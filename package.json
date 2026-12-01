@@ -1,1262 +1,1733 @@
 {
-    "name": "vscode-cosmosdb",
-    "version": "0.25.1-alpha",
-    "aiKey": "0c6ae279ed8443289764825290e4f9e2-1a736e7c-1324-4338-be46-fc2a58ae4d14-7255",
-    "publisher": "ms-azuretools",
-    "displayName": "Azure Databases",
-    "description": "Connect to MongoDB, Mongo Clusters, CosmosDB and other databases in and outside of Azure, inspect and edit your data and run powerful queries with the visual query editor.",
-    "enableMongoClusters": true,
-    "engines": {
-        "vscode": "^1.82.0"
-    },
-    "galleryBanner": {
-        "color": "#3c3c3c",
-        "theme": "dark"
-    },
-    "icon": "resources/databases.png",
-    "categories": [
-        "Azure",
-        "Data Science"
-    ],
-    "keywords": [
-        "Cosmos DB",
-        "DocumentDB",
-        "MongoDB",
-        "PostgreSQL",
-        "Database"
-    ],
-    "preview": true,
-    "homepage": "https://github.com/microsoft/vscode-cosmosdb/blob/main/README.md",
-    "bugs": {
-        "url": "https://github.com/microsoft/vscode-cosmosdb/issues"
-    },
-    "license": "SEE LICENSE IN LICENSE.md",
-    "repository": {
-        "type": "git",
-        "url": "https://github.com/microsoft/vscode-cosmosdb"
-    },
-    "main": "./main",
-    "activationEvents": [
-        "onFileSystem:azureDatabases",
-        "onView:azureWorkspace"
-    ],
-    "scripts": {
-        "build": "tsc",
-        "clean": "git clean -dfx",
-        "compile": "tsc -watch",
-        "package": "run-script-os",
-        "package:win32": "npm run webpack-prod && cd dist && npm pkg delete \"scripts.vscode:prepublish\" && npx vsce package --no-dependencies --out ../%npm_package_name%-%npm_package_version%.vsix",
-        "package:default": "npm run webpack-prod && cd dist && npm pkg delete \"scripts.vscode:prepublish\" && npx vsce package --no-dependencies --out ../${npm_package_name}-${npm_package_version}.vsix",
-        "lint": "eslint --quiet --ext .ts --ext .tsx .",
-        "lint-fix": "eslint --ext .ts --ext .tsx . --fix",
-        "prettier": "prettier -c \"src/**/*.@(js|ts|jsx|tsx)\" \"test/**/*.@(js|ts|jsx|tsx)\"",
-        "prettier-fix": "prettier -w \"src/**/*.@(js|ts|jsx|tsx)\" \"test/**/*.@(js|ts|jsx|tsx)\"",
-        "pretest": "npm run build",
-        "test": "vscode-test",
-        "jesttest": "jest",
-        "update-grammar": "antlr4ts -visitor ./grammar/mongo.g4 -o ./src/mongo/grammar",
-        "webpack-dev": "rimraf ./dist && npm run webpack-dev-ext && npm run webpack-dev-wv",
-        "webpack-prod": "rimraf ./dist && npm run webpack-prod-ext && npm run webpack-prod-wv",
-        "webpack-dev-ext": "webpack --mode development --config ./webpack.config.ext.js",
-        "webpack-dev-wv": "webpack --mode development --config ./webpack.config.views.js",
-        "webpack-prod-ext": "webpack --mode production --config ./webpack.config.ext.js",
-        "webpack-prod-wv": "webpack --mode production --config ./webpack.config.views.js",
-        "watch:ext": "webpack --mode development --config ./webpack.config.ext.js --watch",
-        "watch:views": "webpack serve --mode development --config ./webpack.config.views.js",
-        "resapi.resetall": "rimraf out node_modules dist && npm install && npm run resapi.link",
-        "resapi.link": "npm link @microsoft/vscode-azureresources-api"
-    },
-    "devDependencies": {
-        "@microsoft/vscode-azext-dev": "^2.0.4",
-        "@pmmmwh/react-refresh-webpack-plugin": "^0.5.15",
-        "@swc/cli": "^0.5.1",
-        "@swc/core": "^1.7.36",
-        "@swc/jest": "^0.2.36",
-        "@types/documentdb": "^1.10.13",
-        "@types/fs-extra": "^11.0.4",
-        "@types/gulp": "^4.0.17",
-        "@types/jest": "^29.5.13",
-        "@types/lodash.debounce": "^4.0.9",
-        "@types/lodash.omit": "^4.5.9",
-        "@types/mocha": "^10.0.9",
-        "@types/node": "^18.19.57",
-        "@types/pg": "^8.11.10",
-        "@types/react": "^18.3.11",
-        "@types/react-dom": "^18.3.1",
-        "@types/uuid": "^10.0.0",
-        "@types/vscode": "1.82.0",
-        "@types/vscode-webview": "^1.57.5",
-        "@typescript-eslint/eslint-plugin": "^8.10.0",
-        "@typescript-eslint/parser": "^8.10.0",
-        "@vscode/test-cli": "^0.0.10",
-        "@vscode/test-electron": "^2.4.1",
-        "@vscode/vsce": "~2.32.0",
-        "antlr4ts-cli": "^0.5.0-alpha.4",
-        "copy-webpack-plugin": "^12.0.2",
-        "css-loader": "^7.1.2",
-        "eslint": "^8.57.1",
-        "eslint-plugin-import": "^2.31.0",
-        "eslint-plugin-jest": "^28.8.3",
-        "eslint-plugin-license-header": "^0.6.1",
-        "eslint-plugin-mocha": "^10.5.0",
-        "glob": "^7.2.3",
-        "jest": "^29.7.0",
-        "jest-mock-vscode": "^2.1.1",
-        "mocha": "^10.7.3",
-        "mocha-junit-reporter": "^2.2.1",
-        "mocha-multi-reporters": "^1.5.1",
-        "monaco-editor-webpack-plugin": "^7.1.0",
-        "prettier": "^3.3.3",
-        "prettier-plugin-organize-imports": "^4.1.0",
-        "react": "^18.3.1",
-        "react-dom": "^18.3.1",
-        "react-refresh": "^0.14.2",
-        "rimraf": "^5.0.10",
-        "run-script-os": "^1.1.6",
-        "sass": "~1.79.6",
-        "sass-loader": "^16.0.2",
-        "style-loader": "^4.0.0",
-        "swc-loader": "^0.2.6",
-        "terser-webpack-plugin": "^5.3.10",
-        "ts-jest": "^29.2.5",
-        "ts-node": "^10.9.2",
-        "typescript": "^5.6.2",
-        "webpack": "^5.95.0",
-        "webpack-bundle-analyzer": "^4.10.2",
-        "webpack-cli": "^5.1.4",
-        "webpack-dev-server": "^5.1.0"
-    },
-    "dependencies": {
-        "@azure/arm-cosmosdb": "16.0.0-beta.7",
-        "@azure/arm-resources": "^5.2.0",
-        "@azure/arm-postgresql": "^6.1.0",
-        "@azure/arm-postgresql-flexible": "^7.1.0",
-        "@azure/cosmos": "^4.1.1",
-        "@fluentui/react-components": "^9.56.2",
-        "@fluentui/react-icons": "^2.0.265",
-        "@microsoft/vscode-azext-azureauth": "^2.5.0",
-        "@microsoft/vscode-azext-azureutils": "^3.1.2",
-        "@microsoft/vscode-azext-utils": "^2.5.10",
-        "@microsoft/vscode-azureresources-api": "2.3.2",
-        "@monaco-editor/react": "^4.6.0",
-        "@prantlf/jsonlint": "^16.0.0",
-        "@tanstack/react-query": "^5.59.15",
-        "@trpc/client": "11.0.0-rc.566",
-        "@trpc/server": "11.0.0-rc.566",
-        "allotment": "^1.20.2",
-        "antlr4ts": "^0.4.1-alpha.0",
-        "bson": "^6.8.0",
-        "denque": "^2.1.0",
-        "fs-extra": "^8.0.0",
-        "lodash.debounce": "^4.0.8",
-        "lodash.isequal": "^4.5.0",
-        "lodash.merge": "^4.6.2",
-        "lodash.omit": "^4.5.0",
-        "monaco-editor": "~0.51.0",
-        "mongodb": "^6.9.0",
-        "pg": "^8.13.0",
-        "pg-connection-string": "^2.7.0",
-        "pg-structure": "^7.15.3",
-        "react-hotkeys-hook": "^4.6.1",
-        "semver": "^7.6.3",
-        "slickgrid-react": "~5.8.0",
-        "uuid": "^10.0.0",
-        "vscode-json-languageservice": "^5.4.1",
-        "vscode-languageclient": "^6.1.4",
-        "vscode-languageserver": "^6.1.1",
-        "vscode-languageserver-textdocument": "^1.0.12",
-        "vscode-nls": "^4.0.0",
-        "vscode-uri": "^3.0.8",
-        "zod": "^3.23.8"
-    },
-    "extensionDependencies": [
-        "ms-azuretools.vscode-azureresourcegroups"
-    ],
-    "contributes": {
-        "x-azResources": {
-            "azure": {
-                "branches": [
-                    {
-                        "type": "AzureCosmosDb"
-                    },
-                    {
-                        "type": "PostgresqlServersStandard"
-                    },
-                    {
-                        "type": "PostgresqlServersFlexible"
-                    },
-                    {
-                        "type": "MongoClusters"
-                    }
-                ]
-            },
-            "workspace": {
-                "branches": [
-                    {
-                        "type": "ms-azuretools.vscode-cosmosdb"
-                    }
-                ],
-                "resources": true
-            },
-            "commands": [
-                {
-                    "command": "azureDatabases.createServer",
-                    "title": "Create Database Server...",
-                    "type": "microsoft.documentdb/databaseaccounts",
-                    "detail": "SQL or NoSQL databases for your web apps."
-                }
-            ],
-            "activation": {
-                "onResolve": [
-                    "microsoft.documentdb/databaseaccounts",
-                    "microsoft.dbforpostgresql/servers",
-                    "microsoft.dbforpostgresql/flexibleservers",
-                    "microsoft.documentdb/mongoclusters"
-                ]
-            }
-        },
-        "languages": [
-            {
-                "id": "mongo",
-                "aliases": [
-                    "Mongo Scrapbook",
-                    "mongo"
-                ],
-                "extensions": [
-                    ".mongo"
-                ],
-                "firstLine": "^#!/.*\\bmongo*\\b",
-                "configuration": "./grammar/configuration.json"
-            },
-            {
-                "id": "postgres",
-                "aliases": [
-                    "PostgreSQL"
-                ],
-                "extensions": [
-                    ".psql"
-                ]
-            },
-            {
-                "id": "nosql",
-                "aliases": [
-                    "Cosmos NoSQL",
-                    "nosql"
-                ],
-                "extensions": [
-                    ".nosql"
-                ]
-            }
-        ],
-        "grammars": [
-            {
-                "language": "mongo",
-                "scopeName": "source.mongo.js",
-                "path": "./grammar/JavaScript.tmLanguage.json"
-            },
-            {
-                "scopeName": "source.mongo.js.regexp",
-                "path": "./grammar/Regular Expressions (JavaScript).tmLanguage"
-            }
-        ],
-        "commands": [
-            {
-                "category": "Azure Databases",
-                "command": "azureDatabases.createServer",
-                "title": "Create Server...",
-                "icon": "$(add)"
-            },
-            {
-                "category": "Azure Databases",
-                "command": "azureDatabases.refresh",
-                "title": "Refresh",
-                "icon": "$(refresh)"
-            },
-            {
-                "category": "Azure Databases",
-                "command": "azureDatabases.reportIssue",
-                "title": "Report Issue..."
-            },
-            {
-                "category": "Azure Databases",
-                "command": "azureDatabases.update",
-                "title": "Update to Cloud",
-                "icon": "$(cloud-upload)"
-            },
-            {
-                "//": "Databases FileSystem",
-                "category": "Azure Databases",
-                "command": "azureDatabases.fs.save",
-                "title": "Upload to Cloud",
-                "icon": "$(cloud-upload)"
-            },
-            {
-                "//": "Databases FileSystem",
-                "category": "Azure Databases",
-                "command": "azureDatabases.fs.revert",
-                "title": "Revert",
-                "icon": "$(refresh)"
-            },
-            {
-                "category": "Cosmos DB",
-                "command": "cosmosDB.newConnection",
-                "title": "New Connection...",
-                "icon": "$(plug)"
-            },
-            {
-                "category": "Cosmos DB",
-                "command": "cosmosDB.removeConnection",
-                "title": "Remove Connection..."
-            },
-            {
-                "category": "Cosmos DB",
-                "command": "cosmosDB.newEmulatorConnection",
-                "title": "New Emulator Connection..."
-            },
-            {
-                "category": "Cosmos DB",
-                "command": "cosmosDB.copyConnectionString",
-                "title": "Copy Connection String"
-            },
-            {
-                "category": "Cosmos DB",
-                "command": "cosmosDB.deleteAccount",
-                "title": "Delete Account..."
-            },
-            {
-                "category": "Cosmos DB",
-                "command": "cosmosDB.createDatabase",
-                "title": "Create Database..."
-            },
-            {
-                "category": "Graph (Gremlin)",
-                "command": "cosmosDB.createGraph",
-                "title": "Create Graph..."
-            },
-            {
-                "category": "Graph (Gremlin)",
-                "command": "cosmosDB.deleteGraph",
-                "title": "Delete Graph..."
-            },
-            {
-                "category": "Graph (Gremlin)",
-                "command": "cosmosDB.openGraphExplorer",
-                "title": "Open Graph Explorer"
-            },
-            {
-                "category": "NoSQL",
-                "command": "cosmosDB.createDocDBContainer",
-                "title": "Create Container..."
-            },
-            {
-                "category": "NoSQL",
-                "command": "cosmosDB.deleteDocDBContainer",
-                "title": "Delete Container..."
-            },
-            {
-                "category": "NoSQL",
-                "command": "cosmosDB.deleteDatabase",
-                "title": "Delete Database..."
-            },
-            {
-                "category": "NoSQL",
-                "command": "cosmosDB.createDocDBDocument",
-                "title": "Create Document..."
-            },
-            {
-                "category": "NoSQL",
-                "command": "cosmosDB.openDocument",
-                "title": "Open Document"
-            },
-            {
-                "category": "NoSQL",
-                "command": "cosmosDB.deleteDocDBDocument",
-                "title": "Delete Document..."
-            },
-            {
-                "category": "NoSQL",
-                "command": "cosmosDB.createDocDBStoredProcedure",
-                "title": "Create Stored Procedure..."
-            },
-            {
-                "category": "NoSQL",
-                "command": "cosmosDB.openStoredProcedure",
-                "title": "Open Stored Procedure"
-            },
-            {
-                "category": "NoSQL",
-                "command": "cosmosDB.executeDocDBStoredProcedure",
-                "title": "Execute Stored Procedure..."
-            },
-            {
-                "category": "NoSQL",
-                "command": "cosmosDB.deleteDocDBStoredProcedure",
-                "title": "Delete Stored Procedure..."
-            },
-            {
-                "category": "NoSQL",
-                "command": "cosmosDB.createDocDBTrigger",
-                "title": "Create Trigger..."
-            },
-            {
-                "category": "NoSQL",
-                "command": "cosmosDB.openTrigger",
-                "title": "Open Trigger"
-            },
-            {
-                "category": "NoSQL",
-                "command": "cosmosDB.deleteDocDBTrigger",
-                "title": "Delete Trigger..."
-            },
-            {
-                "category": "NoSQL",
-                "command": "cosmosDB.viewDocDBContainerOffer",
-                "title": "View Container Offer"
-            },
-            {
-                "category": "NoSQL",
-                "command": "cosmosDB.viewDocDBDatabaseOffer",
-                "title": "View Database Offer"
-            },
-            {
-                "//": "NoSQL Scrapbook",
-                "category": "NoSQL",
-                "command": "cosmosDB.writeNoSqlQuery",
-                "title": "Open Query Scrapbook"
-            },
-            {
-                "//": "NoSQL Scrapbook",
-                "category": "NoSQL",
-                "command": "cosmosDB.connectNoSqlContainer",
-                "title": "Connect to NoSQL container",
-                "when": "false"
-            },
-            {
-                "//": "NoSQL Scrapbook",
-                "category": "NoSQL",
-                "command": "cosmosDB.executeNoSqlQuery",
-                "title": "Execute NoSQL Query",
-                "when": "false"
-            },
-            {
-                "//": "NoSQL Scrapbook",
-                "category": "NoSQL",
-                "command": "cosmosDB.getNoSqlQueryPlan",
-                "title": "Get NoSQL Query Plan",
-                "when": "false"
-            },
-            {
-                "category": "NoSQL",
-                "command": "cosmosDB.openNoSqlQueryEditor",
-                "title": "Open Query Editor"
-            },
-            {
-                "category": "NoSQL",
-                "command": "cosmosDB.importDocument",
-                "title": "Import Document into a Container..."
-            },
-            {
-                "category": "PostgreSQL",
-                "command": "postgreSQL.configureFirewall",
-                "title": "Configure Firewall"
-            },
-            {
-                "category": "PostgreSQL",
-                "command": "postgreSQL.connectDatabase",
-                "title": "Connect to Database..."
-            },
-            {
-                "category": "PostgreSQL",
-                "command": "postgreSQL.copyConnectionString",
-                "title": "Copy Connection String"
-            },
-            {
-                "category": "PostgreSQL",
-                "command": "postgreSQL.createDatabase",
-                "title": "Create Database..."
-            },
-            {
-                "category": "PostgreSQL",
-                "command": "postgreSQL.createFunctionQuery",
-                "title": "Create Function Query..."
-            },
-            {
-                "category": "PostgreSQL",
-                "command": "postgreSQL.createStoredProcedureQuery",
-                "title": "Create Stored Procedure Query..."
-            },
-            {
-                "category": "PostgreSQL",
-                "command": "postgreSQL.deleteDatabase",
-                "title": "Delete Database..."
-            },
-            {
-                "category": "PostgreSQL",
-                "command": "postgreSQL.deleteFunction",
-                "title": "Delete Function..."
-            },
-            {
-                "category": "PostgreSQL",
-                "command": "postgreSQL.deleteServer",
-                "title": "Delete Server..."
-            },
-            {
-                "category": "PostgreSQL",
-                "command": "postgreSQL.detachServer",
-                "title": "Detach Server..."
-            },
-            {
-                "category": "PostgreSQL",
-                "command": "postgreSQL.deleteStoredProcedure",
-                "title": "Delete Stored Procedure..."
-            },
-            {
-                "category": "PostgreSQL",
-                "command": "postgreSQL.deleteTable",
-                "title": "Delete Table..."
-            },
-            {
-                "category": "PostgreSQL",
-                "command": "postgreSQL.enterCredentials",
-                "title": "Enter Server Credentials"
-            },
-            {
-                "category": "PostgreSQL",
-                "command": "postgreSQL.executeQuery",
-                "title": "Execute Query..."
-            },
-            {
-                "category": "PostgreSQL",
-                "command": "postgreSQL.openFunction",
-                "title": "Open Function"
-            },
-            {
-                "category": "PostgreSQL",
-                "command": "postgreSQL.openStoredProcedure",
-                "title": "Open Stored Procedure"
-            },
-            {
-                "category": "PostgreSQL",
-                "command": "postgreSQL.showPasswordlessWiki",
-                "title": "Learn more about authenticating with Azure Active Directory",
-                "icon": "$(warning)"
-            },
-            {
-                "//": "Mongo DB|Cluster Scrapbook Connect Database",
-                "category": "MongoDB Clusters",
-                "command": "cosmosDB.connectMongoDB",
-                "title": "Connect to this database"
-            },
-            {
-                "//": "Mongo DB|Cluster Scrapbook Execute All Commands",
-                "category": "MongoDB Clusters",
-                "command": "cosmosDB.executeAllMongoCommands",
-                "title": "Execute All MongoDB Commands"
-            },
-            {
-                "//": "Mongo DB|Cluster Scrapbook Execute Command",
-                "category": "MongoDB Clusters",
-                "command": "cosmosDB.executeMongoCommand",
-                "title": "Execute MongoDB Command"
-            },
-            {
-                "//": "Mongo DB|Cluster Scrapbook New Scrapbook",
-                "category": "MongoDB Clusters",
-                "command": "cosmosDB.newMongoScrapbook",
-                "title": "New Mongo Scrapbook",
-                "icon": "$(new-file)"
-            },
-            {
-                "category": "MongoDB Clusters",
-                "command": "command.mongoClusters.dropCollection",
-                "title": "Delete Collection..."
-            },
-            {
-                "category": "MongoDB Clusters",
-                "command": "command.mongoClusters.dropDatabase",
-                "title": "Delete Database..."
-            },
-            {
-                "category": "MongoDB Clusters",
-                "command": "command.mongoClusters.createCollection",
-                "title": "Create Collection..."
-            },
-            {
-                "category": "MongoDB Clusters",
-                "command": "command.mongoClusters.importDocuments",
-                "title": "Import Documents into Collection..."
-            },
-            {
-                "category": "MongoDB Clusters",
-                "command": "command.mongoClusters.exportDocuments",
-                "title": "Export Documents from Collection..."
-            },
-            {
-                "category": "MongoDB Clusters",
-                "command": "command.mongoClusters.createDocument",
-                "title": "Create Document..."
-            },
-            {
-                "category": "MongoDB Clusters",
-                "command": "command.mongoClusters.launchShell",
-                "title": "Launch Shell"
-            },
-            {
-                "category": "MongoDB Clusters",
-                "command": "command.mongoClusters.containerView.open",
-                "title": "Open Collection"
-            }
-        ],
-        "submenus": [
-            {
-                "id": "azureDatabases.submenus.workspaceActions",
-                "label": "Azure Databases",
-                "icon": {
-                    "dark": "resources/databases.png",
-                    "light": "resources/databases.png"
-                }
-            },
-            {
-                "id": "azureDatabases.submenus.mongo.database.scrapbook",
-                "label": "Mongo Scrapbook"
-            },
-            {
-                "id": "azureDatabases.submenus.mongo.collection.scrapbook",
-                "label": "Mongo Scrapbook"
-            }
-        ],
-        "menus": {
-            "azureDatabases.submenus.workspaceActions": [
-                {
-                    "command": "cosmosDB.newConnection",
-                    "group": "1_newConnection@1"
-                }
-            ],
-            "azureDatabases.submenus.mongo.database.scrapbook": [
-                {
-                    "//": "[Database] Mongo DB|Cluster Scrapbook New",
-                    "command": "cosmosDB.newMongoScrapbook",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]database(?![a-z.\\/])/i && viewItem =~ /experience[.](mongocluster|mongodb)/i",
-                    "group": "1@1"
-                },
-                {
-                    "//": "[Database] Mongo DB|Cluster Scrapbook Connect",
-                    "command": "cosmosDB.connectMongoDB",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]database(?![a-z.\\/])/i && viewItem =~ /experience[.](mongocluster|mongodb)/i",
-                    "group": "1@2"
-                }
-            ],
-            "azureDatabases.submenus.mongo.collection.scrapbook": [
-                {
-                    "//": "[Collection] Mongo DB|Cluster Scrapbook New",
-                    "command": "cosmosDB.newMongoScrapbook",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]collection(?![a-z.\\/])/i && viewItem =~ /experience[.](mongocluster|mongodb)/i",
-                    "group": "1@1"
-                },
-                {
-                    "//": "[Collection] Mongo DB|Cluster Scrapbook Connect",
-                    "command": "cosmosDB.connectMongoDB",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]collection(?![a-z.\\/])/i && viewItem =~ /experience[.](mongocluster|mongodb)/i",
-                    "group": "1@2"
-                }
-            ],
-            "view/title": [
-                {
-                    "submenu": "azureDatabases.submenus.workspaceActions",
-                    "when": "view == azureWorkspace",
-                    "group": "navigation@6"
-                }
-            ],
-            "editor/context": [
-                {
-                    "command": "azureDatabases.update",
-                    "when": "resourceFilename==cosmos-result.json"
-                },
-                {
-                    "command": "azureDatabases.update",
-                    "when": "resourceFilename=~/(.*cosmos-document[.]json)/"
-                },
-                {
-                    "command": "azureDatabases.update",
-                    "when": "resourceFilename=~/(.*cosmos-collection[.]json)/"
-                },
-                {
-                    "command": "azureDatabases.update",
-                    "when": "resourceFilename=~/(.*cosmos-stored-procedure[.]js)/"
-                },
-                {
-                    "command": "cosmosDB.executeAllMongoCommands",
-                    "when": "resourceLangId==mongo"
-                },
-                {
-                    "command": "cosmosDB.executeMongoCommand",
-                    "when": "resourceLangId==mongo"
-                },
-                {
-                    "command": "cosmosDB.importDocument",
-                    "when": "resourceLangId==json"
-                },
-                {
-                    "command": "postgreSQL.connectDatabase",
-                    "when": "resourceLangId==postgres"
-                }
-            ],
-            "editor/title": [
-                {
-                    "command": "azureDatabases.update",
-                    "when": "resourceFilename==cosmos-result.json",
-                    "group": "navigation"
-                },
-                {
-                    "command": "azureDatabases.fs.save",
-                    "when": "resourceFilename=~/(.*cosmos-document[.]json)(?![a-z])/i",
-                    "group": "navigation"
-                },
-                {
-                    "command": "azureDatabases.fs.save",
-                    "when": "resourceFilename=~/(.*cosmos-collection[.]json)(?![a-z])/i",
-                    "group": "navigation"
-                },
-                {
-                    "command": "azureDatabases.fs.save",
-                    "when": "resourceFilename=~/(.*cosmos-stored-procedure[.]js)(?![a-z])/i",
-                    "group": "navigation"
-                },
-                {
-                    "command": "azureDatabases.fs.revert",
-                    "when": "resourceFilename=~/(.*cosmos-document[.]json)(?![a-z])/i",
-                    "group": "navigation"
-                },
-                {
-                    "command": "azureDatabases.fs.revert",
-                    "when": "resourceFilename=~/(.*cosmos-collection[.]json)(?![a-z])/i",
-                    "group": "navigation"
-                },
-                {
-                    "command": "azureDatabases.fs.revert",
-                    "when": "resourceFilename=~/(.*cosmos-stored-procedure[.]js)(?![a-z])/i",
-                    "group": "navigation"
-                }
-            ],
-            "view/item/context": [
-                {
-                    "command": "azureDatabases.createServer",
-                    "when": "view == azureResourceGroups && viewItem =~ /(AzureCosmosDb|PostgreSqlServers(Standard|Flexible))/i && viewItem =~ /azureResourceTypeGroup/i",
-                    "group": "1@1"
-                },
-                {
-                    "//": "[Account] (Postgres) Create Database",
-                    "command": "postgreSQL.createDatabase",
-                    "when": "view =~ /(azureResourceGroups|Workspace|azureFocusView)/ && viewItem =~ /postgresServer(?=[a-z])/i",
-                    "group": "1@1"
-                },
-                {
-                    "//": "[Account] (Postgres) Delete Account",
-                    "command": "postgreSQL.deleteServer",
-                    "when": "view =~ /azure(ResourceGroups|FocusView)/ && viewItem =~ /postgresServer(?![a-z])/i",
-                    "group": "1@2"
-                },
-                {
-                    "//": "[Account] (Postgres) Detached Account",
-                    "command": "postgreSQL.detachServer",
-                    "when": "view =~ /azureWorkspace/ && viewItem == postgresServerAttached",
-                    "group": "1@2"
-                },
-                {
-                    "//": "[Account] (Postgres) Refresh",
-                    "command": "azureDatabases.refresh",
-                    "when": "view =~ /azureWorkspace/ && viewItem == postgresServerAttached",
-                    "group": "2@1"
-                },
-                {
-                    "//": "[Database] (Postgres) Connect to Database",
-                    "command": "postgreSQL.connectDatabase",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /postgresDatabase(?![a-z])/i",
-                    "group": "1@1"
-                },
-                {
-                    "//": "[Database] (Postgres) Password warning",
-                    "command": "postgreSQL.showPasswordlessWiki",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /postgresDatabase(?![a-z])/i && viewItem =~ /usesPassword/i",
-                    "group": "inline"
-                },
-                {
-                    "//": "[Database] (Postgres) Delete Database",
-                    "command": "postgreSQL.deleteDatabase",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /postgresDatabase(?![a-z])/i",
-                    "group": "1@2"
-                },
-                {
-                    "//": "[Database] (Postgres) Copy connection string",
-                    "command": "postgreSQL.copyConnectionString",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /postgresDatabase(?![a-z])/i",
-                    "group": "2@1"
-                },
-                {
-                    "//": "[Database] (Postgres) Refresh",
-                    "command": "azureDatabases.refresh",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /postgresDatabase(?![a-z])/i",
-                    "group": "3@1"
-                },
-                {
-                    "//": "[Table] (Postgres) Refresh (?)",
-                    "command": "azureDatabases.refresh",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem == postgresTables",
-                    "group": "1@1"
-                },
-                {
-                    "//": "[Table] (Postgres) Delete Table",
-                    "command": "postgreSQL.deleteTable",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem == postgresTable",
-                    "group": "1@2"
-                },
-                {
-                    "//": "[Functions] (Postgres) Create Function",
-                    "command": "postgreSQL.createFunctionQuery",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem == postgresFunctions",
-                    "group": "1@1"
-                },
-                {
-                    "//": "[Functions] (Postgres) Delete Function",
-                    "command": "postgreSQL.deleteFunction",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem == postgresFunction",
-                    "group": "1@2"
-                },
-                {
-                    "//": "[Functions] (Postgres) Refresh",
-                    "command": "azureDatabases.refresh",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem == postgresFunctions",
-                    "group": "2@1"
-                },
-                {
-                    "//": "[Stored Procedure] (Postgres) Create Stored Procedure",
-                    "command": "postgreSQL.createStoredProcedureQuery",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem == postgresStoredProcedures",
-                    "group": "1@1"
-                },
-                {
-                    "//": "[Stored Procedure] (Postgres) Delete Stored Procedure",
-                    "command": "postgreSQL.deleteStoredProcedure",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem == postgresStoredProcedure",
-                    "group": "1@2"
-                },
-                {
-                    "//": "[Stored Procedure] (Postgres) Refresh",
-                    "command": "azureDatabases.refresh",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem == postgresStoredProcedures",
-                    "group": "2@1"
-                },
-                {
-                    "//": "[Account] Create account database",
-                    "command": "cosmosDB.createDatabase",
-                    "when": "view =~ /azure(ResourceGroups|FocusView|Workspace)/ && viewItem =~ /treeitem[.](mongoCluster|account)(?![a-z.\\/])/i",
-                    "group": "1@1"
-                },
-                {
-                    "//": "[Account] Delete account",
-                    "command": "cosmosDB.deleteAccount",
-                    "when": "view =~ /azure(ResourceGroups|FocusView)/ && viewItem =~ /treeitem[.](mongoCluster|account)(?![a-z.\\/])/i",
-                    "group": "1@2"
-                },
-                {
-                    "//": "[Account] Detach account (workspace only)",
-                    "command": "cosmosDB.removeConnection",
-                    "when": "view =~ /azureWorkspace/ && viewItem =~ /treeitem[.](mongoCluster|account)(?![a-z.\\/])/i",
-                    "group": "1@2"
-                },
-                {
-                    "//": "[Account] CosmosDB | MongoDB | Cluster Copy connection string",
-                    "command": "cosmosDB.copyConnectionString",
-                    "when": "view =~ /azure(ResourceGroups|FocusView|Workspace)/ && viewItem =~ /treeitem[.](mongoCluster|account)(?![a-z.\\/])/i",
-                    "group": "2@1"
-                },
-                {
-                    "//": "[Account] Mongo DB|Cluster Launch Shell",
-                    "command": "command.mongoClusters.launchShell",
-                    "when": "view =~ /azure(ResourceGroups|FocusView|Workspace)/ && viewItem =~ /treeitem[.]mongoCluster(?![a-z.\\/])/i",
-                    "group": "2@2"
-                },
-                {
-                    "//": "[Account] Refresh (workspace only)",
-                    "command": "azureDatabases.refresh",
-                    "when": "view =~ /azureWorkspace/ && viewItem =~ /treeitem[.](mongoCluster|account)(?![a-z.\\/])/i",
-                    "group": "3@1"
-                },
-                {
-                    "//": "[Database] Create Graph container",
-                    "command": "cosmosDB.createGraph",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]database(?![a-z.\\/])/i && viewItem =~ /experience[.](graph)/i",
-                    "group": "1@1"
-                },
-                {
-                    "//": "[Database] Create NoSql container",
-                    "command": "cosmosDB.createDocDBContainer",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]database(?![a-z.\\/])/i && viewItem =~ /experience[.](table|cassandra|core)/i",
-                    "group": "1@1"
-                },
-                {
-                    "//": "[Database] Mongo DB|Cluster Create collection",
-                    "command": "command.mongoClusters.createCollection",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]database(?![a-z.\\/])/i && viewItem =~ /experience[.](mongocluster|mongodb)/i",
-                    "group": "1@1"
-                },
-                {
-                    "//": "[Database] Delete database",
-                    "command": "cosmosDB.deleteDatabase",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]database(?![a-z.\\/])/i && viewItem =~ /experience[.](table|cassandra|core|graph)/i",
-                    "group": "1@2"
-                },
-                {
-                    "//": "[Database] Mongo DB|Cluster Delete database",
-                    "command": "command.mongoClusters.dropDatabase",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]database(?![a-z.\\/])/i && viewItem =~ /experience[.](mongocluster|mongodb)/i",
-                    "group": "1@2"
-                },
-                {
-                    "//": "[Database] View NoSql database offer",
-                    "command": "cosmosDB.viewDocDBDatabaseOffer",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]database(?![a-z.\\/])/i && viewItem =~ /experience[.](table|cassandra|core)/i",
-                    "group": "1@3"
-                },
-                {
-                    "//": "[Database] Mongo DB|Cluster Launch Shell",
-                    "command": "command.mongoClusters.launchShell",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]database(?![a-z.\\/])/i && viewItem =~ /experience[.](mongocluster|mongodb)/i",
-                    "group": "2@1"
-                },
-                {
-                    "//": "[Database] Mongo DB|Cluster Scrapbook Submenu",
-                    "submenu": "azureDatabases.submenus.mongo.database.scrapbook",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]database(?![a-z.\\/])/i && viewItem =~ /experience[.](mongocluster|mongodb)/i",
-                    "group": "2@2"
-                },
-                {
-                    "//": "[Database] Refresh",
-                    "command": "azureDatabases.refresh",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]database(?![a-z.\\/])/i",
-                    "group": "3@1"
-                },
-                {
-                    "//": "[Container] Open NoSql query editor",
-                    "command": "cosmosDB.openNoSqlQueryEditor",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]container(?![a-z.\\/])/i && viewItem =~ /experience[.](table|cassandra|core)/i",
-                    "group": "1@1"
-                },
-                {
-                    "//": "[Container] Import NoSql documents",
-                    "command": "cosmosDB.importDocument",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]container(?![a-z.\\/])/i && viewItem =~ /experience[.](table|cassandra|core)/i",
-                    "group": "1@2"
-                },
-                {
-                    "//": "[Container] Delete Graph container",
-                    "command": "cosmosDB.deleteGraph",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]container(?![a-z.\\/])/i && viewItem =~ /experience[.](graph)/i",
-                    "group": "1@2"
-                },
-                {
-                    "//": "[Container] Delete NoSql container",
-                    "command": "cosmosDB.deleteDocDBContainer",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]container(?![a-z.\\/])/i && viewItem =~ /experience[.](table|cassandra|core)/i",
-                    "group": "1@3"
-                },
-                {
-                    "//": "[Container] View NoSql container offer",
-                    "command": "cosmosDB.viewDocDBContainerOffer",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]container(?![a-z.\\/])/i && viewItem =~ /experience[.](table|cassandra|core)/i",
-                    "group": "1@4"
-                },
-                {
-                    "//": "[Container] Refresh",
-                    "command": "azureDatabases.refresh",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]container(?![a-z.\\/])/i",
-                    "group": "2@1"
-                },
-                {
-                    "//": "[Collection] Mongo DB|Cluster Open collection",
-                    "command": "command.mongoClusters.containerView.open",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]collection(?![a-z.\\/])/i && viewItem =~ /experience[.](mongocluster|mongodb)/i",
-                    "group": "1@1"
-                },
-                {
-                    "//": "[Collection] Mongo DB|Cluster Create document",
-                    "command": "command.mongoClusters.createDocument",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]collection(?![a-z.\\/])/i && viewItem =~ /experience[.](mongocluster|mongodb)/i",
-                    "group": "1@2"
-                },
-                {
-                    "//": "[Collection] Import Mongo DB|Cluster documents",
-                    "command": "command.mongoClusters.importDocuments",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]collection(?![a-z.\\/])/i && viewItem =~ /experience[.](mongocluster|mongodb)/i",
-                    "group": "2@1"
-                },
-                {
-                    "//": "[Collection] Mongo DB|Cluster Export documents",
-                    "command": "command.mongoClusters.exportDocuments",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]collection(?![a-z.\\/])/i && viewItem =~ /experience[.](mongocluster|mongodb)/i",
-                    "group": "2@2"
-                },
-                {
-                    "//": "[Collection] Mongo DB|Cluster Drop collection",
-                    "command": "command.mongoClusters.dropCollection",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]collection(?![a-z.\\/])/i && viewItem =~ /experience[.](mongocluster|mongodb)/i",
-                    "group": "3@1"
-                },
-                {
-                    "//": "[Collection] Mongo DB|Cluster Launch shell",
-                    "command": "command.mongoClusters.launchShell",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]collection(?![a-z.\\/])/i && viewItem =~ /experience[.](mongocluster|mongodb)/i",
-                    "group": "4@1"
-                },
-                {
-                    "//": "[Collection] Mongo DB|Cluster Scrapbook Submenu",
-                    "submenu": "azureDatabases.submenus.mongo.collection.scrapbook",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]collection(?![a-z.\\/])/i && viewItem =~ /experience[.](mongocluster|mongodb)/i",
-                    "group": "4@2"
-                },
-                {
-                    "//": "[Collection] Refresh",
-                    "command": "azureDatabases.refresh",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]collection(?![a-z.\\/])/i",
-                    "group": "5@1"
-                },
-                {
-                    "//": "[Stored Procedures] Create Stored Procedure",
-                    "command": "cosmosDB.createDocDBStoredProcedure",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]storedProcedures(?![a-z.\\/])/i && viewItem =~ /experience[.](graph|table|cassandra|core)/i",
-                    "group": "1@1"
-                },
-                {
-                    "//": "[Stored Procedures] Refresh",
-                    "command": "azureDatabases.refresh",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]storedProcedures(?![a-z.\\/])/i && viewItem =~ /experience[.](graph|table|cassandra|core)/i",
-                    "group": "2@1"
-                },
-                {
-                    "//": "[Stored Procedure] Execute",
-                    "command": "cosmosDB.executeDocDBStoredProcedure",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]storedProcedure(?![a-z.\\/])/i && viewItem =~ /experience[.](graph|table|cassandra|core)/i",
-                    "group": "1@1"
-                },
-                {
-                    "//": "[Stored Procedure] Delete",
-                    "command": "cosmosDB.deleteDocDBStoredProcedure",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]storedProcedure(?![a-z.\\/])/i && viewItem =~ /experience[.](graph|table|cassandra|core)/i",
-                    "group": "1@2"
-                },
-                {
-                    "//": "[Triggers] Create Trigger",
-                    "command": "cosmosDB.createDocDBTrigger",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]triggers(?![a-z.\\/])/i && viewItem =~ /experience[.](graph|table|cassandra|core)/i",
-                    "group": "1@1"
-                },
-                {
-                    "//": "[Triggers] Refresh",
-                    "command": "azureDatabases.refresh",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]triggers(?![a-z.\\/])/i && viewItem =~ /experience[.](graph|table|cassandra|core)/i",
-                    "group": "2@1"
-                },
-                {
-                    "//": "[Trigger] Delete",
-                    "command": "cosmosDB.deleteDocDBTrigger",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]trigger(?![a-z.\\/])/i && viewItem =~ /experience[.](graph|table|cassandra|core)/i",
-                    "group": "1@1"
-                },
-                {
-                    "//": "[Documents] Open NoSql query editor",
-                    "command": "cosmosDB.openNoSqlQueryEditor",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]documents(?![a-z.\\/])/i && viewItem =~ /experience[.](graph|table|cassandra|core)/i",
-                    "group": "1@1"
-                },
-                {
-                    "//": "[Documents] Create NoSql Document",
-                    "command": "cosmosDB.createDocDBDocument",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]documents(?![a-z.\\/])/i && viewItem =~ /experience[.](graph|table|cassandra|core)/i",
-                    "group": "1@2"
-                },
-                {
-                    "//": "[Documents] Refresh",
-                    "command": "azureDatabases.refresh",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]documents(?![a-z.\\/])/i && viewItem =~ /experience[.](graph|table|cassandra|core)/i",
-                    "group": "2@1"
-                },
-                {
-                    "//": "[Document] Delete",
-                    "command": "cosmosDB.deleteDocDBDocument",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]document(?![a-z.\\/])/i && viewItem =~ /experience[.](graph|table|cassandra|core)/i",
-                    "group": "1@1"
-                },
-                {
-                    "//": "[Document] Refresh",
-                    "command": "azureDatabases.refresh",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]document(?![a-z.\\/])/i && viewItem =~ /experience[.](graph|table|cassandra|core)/i",
-                    "group": "2@1"
-                },
-                {
-                    "//": "[Indexes] Refresh",
-                    "command": "azureDatabases.refresh",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]indexes(?![a-z.\\/])/i && viewItem =~ /experience[.](mongocluster|mongodb)/i",
-                    "group": "1@1"
-                },
-                {
-                    "//": "[Index] Refresh",
-                    "command": "azureDatabases.refresh",
-                    "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]index(?![a-z.\\/])/i && viewItem =~ /experience[.](mongocluster|mongodb)/i",
-                    "group": "1@1"
-                }
-            ],
-            "explorer/context": [
-                {
-                    "command": "cosmosDB.importDocument",
-                    "when": "resourceLangId == json"
-                },
-                {
-                    "command": "postgreSQL.connectDatabase",
-                    "when": "resourceLangId == postgres"
-                }
-            ],
-            "commandPalette": [
-                {
-                    "command": "azureDatabases.refresh",
-                    "when": "never"
-                },
-                {
-                    "command": "azureDatabases.update",
-                    "when": "never"
-                },
-                {
-                    "command": "cosmosDB.executeAllMongoCommands",
-                    "when": "editorLangId == 'mongo'"
-                },
-                {
-                    "command": "cosmosDB.executeMongoCommand",
-                    "when": "editorLangId == 'mongo'"
-                },
-                {
-                    "command": "cosmosDB.executeNoSqlQuery",
-                    "when": "editorLangId == 'nosql'"
-                },
-                {
-                    "command": "cosmosDB.getNoSqlQueryPlan",
-                    "when": "editorLangId == 'nosql'"
-                },
-                {
-                    "command": "postgreSQL.executeQuery",
-                    "when": "editorLangId == 'postgres'"
-                }
-            ]
-        },
-        "keybindings": [
-            {
-                "command": "cosmosDB.executeMongoCommand",
-                "key": "ctrl+shift+'",
-                "mac": "cmd+shift+'",
-                "when": "editorLangId == 'mongo' && editorTextFocus"
-            },
-            {
-                "command": "cosmosDB.executeAllMongoCommands",
-                "key": "ctrl+shift+;",
-                "mac": "cmd+shift+;",
-                "when": "editorLangId == 'mongo' && editorTextFocus"
-            }
-        ],
-        "configuration": {
-            "title": "Azure Databases",
-            "properties": {
-                "mongo.shell.path": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "Full path to folder and executable to start the Mongo shell, needed by some Mongo scrapbook commands. The default is to search in the system path for 'mongo'.",
-                    "default": null
-                },
-                "mongo.shell.args": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    },
-                    "description": "Arguments to pass when starting the Mongo shell.",
-                    "default": [
-                        "--quiet"
-                    ]
-                },
-                "mongo.shell.timeout": {
-                    "type": "number",
-                    "description": "The duration allowed (in seconds) for the Mongo shell to execute a command. Default value is 30 seconds.",
-                    "default": 30
-                },
-                "azureDatabases.batchSize": {
-                    "type": "number",
-                    "description": "The batch size to be used when querying Azure Database resources.",
-                    "default": 50
-                },
-                "azureDatabases.useCosmosOAuth": {
-                    "type": "boolean",
-                    "markdownDescription": "Always authenticate using Entra ID RBAC when connecting to Cosmos DB NoSQL Accounts. [Enable RBAC and assign Roles](https://aka.ms/cosmos-native-rbac).",
-                    "default": false
-                },
-                "azureDatabases.confirmationStyle": {
-                    "type": "string",
-                    "description": "The behavior to use when confirming operations that cannot be undone, such as deleting resources.",
-                    "enum": [
-                        "wordConfirmation",
-                        "challengeConfirmation",
-                        "buttonConfirmation"
-                    ],
-                    "enumItemLabels": [
-                        "Word Entry Confirmation",
-                        "Challenge Confirmation",
-                        "Button Click Confirmation"
-                    ],
-                    "enumDescriptions": [
-                        "Prompts with an input box where you enter the name of the resource to confirm deletion.",
-                        "Prompts with a challenge where you select the correct number among multiple options to confirm deletion.",
-                        "Prompts with a warning dialog where you click a button to confirm deletion."
-                    ],
-                    "default": "wordConfirmation"
-                },
-                "azureDatabases.showOperationSummaries": {
-                    "type": "boolean",
-                    "default": true,
-                    "description": "Show detailed operation summaries, displaying messages for actions such as database drops, document additions, deletions, or similar events."
-                },
-                "cosmosDB.documentLabelFields": {
-                    "type": "array",
-                    "default": [
-                        "name",
-                        "Name",
-                        "NAME",
-                        "ID",
-                        "UUID",
-                        "Id",
-                        "id",
-                        "_id",
-                        "uuid"
-                    ],
-                    "description": "The field values to display as labels in the treeview for Cosmos DB and MongoDB documents, in priority order"
-                },
-                "cosmosDB.emulator.mongoPort": {
-                    "type": "integer",
-                    "default": 10255,
-                    "description": "Port to use when connecting to a CosmosDB Mongo Emulator instance"
-                },
-                "cosmosDB.emulator.port": {
-                    "type": "integer",
-                    "default": 8081,
-                    "description": "Port to use when connecting to a CosmosDB Emulator instance"
-                },
-                "cosmosDB.enableEndpointDiscovery": {
-                    "type": "boolean",
-                    "default": true,
-                    "description": "Flag to enable/disable automatic redirecting of requests based on read/write operations."
-                },
-                "cosmosDB.showSavePrompt": {
-                    "type": "boolean",
-                    "default": true,
-                    "description": "Show warning dialog when uploading a document to the cloud."
-                }
-            }
-        }
+  "name": "vscode-cosmosdb",
+  "version": "0.39.4",
+  "preview": true,
+  "aiKey": "0c6ae279ed8443289764825290e4f9e2-1a736e7c-1324-4338-be46-fc2a58ae4d14-7255",
+  "publisher": "ms-azuretools",
+  "displayName": "Azure Cosmos DB",
+  "description": "Connect Azure CosmosDB databases in Azure, inspect and edit your data and run powerful queries with the visual query editor.",
+  "engines": {
+    "vscode": "^1.125.0",
+    "node": ">=24.15"
+  },
+  "galleryBanner": {
+    "color": "#3c3c3c",
+    "theme": "dark"
+  },
+  "icon": "resources/azurecosmosdb.png",
+  "categories": [
+    "Azure",
+    "Data Science"
+  ],
+  "keywords": [
+    "Cosmos DB",
+    "Database",
+    "NOSQL"
+  ],
+  "homepage": "https://github.com/microsoft/vscode-cosmosdb/blob/main/README.md",
+  "bugs": {
+    "url": "https://github.com/microsoft/vscode-cosmosdb/issues"
+  },
+  "license": "SEE LICENSE IN LICENSE.md",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/microsoft/vscode-cosmosdb"
+  },
+  "type": "module",
+  "main": "./main.mjs",
+  "l10n": "./l10n",
+  "workspaces": [
+    "packages/*"
+  ],
+  "activationEvents": [
+    "onFileSystem:azureDatabases",
+    "onView:azureWorkspace",
+    "onView:azureResourceGroups",
+    "onView:vscode-fabric.view.workspace",
+    "onUri",
+    "onLanguage:nosql",
+    "onLanguageModelTool:cosmosdb_sampleContainerSchema",
+    "onLanguageModelTool:cosmosdb_getQueryEditorContext",
+    "onLanguageModelTool:cosmosdb_applyQueryToEditor",
+    "onLanguageModelTool:cosmosdb_executeCurrentQuery",
+    "onLanguageModelTool:cosmosdb_openQueryEditor",
+    "onLanguageModelTool:cosmosdb_listOpenConnections",
+    "onLanguageModelTool:cosmosdb_focusQueryEditor",
+    "workspaceContains:.cosmosdb-migration"
+  ],
+  "scripts": {
+    "build": "concurrently -n tsc,vitest,test -c cyan,magenta,yellow \"tsc --noEmit\" \"tsc -p tsconfig.vitest.json --noEmit\" \"tsc -p tsconfig.test.json --noEmit\"",
+    "clean": "git clean -dfx",
+    "compile": "tsc -watch",
+    "package": "node scripts/package-vsix.mjs",
+    "lint": "oxlint --quiet && npm run lint:restricted-syntax -- --quiet",
+    "lint-fix": "oxlint --fix && npm run lint:restricted-syntax",
+    "lint:restricted-syntax": "oxlint -c .oxlintrc.restricted-syntax.jsonc -A all --ignore-pattern \"**/main.js\" --ignore-pattern \"**/vitest.config.ts\" --ignore-pattern \"**/__mocks__/**\" --ignore-pattern \"**/*.d.ts\" scripts resources skills",
+    "prettier": "oxfmt --check",
+    "prettier-fix": "oxfmt",
+    "pretest": "rimraf out && tsc -p tsconfig.test.json && node -e \"require('fs').writeFileSync('out/package.json', JSON.stringify({type:'module'}))\"",
+    "test": "node scripts/run-integration-tests.mjs",
+    "test:proxy": "node scripts/test-proxy.mjs",
+    "test:migration-skill": "node --test skills/cosmosdb-relational-migration/tests/*.test.mjs",
+    "test:shell-mcp": "cross-env COSMOSDB_SHELL_MCP_INTEGRATION=1 vitest run src/cosmosDBShell/mcpProvider.test.ts",
+    "vitest": "concurrently -P -n vitest,migration-skill -c magenta,cyan \"vitest run {@}\" \"npm run test:migration-skill\" --",
+    "vitest:coverage": "concurrently -P -n vitest,migration-skill -c magenta,cyan \"vitest run --coverage {@}\" \"npm run test:migration-skill\" --",
+    "vitest:ui": "vitest --ui",
+    "vite-dev": "rimraf ./dist && concurrently -n ext,views -c redBright,whiteBright \"npm run vite-dev-ext\" \"npm run vite-dev-wv\"",
+    "vite-prod": "rimraf ./dist && concurrently -n ext,views -c redBright,whiteBright \"npm run vite-prod-ext\" \"npm run vite-prod-wv\"",
+    "vite-dev-ext": "vite build --mode development --config ./vite.config.ext.mjs",
+    "vite-dev-wv": "vite build --mode development --config ./vite.config.views.mjs",
+    "vite-prod-ext": "vite build --mode production --config ./vite.config.ext.mjs",
+    "vite-prod-wv": "vite build --mode production --config ./vite.config.views.mjs",
+    "vite-watch:ext": "vite build --mode development --watch --config ./vite.config.ext.mjs",
+    "vite-watch:views": "vite build --mode development --watch --config ./vite.config.views.mjs",
+    "vite-serve:views": "vite --mode development --config ./vite.config.views.mjs",
+    "resapi.resetall": "rimraf out node_modules dist && npm install && npm run resapi.link",
+    "resapi.link": "npm link @microsoft/vscode-azureresources-api",
+    "l10n": "node l10n/scripts/build.l10n.mjs",
+    "l10n:check": "node l10n/scripts/check.l10n.mjs",
+    "feed:check": "node scripts/check-package-feed.mjs",
+    "l10n:auto": "cross-env AZURE_TRANSLATOR_KEY= cross-env AZURE_TRANSLATOR_REGION= npx @vscode/l10n-dev generate-azure --outDir ./l10n ./l10n/bundle.l10n.json ./package.nls.json",
+    "l10n:export": "npx @vscode/l10n-dev generate-xlf ./l10n/bundle.l10n.json --outFile vscode-cosmosdb.xlf",
+    "l10n:import": "npx @vscode/l10n-dev import-xlf ./translations.xlf",
+    "fetch-skill": "node scripts/fetch-skill.mjs",
+    "pre-commit": "npm run build && npm run prettier-fix && npm run lint-fix && npm run l10n && npm run vitest",
+    "docker-up": "docker compose up -d",
+    "docker-down": "docker compose down",
+    "docker-restart": "npm run docker-down && npm run docker-up",
+    "e2e": "playwright test",
+    "e2e:coverage": "cross-env COSMOSDB_E2E_COVERAGE=1 playwright test",
+    "e2e:ui": "playwright test --ui",
+    "e2e:debug": "playwright test --debug",
+    "e2e:emulator:up": "docker compose -f docker-compose.e2e.yml -p cosmosdb-e2e up -d --remove-orphans",
+    "e2e:emulator:down": "docker compose -f docker-compose.e2e.yml -p cosmosdb-e2e down --volumes --remove-orphans",
+    "e2e:emulator:seed": "node scripts/import-seed.mjs --all --reset --endpoint https://localhost:8082 --database nosql-test-db"
+  },
+  "externalSkills": {
+    "cosmosdb-best-practices": {
+      "repo": "AzureCosmosDB/cosmosdb-agent-kit",
+      "path": "skills/cosmosdb-best-practices",
+      "commit": "3ddc18fcd4d6fe0fae154f408395ff83c39495ee",
+      "exclude": [
+        "metadata.json",
+        "README.md",
+        "AGENTS.md",
+        "agents/openai.yaml",
+        "rules/_sections.md",
+        "rules/_template.md"
+      ]
     }
+  },
+  "devDependencies": {
+    "@playwright/test": "~1.65.0",
+    "@testing-library/jest-dom": "~7.0.0",
+    "@testing-library/react": "~16.3.2",
+    "@testing-library/user-event": "~14.6.1",
+    "@types/json-schema": "~7.0.15",
+    "@types/node": "~26.6.4",
+    "@types/react": "~19.3.0",
+    "@types/react-dom": "~19.3.0",
+    "@types/semver": "~7.8.0",
+    "@types/vscode": "~1.125.0",
+    "@types/vscode-webview": "~1.57.5",
+    "@vitejs/plugin-react": "~6.3.0",
+    "@vitest/coverage-v8": "~5.1.0",
+    "@vscode/l10n-dev": "~0.0.35",
+    "@vscode/test-electron": "~3.1.0",
+    "@vscode/vsce": "~4.1.0",
+    "concurrently": "~10.0.4",
+    "cross-env": "~10.1.0",
+    "diff": "~9.0.0",
+    "glob": "~14.0.3",
+    "globals": "~17.14.0",
+    "jest-mock-vscode": "~4.14.0",
+    "jsdom": "~31.0.1",
+    "oxfmt": "~0.79.0",
+    "oxlint": "~1.94.0",
+    "oxlint-tsgolint": "~7.0.2007",
+    "react": "~19.3.0",
+    "react-dom": "~19.3.0",
+    "react-refresh": "~0.19.0",
+    "rimraf": "~6.1.0",
+    "sass": "~1.108.0",
+    "typescript": "~7.0.2",
+    "vite": "~8.3.0",
+    "vite-bundle-analyzer": "~1.3.7",
+    "vitest": "~5.1.0"
+  },
+  "dependencies": {
+    "@azure/arm-advisor": "~3.2.0",
+    "@azure/arm-alertsmanagement": "~1.0.0-beta.1",
+    "@azure/arm-cosmosdb": "~17.0.0",
+    "@azure/arm-features": "~3.1.0",
+    "@azure/arm-monitor": "~8.0.0",
+    "@azure/arm-postgresql": "~6.1.0",
+    "@azure/arm-postgresql-flexible": "~10.0.0",
+    "@azure/arm-resources": "~8.0.0",
+    "@azure/core-rest-pipeline": "~1.25.0",
+    "@azure/cosmos": "~4.10.0",
+    "@azure/identity": "~4.14.1",
+    "@azure/monitor-query-logs": "~1.0.0",
+    "@fluentui/react-components": "~9.74.1",
+    "@fluentui/react-icons": "~2.0.313",
+    "@microsoft/vscode-azext-azureauth": "~5.1.1",
+    "@microsoft/vscode-azext-azureutils": "~5.1.0",
+    "@microsoft/vscode-azext-utils": "~5.1.0",
+    "@microsoft/vscode-azureresources-api": "~3.1.0",
+    "@microsoft/vscode-ext-webview": "~0.10.0",
+    "@microsoft/vscode-ext-webview-fluentui": "~1.2.0",
+    "@microsoft/vscode-fabric-api": "~0.35.6",
+    "@modelcontextprotocol/sdk": "~1.32.1",
+    "@monaco-editor/react": "~4.7.0",
+    "@prantlf/jsonlint": "~17.0.0",
+    "@tanstack/react-virtual": "~3.14.23",
+    "@trpc/client": "~11.29.5",
+    "@trpc/server": "~11.29.5",
+    "@vscode/l10n": "~0.0.18",
+    "@vscode/prompt-tsx": "~0.4.0-alpha.9",
+    "allotment": "~1.20.4",
+    "es-toolkit": "~1.53.0",
+    "monaco-editor": "~0.52.2",
+    "react-data-grid": "7.0.0-beta.61",
+    "react-hotkeys-hook": "~5.4.0",
+    "recharts": "~3.11.0",
+    "semver": "~7.8.0",
+    "vscode-languageclient": "~11.0.0",
+    "zod": "~4.6.0"
+  },
+  "overrides": {
+    "@fluentui/react-provider": "9.22.23",
+    "@prantlf/jsonlint": {
+      "ajv": "~8.18.0"
+    },
+    "glob": "~14.0.3"
+  },
+  "extensionDependencies": [
+    "ms-azuretools.vscode-azureresourcegroups"
+  ],
+  "contributes": {
+    "chatSkills": [
+      {
+        "path": "./skills/cosmosdb-best-practices/SKILL.md"
+      },
+      {
+        "path": "./skills/cosmosdb-nosql-query-generation/SKILL.md"
+      },
+      {
+        "path": "./skills/cosmosdb-nosql-query-editor/SKILL.md"
+      },
+      {
+        "path": "./skills/cosmosdb-relational-migration/SKILL.md"
+      },
+      {
+        "path": "./skills/cosmosdb-data-model-recommendation/SKILL.md"
+      }
+    ],
+    "x-azResources": {
+      "azure": {
+        "branches": [
+          {
+            "type": "AzureCosmosDb"
+          },
+          {
+            "type": "PostgresqlServersStandard"
+          },
+          {
+            "type": "PostgresqlServersFlexible"
+          }
+        ]
+      },
+      "workspace": {
+        "branches": [
+          {
+            "type": "ms-azuretools.vscode-cosmosdb"
+          }
+        ],
+        "resources": true
+      },
+      "commands": [
+        {
+          "command": "azureDatabases.createServer",
+          "title": "%cosmosdb.command.account.create%",
+          "type": "AzureCosmosDb",
+          "detail": "%cosmosdb.command.account.create.description%"
+        }
+      ],
+      "activation": {
+        "onResolve": [
+          "microsoft.documentdb/databaseaccounts",
+          "microsoft.dbforpostgresql/servers",
+          "microsoft.dbforpostgresql/flexibleservers"
+        ]
+      }
+    },
+    "languageModelTools": [
+      {
+        "name": "cosmosdb_reportPartitionKeyRecommendation",
+        "displayName": "Report Partition Key Recommendation",
+        "modelDescription": "Displays a partition-key recommendation on the Result page of the open Cosmos DB Data Modeling wizard. Call this once after analyzing the data model the wizard sent, passing a structured recommendation: an overall summary and, for each container, the recommended partition key with a short rationale, scored candidate keys (with per-rule assessments), a hot-partition risk comparison, a query-routing analysis, and a document-id strategy. Include relevant absolute-rule guardrails as the final section. If required information or guidance is missing, or you are unsure which recommendation is supported, send only wizardTabId and error explaining the blocker instead of inventing a recommendation. Pass the wizardTabId supplied with the analysis request so the recommendation reaches its originating wizard.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "cosmosdb_reportPartitionKeyRecommendation",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "wizardTabId": {
+              "type": "string",
+              "description": "The wizardTabId included in the partition-key analysis request."
+            },
+            "requestId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The requestId included in the analysis request. Include it in success and failure reports when supplied."
+            },
+            "error": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S",
+              "description": "Why a recommendation cannot be provided, shown to the user: one short line per input to fix, naming the container, read query, problem, and fix. Send with wizardTabId only; omit summary and containers."
+            },
+            "summary": {
+              "type": "string",
+              "description": "One or two sentences summarizing the recommendation across all containers."
+            },
+            "containers": {
+              "type": "array",
+              "minItems": 1,
+              "description": "Per-container recommendation.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "entity": {
+                    "type": "string",
+                    "description": "Name of the container this recommendation applies to."
+                  },
+                  "partitionKey": {
+                    "type": "string",
+                    "description": "Recommended partition-key path, e.g. \"/customerId\". Supply exactly one path: hierarchical (multi-path) keys are not recommended by this wizard."
+                  },
+                  "rationale": {
+                    "type": "string",
+                    "description": "Why this key is recommended (short text; may name the workload pattern)."
+                  },
+                  "candidates": {
+                    "type": "array",
+                    "description": "Scored partition-key candidates, ordered best first.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "partitionKey": {
+                          "type": "string",
+                          "description": "Candidate partition-key path."
+                        },
+                        "verdict": {
+                          "type": "string",
+                          "enum": [
+                            "recommended",
+                            "alternative",
+                            "avoid"
+                          ],
+                          "description": "Ranking verdict for this candidate."
+                        },
+                        "score": {
+                          "type": "number",
+                          "description": "Best-practice score 0-100 (higher is better)."
+                        },
+                        "assessments": {
+                          "type": "array",
+                          "description": "Decisive reasons explaining the score, selected by importance and ordered pass, warn, then fail. Preserve importance order within each category. Include 4-5 reasons for recommended candidates and at most 2 for avoid candidates.",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "label": {
+                                "type": "string",
+                                "description": "Short rule name, e.g. \"Query match\", \"Cardinality\"."
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "pass",
+                                  "warn",
+                                  "fail"
+                                ],
+                                "description": "Classify as pass (supported strength, green check), warn (trade-off or unverified constraint, yellow exclamation), or fail (known weakness or violation, red cross)."
+                              },
+                              "detail": {
+                                "type": "string",
+                                "description": "One-line explanation."
+                              }
+                            },
+                            "required": [
+                              "label",
+                              "status",
+                              "detail"
+                            ],
+                            "additionalProperties": {
+                              "not": {}
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "partitionKey",
+                        "verdict",
+                        "score",
+                        "assessments"
+                      ],
+                      "additionalProperties": {
+                        "not": {}
+                      }
+                    }
+                  },
+                  "hotPartitionRisk": {
+                    "type": "array",
+                    "description": "Hot-partition risk comparison across candidates.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "partitionKey": {
+                          "type": "string"
+                        },
+                        "risk": {
+                          "type": "string",
+                          "enum": [
+                            "low",
+                            "medium",
+                            "high",
+                            "severe"
+                          ],
+                          "description": "Risk band for this candidate."
+                        },
+                        "pct": {
+                          "type": "number",
+                          "description": "Relative skew 0 (best) - 100 (worst) for the bar width."
+                        }
+                      },
+                      "required": [
+                        "partitionKey",
+                        "risk",
+                        "pct"
+                      ],
+                      "additionalProperties": {
+                        "not": {}
+                      }
+                    }
+                  },
+                  "queryRouting": {
+                    "type": "object",
+                    "description": "How the container reads route under the recommended key.",
+                    "properties": {
+                      "headline": {
+                        "type": "string",
+                        "description": "e.g. \"1/3 reads single-partition with /conversationId\"."
+                      },
+                      "routes": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "pattern": {
+                              "type": "string",
+                              "description": "Read pattern description."
+                            },
+                            "filters": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "Property names the read filters on, taken from its query or inferred from its description, e.g. [\"customerId\", \"status\"]. Use [] for no filters. Do not include SQL predicates, operators, parameter names, or values."
+                            },
+                            "qps": {
+                              "type": "string",
+                              "description": "Peak QPS as displayed, e.g. \"200/s\"."
+                            },
+                            "routing": {
+                              "type": "string",
+                              "enum": [
+                                "single",
+                                "cross"
+                              ],
+                              "description": "Single-partition or cross-partition."
+                            },
+                            "estCost": {
+                              "type": "string",
+                              "description": "Rough RU cost, e.g. \"3 RU\" or \"50-100x RU\"."
+                            }
+                          },
+                          "required": [
+                            "pattern",
+                            "filters",
+                            "qps",
+                            "routing",
+                            "estCost"
+                          ],
+                          "additionalProperties": {
+                            "not": {}
+                          }
+                        }
+                      },
+                      "analysis": {
+                        "type": "string",
+                        "description": "Analysis of cross-partition reads and how to resolve them."
+                      }
+                    },
+                    "required": [
+                      "headline",
+                      "routes",
+                      "analysis"
+                    ],
+                    "additionalProperties": {
+                      "not": {}
+                    }
+                  },
+                  "documentIdStrategy": {
+                    "type": "object",
+                    "description": "Document-id strategy guidance.",
+                    "properties": {
+                      "tag": {
+                        "type": "string",
+                        "description": "Short access-pattern tag, e.g. \"Query-driven access\"."
+                      },
+                      "recommendation": {
+                        "type": "string",
+                        "description": "The recommendation text."
+                      }
+                    },
+                    "required": [
+                      "tag",
+                      "recommendation"
+                    ],
+                    "additionalProperties": {
+                      "not": {}
+                    }
+                  },
+                  "guardrails": {
+                    "type": "array",
+                    "description": "Relevant absolute constraints and evidence of compliance for the recommended key, displayed as the last section. Never claim compliance without evidence.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "rule": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "Name of the absolute rule."
+                        },
+                        "detail": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "Applicable limit, scope, supporting evidence, and any rejected alternative."
+                        }
+                      },
+                      "required": [
+                        "rule",
+                        "detail"
+                      ],
+                      "additionalProperties": {
+                        "not": {}
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "entity",
+                  "partitionKey",
+                  "rationale"
+                ],
+                "additionalProperties": {
+                  "not": {}
+                }
+              }
+            }
+          },
+          "required": [
+            "wizardTabId"
+          ],
+          "oneOf": [
+            {
+              "required": [
+                "summary",
+                "containers"
+              ],
+              "not": {
+                "required": [
+                  "error"
+                ]
+              }
+            },
+            {
+              "required": [
+                "error"
+              ],
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "summary"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "containers"
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "additionalProperties": {
+            "not": {}
+          }
+        }
+      },
+      {
+        "name": "cosmosdb_sampleContainerSchema",
+        "displayName": "Sample Container Schema",
+        "modelDescription": "Samples a few documents from a Cosmos DB container to infer its schema (property names and types). Runs a cheap, read-only query. Use this when the container schema is unknown, to avoid guessing property names or casing. Pass the sampleContextId returned by cosmosdb_getQueryEditorContext so the confirmed container is the one sampled even if the active editor changes. If the schema is already available (e.g. containerSchema from cosmosdb_getQueryEditorContext), you do not need to call this.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "cosmosdb_sampleContainerSchema",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "sampleContextId": {
+              "type": "string",
+              "description": "The sampleContextId returned by cosmosdb_getQueryEditorContext."
+            }
+          },
+          "required": [
+            "sampleContextId"
+          ],
+          "additionalProperties": {
+            "not": {}
+          }
+        }
+      },
+      {
+        "name": "cosmosdb_getQueryEditorContext",
+        "displayName": "Get Query Editor Context",
+        "modelDescription": "Returns the context of the active Cosmos DB Query Editor: the full editor text (currentQuery, which may contain multiple queries), the selected query if any (selectedQuery), the single query to operate on or explain (activeQuery — the selection when present, otherwise the full text), the Azure coordinates of the connected account (azure: accountName, subscriptionId, subscriptionName, resourceGroup — present only for Azure-signed-in accounts, omitted for workspace-attached accounts and the emulator), the persisted container schema (if one has already been sampled or inferred), recent query history, result metadata (row counts, request charge, inferred result schema), a one-use queryContextId for cosmosdb_executeCurrentQuery when activeQuery is present, a one-use sampleContextId for cosmosdb_sampleContainerSchema, and a one-use applyContextId for cosmosdb_applyQueryToEditor. Preserve applyContextId while sampling, then pass it when applying the generated query. Never returns raw document data. Use this to ground query generation or explanation; if it returns a containerSchema, you already know the schema and do not need to sample again.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "cosmosdb_getQueryEditorContext"
+      },
+      {
+        "name": "cosmosdb_applyQueryToEditor",
+        "displayName": "Apply Query to Editor",
+        "modelDescription": "Writes a generated Cosmos DB NoSQL query into the Query Editor pinned by applyContextId, replacing its contents. Pass the applyContextId returned by cosmosdb_getQueryEditorContext, preserving it while sampling if needed. The previous query is preserved below the new one as a commented \"Previous query\" block. Pass the user's original natural-language request as promptDescription so it is cited in a \"Generated from\" comment. Applying does NOT run the query. Returns a queryContextId that must be passed to cosmosdb_executeCurrentQuery if the user wants to see results.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "cosmosdb_applyQueryToEditor",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "The generated Cosmos DB NoSQL query to write into the pinned Query Editor."
+            },
+            "applyContextId": {
+              "type": "string",
+              "description": "The applyContextId returned by cosmosdb_getQueryEditorContext."
+            },
+            "promptDescription": {
+              "type": "string",
+              "description": "The user's original natural-language request, cited in the \"Generated from\" comment above the query."
+            }
+          },
+          "required": [
+            "query",
+            "applyContextId"
+          ],
+          "additionalProperties": {
+            "not": {}
+          }
+        }
+      },
+      {
+        "name": "cosmosdb_executeCurrentQuery",
+        "displayName": "Execute Current Query",
+        "modelDescription": "Runs a query previously read from or applied to a Cosmos DB Query Editor and shows the results in that editor. Use this whenever the user wants to see, show, list, find, count, or return data — writing or applying a query does NOT run it. Pass the queryContextId returned by cosmosdb_getQueryEditorContext or cosmosdb_applyQueryToEditor. The context pins the exact editor, query, and container so concurrent tool calls cannot execute or return results for one another. Asks the user for confirmation first because it reads data and consumes Request Units (RUs). Returns result metadata (row count, request charge, inferred result schema) — never raw documents.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "cosmosdb_executeCurrentQuery",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "queryContextId": {
+              "type": "string",
+              "description": "The queryContextId returned by cosmosdb_getQueryEditorContext or cosmosdb_applyQueryToEditor."
+            }
+          },
+          "required": [
+            "queryContextId"
+          ],
+          "additionalProperties": {
+            "not": {}
+          }
+        }
+      },
+      {
+        "name": "cosmosdb_openQueryEditor",
+        "displayName": "Open Query Editor",
+        "modelDescription": "Opens a Cosmos DB NoSQL Query Editor by starting the connection flow: prompts the user to pick a Cosmos DB container, then opens a Query Editor connected to it. After opening, it also reveals the connected container in the Azure Resources tree (Azure-signed-in accounts only). This is the entry point for ALL Query Editor work: whenever the user wants to write, run, explain, sample, or explore Cosmos DB data and no Query Editor is open yet, call this tool yourself FIRST to open one — do NOT ask the user to open or connect a Query Editor manually, and do NOT emit a query as text for the user to run. The other Query Editor tools (cosmosdb_getQueryEditorContext, cosmosdb_applyQueryToEditor, cosmosdb_executeCurrentQuery, cosmosdb_sampleContainerSchema) require an open editor; if any of them reports that no editor is open, call this tool to open one and then retry that tool. The picker is interactive; the user may cancel it.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "cosmosdb_openQueryEditor"
+      },
+      {
+        "name": "cosmosdb_listOpenConnections",
+        "displayName": "List Open Connections",
+        "modelDescription": "Lists every open Cosmos DB Query Editor and the container each one is connected to (database, container, whether it is the emulator, whether it is the active/focused editor, and — for Azure-signed-in accounts — the account name, subscription, and resource group). Use this to discover existing connections and suggest the right container to the user instead of guessing or re-opening a new connection. To make one of these open editors the active one so the other Query Editor tools act on it, use cosmosdb_focusQueryEditor. Optionally set reveal=true to highlight a connection in the Azure Resources tree: it reveals the connection matching databaseId / containerId when both are given, otherwise the active editor's connection. Revealing works only for Azure-signed-in accounts (not workspace-attached accounts or the emulator). Returns connection metadata only — never query text or document data.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "cosmosdb_listOpenConnections",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "reveal": {
+              "type": "boolean",
+              "description": "When true, reveal a connection in the Azure Resources tree (the one matching databaseId/containerId when both are given, otherwise the active editor connection)."
+            },
+            "databaseId": {
+              "type": "string",
+              "description": "Database of the connection to reveal in the tree. Use together with containerId."
+            },
+            "containerId": {
+              "type": "string",
+              "description": "Container of the connection to reveal in the tree. Use together with databaseId."
+            }
+          },
+          "additionalProperties": {
+            "not": {}
+          }
+        }
+      },
+      {
+        "name": "cosmosdb_focusQueryEditor",
+        "displayName": "Focus Query Editor",
+        "modelDescription": "Focuses (activates) a specific open Cosmos DB Query Editor when multiple are open, so the other Query Editor tools (cosmosdb_getQueryEditorContext, cosmosdb_applyQueryToEditor, cosmosdb_executeCurrentQuery) operate on it. Identify the target by its databaseId and containerId — get these from cosmosdb_listOpenConnections. Use this after listing connections when the user wants to work with a specific editor other than the currently active one. Does not open new connections; if no open editor is connected to the given container, call cosmosdb_openQueryEditor instead. Returns PII-free metadata only — never query text or document data.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "cosmosdb_focusQueryEditor",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "databaseId": {
+              "type": "string",
+              "description": "Database of the open Query Editor connection to focus. Use together with containerId."
+            },
+            "containerId": {
+              "type": "string",
+              "description": "Container of the open Query Editor connection to focus. Use together with databaseId."
+            }
+          },
+          "required": [
+            "databaseId",
+            "containerId"
+          ],
+          "additionalProperties": {
+            "not": {}
+          }
+        }
+      }
+    ],
+    "languages": [
+      {
+        "id": "nosql",
+        "aliases": [
+          "Cosmos NoSQL",
+          "nosql"
+        ],
+        "extensions": [
+          ".nosql"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./resources/icons/theme-agnostic/CosmosDBAccount.svg",
+          "dark": "./resources/icons/theme-agnostic/CosmosDBAccount.svg"
+        }
+      },
+      {
+        "id": "cosmosdbshell",
+        "aliases": [
+          "Cosmos DB Shell Script",
+          "cosmosdbshell"
+        ],
+        "extensions": [
+          ".csh"
+        ],
+        "configuration": "./src/cosmosDBShell/configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "nosql",
+        "scopeName": "source.nosql",
+        "path": "./syntaxes/nosql.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "category": "Azure Cosmos DB",
+        "command": "azureDatabases.createServer",
+        "title": "%cosmosdb.command.account.create%",
+        "icon": "$(add)"
+      },
+      {
+        "category": "Azure Cosmos DB",
+        "command": "azureDatabases.refresh",
+        "title": "%cosmosdb.command.refresh%",
+        "icon": "$(refresh)"
+      },
+      {
+        "category": "Azure Cosmos DB",
+        "command": "azureDatabases.reportIssue",
+        "title": "%cosmosdb.command.issue.report%"
+      },
+      {
+        "category": "Azure Cosmos DB",
+        "command": "azureDatabases.update",
+        "title": "%cosmosdb.command.update%",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "category": "Azure Cosmos DB",
+        "command": "azureDatabases.fs.save",
+        "title": "%cosmosdb.command.document.uploadJson%",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "category": "Azure Cosmos DB",
+        "command": "azureDatabases.fs.revert",
+        "title": "%cosmosdb.command.document.reloadJson%",
+        "icon": "$(refresh)"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.fs.openDocument",
+        "title": "%cosmosdb.command.document.openJson%"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.fs.createDocument",
+        "title": "%cosmosdb.command.document.createJson%"
+      },
+      {
+        "category": "Azure Cosmos DB",
+        "command": "azureDatabases.filterTreeItems",
+        "title": "%cosmosdb.command.filter%",
+        "icon": "$(filter)"
+      },
+      {
+        "category": "Azure Cosmos DB",
+        "command": "azureDatabases.sortTreeItems",
+        "title": "%cosmosdb.command.sort%",
+        "icon": "$(sort-precedence)"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.newConnection",
+        "title": "%cosmosdb.command.connection.add%",
+        "icon": "$(plug)"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.removeConnection",
+        "title": "%cosmosdb.command.connection.remove%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.newEmulatorConnection",
+        "title": "%cosmosdb.command.connection.emulator.add%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.copyConnectionString",
+        "title": "%cosmosdb.command.connection.copy%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.deleteAccount",
+        "title": "%cosmosdb.command.account.delete%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.createDatabase",
+        "title": "%cosmosdb.command.database.create%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openUnsupportedAccount",
+        "title": "%cosmosdb.command.account.unsupported%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview",
+        "title": "%cosmosdb.command.account.overview.open%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openInDatabaseHub",
+        "title": "%cosmosdb.command.account.databaseHub.open%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.overview",
+        "title": "%cosmosdb.command.account.overview.overview%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.normalizedRu",
+        "title": "%cosmosdb.command.account.overview.normalizedRu%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.totalRequests",
+        "title": "%cosmosdb.command.account.overview.totalRequests%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.totalRequestUnits",
+        "title": "%cosmosdb.command.account.overview.totalRequestUnits%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.metadataRequests",
+        "title": "%cosmosdb.command.account.overview.metadataRequests%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.serverLatency",
+        "title": "%cosmosdb.command.account.overview.serverLatency%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.serviceAvailability",
+        "title": "%cosmosdb.command.account.overview.serviceAvailability%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.dataIndexUsage",
+        "title": "%cosmosdb.command.account.overview.dataIndexUsage%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.provisionedThroughput",
+        "title": "%cosmosdb.command.account.overview.provisionedThroughput%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.documentCount",
+        "title": "%cosmosdb.command.account.overview.documentCount%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.openAccountOverview.advisories",
+        "title": "%cosmosdb.command.account.overview.advisories%"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.createContainer",
+        "title": "%cosmosdb.command.container.create%"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.deleteContainer",
+        "title": "%cosmosdb.command.container.delete%"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.deleteDatabase",
+        "title": "%cosmosdb.command.database.delete%"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.createDocument",
+        "title": "%cosmosdb.command.document.create%"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.openDocument",
+        "title": "%cosmosdb.command.document.open%"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.deleteDocument",
+        "title": "%cosmosdb.command.document.delete%"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.createStoredProcedure",
+        "title": "%cosmosdb.command.stored_procedure.create%"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.openStoredProcedure",
+        "title": "%cosmosdb.command.stored_procedure.open%"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.executeStoredProcedure",
+        "title": "%cosmosdb.command.stored_procedure.execute%"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.deleteStoredProcedure",
+        "title": "%cosmosdb.command.stored_procedure.delete%"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.createTrigger",
+        "title": "%cosmosdb.command.trigger.create%"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.openTrigger",
+        "title": "%cosmosdb.command.trigger.open%"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.launchCosmosDBShell",
+        "title": "%cosmosdb.command.cosmos_db_shell.launch%"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.deleteTrigger",
+        "title": "%cosmosdb.command.trigger.delete%"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.viewContainerOffer",
+        "title": "%cosmosdb.command.offer.container.view%"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.viewDatabaseOffer",
+        "title": "%cosmosdb.command.offer.database.view%"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.openNoSqlQueryEditor",
+        "title": "%cosmosdb.command.query.editor.open%"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.importDocument",
+        "title": "%cosmosdb.command.document.import%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.deleteAllSavedSchemas",
+        "title": "%cosmosdb.command.schema.delete_all%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.quickStart.reset",
+        "title": "%cosmosdb.command.quickStart.reset%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.migration.open",
+        "title": "%cosmosdb.command.migration.open%",
+        "icon": "$(add)"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.migration.openExisting",
+        "title": "%cosmosdb.command.migration.openExisting%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.migration.remove",
+        "title": "%cosmosdb.command.migration.remove%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.dataModeling.open",
+        "title": "%cosmosdb.command.dataModeling.open%",
+        "enablement": "cosmosDB.aiFeaturesEnabled && config.cosmosDB.experimental.dataModeler.enabled",
+        "icon": "$(type-hierarchy)"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.dataModeling.deleteAllData",
+        "title": "%cosmosdb.command.dataModeling.deleteAllData%"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.e2e.openQueryEditor",
+        "title": "[E2E Test] Open Query Editor"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.e2e.openDocument",
+        "title": "[E2E Test] Open Document"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.e2e.attachEmulator",
+        "title": "[E2E Test] Attach Emulator to Workspace"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.e2e.setAIFeaturesEnabled",
+        "title": "[E2E Test] Enable AI Features"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.e2e.setSurveyCandidate",
+        "title": "[E2E Test] Set Survey Candidate"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.e2e.openMigration",
+        "title": "[E2E Test] Open Seeded Migration Assistant"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.e2e.openMigrationFresh",
+        "title": "[E2E Test] Open Empty Migration Assistant"
+      },
+      {
+        "category": "Cosmos DB",
+        "command": "cosmosDB.e2e.openDataModeler",
+        "title": "[E2E Test] Open Data Modeler"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "cosmosDB.submenus.accountOverview",
+        "label": "%cosmosdb.command.account.overview.menu%"
+      },
+      {
+        "id": "azureDatabases.submenus.workspaceActions",
+        "label": "Azure Cosmos DB",
+        "icon": {
+          "dark": "resources/azurecosmosdb.png",
+          "light": "resources/azurecosmosdb.png"
+        }
+      }
+    ],
+    "menus": {
+      "cosmosDB.submenus.accountOverview": [
+        {
+          "command": "cosmosDB.openAccountOverview.overview",
+          "group": "1_overview@1"
+        },
+        {
+          "command": "cosmosDB.openAccountOverview.normalizedRu",
+          "group": "2_monitoring@1"
+        },
+        {
+          "command": "cosmosDB.openAccountOverview.totalRequests",
+          "group": "2_monitoring@2"
+        },
+        {
+          "command": "cosmosDB.openAccountOverview.totalRequestUnits",
+          "group": "2_monitoring@3"
+        },
+        {
+          "command": "cosmosDB.openAccountOverview.metadataRequests",
+          "group": "2_monitoring@4"
+        },
+        {
+          "command": "cosmosDB.openAccountOverview.serverLatency",
+          "group": "2_monitoring@5"
+        },
+        {
+          "command": "cosmosDB.openAccountOverview.serviceAvailability",
+          "group": "2_monitoring@6"
+        },
+        {
+          "command": "cosmosDB.openAccountOverview.dataIndexUsage",
+          "group": "2_monitoring@7"
+        },
+        {
+          "command": "cosmosDB.openAccountOverview.provisionedThroughput",
+          "group": "2_monitoring@8"
+        },
+        {
+          "command": "cosmosDB.openAccountOverview.documentCount",
+          "group": "2_monitoring@9"
+        },
+        {
+          "command": "cosmosDB.openAccountOverview.advisories",
+          "group": "3_advisories@1"
+        }
+      ],
+      "azureDatabases.submenus.workspaceActions": [
+        {
+          "command": "cosmosDB.newConnection",
+          "group": "1_newConnection@1"
+        }
+      ],
+      "view/title": [
+        {
+          "submenu": "azureDatabases.submenus.workspaceActions",
+          "when": "view == azureWorkspace",
+          "group": "navigation@6"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "azureDatabases.update",
+          "when": "resourceFilename=~/(.*cosmos-document[.]json)/"
+        },
+        {
+          "command": "azureDatabases.update",
+          "when": "resourceFilename=~/(.*cosmos-stored-procedure[.]js)/"
+        },
+        {
+          "command": "cosmosDB.importDocument",
+          "when": "resourceLangId==json"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "azureDatabases.fs.save",
+          "when": "resourceScheme == cosmosdb-document",
+          "group": "navigation@1"
+        },
+        {
+          "command": "azureDatabases.fs.revert",
+          "when": "resourceScheme == cosmosdb-document",
+          "group": "navigation@2"
+        },
+        {
+          "command": "azureDatabases.update",
+          "when": "resourceFilename=~/(.*cosmos-document[.]json)(?![a-z])/i",
+          "group": "navigation"
+        },
+        {
+          "command": "azureDatabases.update",
+          "when": "resourceFilename=~/(.*cosmos-stored-procedure[.]js)(?![a-z])/i",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "cosmosDB.openInDatabaseHub",
+          "when": "view =~ /azure(ResourceGroups|FocusView)/ && viewItem =~ /hasarmmetadata/i && viewItem =~ /experience[.]core/i && viewItem =~ /supportsDatabaseHub/i",
+          "group": "9@2.1"
+        },
+        {
+          "command": "azureDatabases.createServer",
+          "when": "view == azureResourceGroups && viewItem =~ /(AzureCosmosDb)/i && viewItem =~ /azureResourceTypeGroup/i",
+          "group": "1@1"
+        },
+        {
+          "//": "[Account] Account Overview navigation - Azure Resources accounts only (ARM metadata required)",
+          "submenu": "cosmosDB.submenus.accountOverview",
+          "when": "view =~ /azure(ResourceGroups|FocusView)/ && viewItem =~ /hasarmmetadata/i",
+          "group": "1@1"
+        },
+        {
+          "//": "[Account] Create account database",
+          "command": "cosmosDB.createDatabase",
+          "when": "view =~ /azure(ResourceGroups|FocusView|Workspace)/ && viewItem =~ /treeitem[.]account(?![a-z.\\/])/i",
+          "group": "1@2"
+        },
+        {
+          "//": "[Account] Delete account",
+          "command": "cosmosDB.deleteAccount",
+          "when": "view =~ /azure(ResourceGroups|FocusView)/ && viewItem =~ /treeitem[.]account(?![a-z.\\/])/i",
+          "group": "1@3"
+        },
+        {
+          "//": "[Account] Detach account (workspace only)",
+          "command": "cosmosDB.removeConnection",
+          "when": "view =~ /azureWorkspace/ && viewItem =~ /treeitem[.]account(?![a-z.\\/])/i",
+          "group": "1@3"
+        },
+        {
+          "//": "[Account] CosmosDB Filter tree items",
+          "command": "azureDatabases.filterTreeItems",
+          "when": "view =~ /azure(ResourceGroups|FocusView|Workspace)|vscode-fabric.view/ && viewItem =~ /treeitem[.](filterable)(?![a-z.\\/])/i",
+          "group": "inline"
+        },
+        {
+          "//": "[Account] CosmosDB Sort tree items",
+          "command": "azureDatabases.sortTreeItems",
+          "when": "view =~ /azure(ResourceGroups|FocusView|Workspace)|vscode-fabric.view/ && viewItem =~ /treeitem[.](sortable)(?![a-z.\\/])/i",
+          "group": "inline"
+        },
+        {
+          "//": "[Account] CosmosDB Copy connection string",
+          "command": "cosmosDB.copyConnectionString",
+          "when": "view =~ /azure(ResourceGroups|FocusView|Workspace)|vscode-fabric.view/ && viewItem =~ /treeitem[.]account(?![a-z.\\/])/i",
+          "group": "2@1"
+        },
+        {
+          "//": "[Account] Refresh (workspace only)",
+          "command": "azureDatabases.refresh",
+          "when": "view =~ /azureWorkspace/ && viewItem =~ /treeitem[.]account(?![a-z.\\/])/i",
+          "group": "3@1"
+        },
+        {
+          "//": "[Database] Create NoSql container",
+          "command": "cosmosDB.createContainer",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)|vscode-fabric.view/ && viewItem =~ /treeitem[.]database(?![a-z.\\/])/i && viewItem =~ /experience[.](core|fabric)/i",
+          "group": "1@1"
+        },
+        {
+          "//": "[Database] Delete database",
+          "command": "cosmosDB.deleteDatabase",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]database(?![a-z.\\/])/i && viewItem =~ /experience[.](core)/i",
+          "group": "1@2"
+        },
+        {
+          "//": "[Database] View NoSql database offer",
+          "command": "cosmosDB.viewDatabaseOffer",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]database(?![a-z.\\/])/i && viewItem =~ /experience[.](core)/i",
+          "group": "1@3"
+        },
+        {
+          "//": "[Database] Launch Cosmos DB Shell",
+          "command": "cosmosDB.launchCosmosDBShell",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && (viewItem =~ /treeitem[.]database(?![a-z.\\/])/i || viewItem =~ /treeitem[.]container(?![a-z.\\/])/i) && viewItem =~ /experience[.]core/i",
+          "group": "1@4"
+        },
+        {
+          "//": "[Database] Refresh",
+          "command": "azureDatabases.refresh",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]database(?![a-z.\\/])/i",
+          "group": "3@1"
+        },
+        {
+          "//": "[Container] Open NoSql query editor",
+          "command": "cosmosDB.openNoSqlQueryEditor",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)|vscode-fabric.view/ && viewItem =~ /treeitem[.]container(?![a-z.\\/])/i && viewItem =~ /experience[.](core|fabric)/i",
+          "group": "1@1"
+        },
+        {
+          "//": "[Container] Import NoSql items",
+          "command": "cosmosDB.importDocument",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)|vscode-fabric.view/ && viewItem =~ /treeitem[.]container(?![a-z.\\/])/i && viewItem =~ /experience[.](core|fabric)/i",
+          "group": "1@2"
+        },
+        {
+          "//": "[Container] Delete NoSql container",
+          "command": "cosmosDB.deleteContainer",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)|vscode-fabric.view/ && viewItem =~ /treeitem[.]container(?![a-z.\\/])/i && viewItem =~ /experience[.](core|fabric)/i",
+          "group": "1@3"
+        },
+        {
+          "//": "[Container] View NoSql container offer",
+          "command": "cosmosDB.viewContainerOffer",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]container(?![a-z.\\/])/i && viewItem =~ /experience[.](core)/i",
+          "group": "1@4"
+        },
+        {
+          "//": "[Container] Refresh",
+          "command": "azureDatabases.refresh",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]container(?![a-z.\\/])/i",
+          "group": "2@1"
+        },
+        {
+          "//": "[Stored Procedures] Create Stored Procedure",
+          "command": "cosmosDB.createStoredProcedure",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]storedProcedures(?![a-z.\\/])/i && viewItem =~ /experience[.](core)/i",
+          "group": "1@1"
+        },
+        {
+          "//": "[Stored Procedures] Refresh",
+          "command": "azureDatabases.refresh",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]storedProcedures(?![a-z.\\/])/i && viewItem =~ /experience[.](core)/i",
+          "group": "2@1"
+        },
+        {
+          "//": "[Stored Procedure] Execute",
+          "command": "cosmosDB.executeStoredProcedure",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]storedProcedure(?![a-z.\\/])/i && viewItem =~ /experience[.](core)/i",
+          "group": "1@1"
+        },
+        {
+          "//": "[Stored Procedure] Delete",
+          "command": "cosmosDB.deleteStoredProcedure",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]storedProcedure(?![a-z.\\/])/i && viewItem =~ /experience[.](core)/i",
+          "group": "1@2"
+        },
+        {
+          "//": "[Triggers] Create Trigger",
+          "command": "cosmosDB.createTrigger",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]triggers(?![a-z.\\/])/i && viewItem =~ /experience[.](core)/i",
+          "group": "1@1"
+        },
+        {
+          "//": "[Triggers] Refresh",
+          "command": "azureDatabases.refresh",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]triggers(?![a-z.\\/])/i && viewItem =~ /experience[.](core)/i",
+          "group": "2@1"
+        },
+        {
+          "//": "[Trigger] Delete",
+          "command": "cosmosDB.deleteTrigger",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]trigger(?![a-z.\\/])/i && viewItem =~ /experience[.](core)/i",
+          "group": "1@1"
+        },
+        {
+          "//": "[Documents] Open NoSql query editor",
+          "command": "cosmosDB.openNoSqlQueryEditor",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)|vscode-fabric.view/ && viewItem =~ /treeitem[.]items(?![a-z.\\/])/i && viewItem =~ /experience[.](core|fabric)/i",
+          "group": "1@1"
+        },
+        {
+          "//": "[Documents] Create NoSql Document",
+          "command": "cosmosDB.createDocument",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)|vscode-fabric.view/ && viewItem =~ /treeitem[.]items(?![a-z.\\/])/i && viewItem =~ /experience[.](core|fabric)/i",
+          "group": "1@2"
+        },
+        {
+          "command": "cosmosDB.fs.createDocument",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)|vscode-fabric.view/ && viewItem =~ /treeitem[.](items|container)(?![a-z.\\/])/i && viewItem =~ /experience[.](core|fabric)/i",
+          "group": "1@3"
+        },
+        {
+          "//": "[Documents] Refresh",
+          "command": "azureDatabases.refresh",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]items(?![a-z.\\/])/i && viewItem =~ /experience[.](core)/i",
+          "group": "2@1"
+        },
+        {
+          "//": "[Document] Delete",
+          "command": "cosmosDB.deleteDocument",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)|vscode-fabric.view/ && viewItem =~ /treeitem[.]item(?![a-z.\\/])/i && viewItem =~ /experience[.](core|fabric)/i",
+          "group": "1@1"
+        },
+        {
+          "command": "cosmosDB.fs.openDocument",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)|vscode-fabric.view/ && viewItem =~ /treeitem[.]item(?![a-z.\\/])/i && viewItem =~ /experience[.](core|fabric)/i",
+          "group": "1@0"
+        },
+        {
+          "//": "[Document] Refresh",
+          "command": "azureDatabases.refresh",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]item(?![a-z.\\/])/i && viewItem =~ /experience[.](core)/i",
+          "group": "2@1"
+        },
+        {
+          "//": "[Migration] Remove migration",
+          "command": "cosmosDB.migration.remove",
+          "when": "cosmosDB.migration.enabled && view =~ /azureWorkspace/ && viewItem =~ /treeitem[.]migration(?![a-z.\\/])/i",
+          "group": "1@1"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "cosmosDB.importDocument",
+          "when": "resourceLangId == json"
+        },
+        {
+          "command": "cosmosDB.migration.openExisting",
+          "when": "cosmosDB.migration.enabled && explorerResourceIsFolder && resourceFilename == .cosmosdb-migration",
+          "group": "navigation"
+        },
+        {
+          "command": "cosmosDB.migration.openExisting",
+          "when": "cosmosDB.migration.enabled && explorerResourceIsFolder && resourceDirname =~ /\\.cosmosdb-migration$/",
+          "group": "navigation"
+        },
+        {
+          "command": "cosmosDB.migration.openExisting",
+          "when": "cosmosDB.migration.enabled && resourceFilename == project.json && resourceDirname =~ /\\.cosmosdb-migration$/",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "cosmosDB.openInDatabaseHub",
+          "when": "never"
+        },
+        {
+          "command": "cosmosDB.dataModeling.open",
+          "when": "cosmosDB.aiFeaturesEnabled && config.cosmosDB.experimental.dataModeler.enabled"
+        },
+        {
+          "command": "cosmosDB.migration.open",
+          "when": "config.cosmosDB.experimental.migration.enabled"
+        },
+        {
+          "command": "azureDatabases.refresh",
+          "when": "never"
+        },
+        {
+          "command": "cosmosDB.openUnsupportedAccount",
+          "when": "never"
+        },
+        {
+          "command": "azureDatabases.update",
+          "when": "never"
+        },
+        {
+          "command": "azureDatabases.fs.save",
+          "when": "resourceScheme == cosmosdb-document"
+        },
+        {
+          "command": "azureDatabases.fs.revert",
+          "when": "resourceScheme == cosmosdb-document"
+        },
+        {
+          "command": "cosmosDB.fs.openDocument",
+          "when": "never"
+        },
+        {
+          "command": "cosmosDB.fs.createDocument",
+          "when": "never"
+        },
+        {
+          "command": "cosmosDB.migration.openExisting",
+          "when": "never"
+        },
+        {
+          "command": "cosmosDB.migration.remove",
+          "when": "never"
+        },
+        {
+          "command": "cosmosDB.e2e.openQueryEditor",
+          "when": "cosmosDB.e2eTestMode"
+        },
+        {
+          "command": "cosmosDB.e2e.openDocument",
+          "when": "cosmosDB.e2eTestMode"
+        },
+        {
+          "command": "cosmosDB.e2e.attachEmulator",
+          "when": "cosmosDB.e2eTestMode"
+        },
+        {
+          "command": "cosmosDB.e2e.setAIFeaturesEnabled",
+          "when": "cosmosDB.e2eTestMode"
+        },
+        {
+          "command": "cosmosDB.e2e.setSurveyCandidate",
+          "when": "cosmosDB.e2eTestMode"
+        },
+        {
+          "command": "cosmosDB.e2e.openMigration",
+          "when": "cosmosDB.e2eTestMode"
+        },
+        {
+          "command": "cosmosDB.e2e.openMigrationFresh",
+          "when": "cosmosDB.e2eTestMode"
+        },
+        {
+          "command": "cosmosDB.e2e.openDataModeler",
+          "when": "cosmosDB.e2eTestMode"
+        }
+      ]
+    },
+    "keybindings": [],
+    "configuration": [
+      {
+        "title": "Azure Cosmos DB",
+        "properties": {
+          "azureDatabases.batchSize": {
+            "type": "number",
+            "description": "%cosmosdb.configuration.batch.size%",
+            "default": 50
+          },
+          "azureDatabases.useCosmosOAuth": {
+            "type": "boolean",
+            "markdownDescription": "%cosmosdb.configuration.oauth.enable%",
+            "markdownDeprecationMessage": "**Deprecated**: Please use `#azureDatabases.cosmosDB.preferredAuthenticationMethod#` instead.",
+            "deprecationMessage": "Deprecated: Please use azureDatabases.cosmosDB.preferredAuthenticationMethod instead."
+          },
+          "azureDatabases.confirmationStyle": {
+            "type": "string",
+            "description": "%cosmosdb.configuration.confirmation.style%",
+            "enum": [
+              "wordConfirmation",
+              "challengeConfirmation",
+              "buttonConfirmation"
+            ],
+            "enumItemLabels": [
+              "%cosmosdb.configuration.confirmation.style.word%",
+              "%cosmosdb.configuration.confirmation.style.challenge%",
+              "%cosmosdb.configuration.confirmation.style.button%"
+            ],
+            "enumDescriptions": [
+              "%cosmosdb.configuration.confirmation.style.word.description%",
+              "%cosmosdb.configuration.confirmation.style.challenge.description%",
+              "%cosmosdb.configuration.confirmation.style.button.description%"
+            ],
+            "default": "wordConfirmation"
+          },
+          "azureDatabases.showOperationSummaries": {
+            "type": "boolean",
+            "default": true,
+            "description": "%cosmosdb.configuration.operation.summaries%"
+          },
+          "cosmosDB.documentLabelFields": {
+            "type": "array",
+            "default": [
+              "name",
+              "Name",
+              "NAME",
+              "ID",
+              "UUID",
+              "Id",
+              "id",
+              "_id",
+              "uuid"
+            ],
+            "description": "%cosmosdb.configuration.document.label.fields%"
+          },
+          "cosmosDB.emulator.port": {
+            "type": "integer",
+            "default": 8081,
+            "description": "%cosmosdb.configuration.emulator.port%"
+          },
+          "cosmosDB.connectionTimeout": {
+            "type": "integer",
+            "default": 30,
+            "minimum": 1,
+            "maximum": 2147483,
+            "description": "%cosmosdb.configuration.connection.timeout%"
+          },
+          "cosmosDB.enableEndpointDiscovery": {
+            "type": "boolean",
+            "default": true,
+            "description": "%cosmosdb.configuration.endpoint.discovery%"
+          },
+          "cosmosDB.showSavePrompt": {
+            "type": "boolean",
+            "default": true,
+            "description": "%cosmosdb.configuration.save.prompt%"
+          },
+          "cosmosDB.csvSeparator": {
+            "type": "string",
+            "default": ";",
+            "markdownDescription": "%cosmosdb.configuration.csv.separator%"
+          },
+          "cosmosDB.shell.path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "%cosmosdb.configuration.cosmosDB.shell.path%",
+            "default": null
+          },
+          "cosmosDB.shell.MCP.enabled": {
+            "type": "boolean",
+            "default": false,
+            "description": "%cosmosdb.configuration.cosmosDB.shell.mcp.enabled%"
+          },
+          "cosmosDB.shell.MCP.port": {
+            "type": "integer",
+            "default": 6128,
+            "description": "%cosmosdb.configuration.cosmosDB.shell.mcp.port%"
+          },
+          "cosmosDB.queryEditor.generateSchemaBasedOnQueries": {
+            "type": "boolean",
+            "default": true,
+            "description": "%cosmosdb.configuration.queryEditor.generateSchemaBasedOnQueries%"
+          },
+          "cosmosDB.quickStart.enabled": {
+            "type": "boolean",
+            "default": true,
+            "description": "%cosmosdb.configuration.quickStart.enabled%"
+          },
+          "cosmosDB.experimental.dataModeler.enabled": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%cosmosdb.configuration.experimental.dataModeler.enabled%",
+            "tags": [
+              "experimental"
+            ]
+          },
+          "cosmosDB.experimental.migration.enabled": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "%cosmosdb.configuration.experimental.migration.enabled%",
+            "tags": [
+              "experimental"
+            ]
+          }
+        }
+      },
+      {
+        "title": "%cosmosdb.configuration.accountOverview.title%",
+        "properties": {
+          "cosmosDB.accountOverview.health.criticalRuPercent": {
+            "type": "number",
+            "default": 90,
+            "minimum": 0,
+            "maximum": 100,
+            "description": "%cosmosdb.configuration.accountOverview.health.criticalRuPercent%"
+          },
+          "cosmosDB.accountOverview.health.warningRuPercent": {
+            "type": "number",
+            "default": 80,
+            "minimum": 0,
+            "maximum": 100,
+            "description": "%cosmosdb.configuration.accountOverview.health.warningRuPercent%"
+          },
+          "cosmosDB.accountOverview.partition.topN": {
+            "type": "number",
+            "default": 5,
+            "minimum": 1,
+            "description": "%cosmosdb.configuration.accountOverview.partition.topN%"
+          },
+          "cosmosDB.accountOverview.health.partitionSaturationPercent": {
+            "type": "number",
+            "default": 90,
+            "minimum": 0,
+            "maximum": 100,
+            "description": "%cosmosdb.configuration.accountOverview.health.partitionSaturationPercent%"
+          },
+          "cosmosDB.accountOverview.health.partitionHeadroomPercent": {
+            "type": "number",
+            "default": 70,
+            "minimum": 0,
+            "maximum": 100,
+            "description": "%cosmosdb.configuration.accountOverview.health.partitionHeadroomPercent%"
+          },
+          "cosmosDB.accountOverview.health.storageSkewBalanceRatio": {
+            "type": "number",
+            "default": 0.7,
+            "minimum": 0,
+            "maximum": 1,
+            "description": "%cosmosdb.configuration.accountOverview.health.storageSkewBalanceRatio%"
+          }
+        }
+      },
+      {
+        "title": "Authentication",
+        "properties": {
+          "azureDatabases.cosmosDB.preferredAuthenticationMethod": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "accountKey",
+              "entraId",
+              "managedIdentity"
+            ],
+            "enumItemLabels": [
+              "%cosmosdb.configuration.preferredAuthenticationMethod.auto%",
+              "%cosmosdb.configuration.preferredAuthenticationMethod.accountKey%",
+              "%cosmosdb.configuration.preferredAuthenticationMethod.entraId%",
+              "%cosmosdb.configuration.preferredAuthenticationMethod.managedIdentity%"
+            ],
+            "markdownEnumDescriptions": [
+              "%cosmosdb.configuration.preferredAuthenticationMethod.auto.description%",
+              "%cosmosdb.configuration.preferredAuthenticationMethod.accountKey.description%",
+              "%cosmosdb.configuration.preferredAuthenticationMethod.entraId.description%",
+              "%cosmosdb.configuration.preferredAuthenticationMethod.managedIdentity.description%"
+            ],
+            "markdownDescription": "%cosmosdb.configuration.preferredAuthenticationMethod%",
+            "default": "auto",
+            "order": 0
+          },
+          "azureDatabases.authentication.managedIdentity.clientID": {
+            "type": "string",
+            "markdownDescription": "%cosmosdb.configuration.authentication.managedIdentity.clientID%",
+            "default": null,
+            "order": 1
+          }
+        }
+      }
+    ],
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "cosmosDbShellMcpProvider",
+        "label": "Cosmos DB Shell MCP Server Provider"
+      }
+    ]
+  },
+  "allowScripts": {
+    "@parcel/watcher": false,
+    "@vscode/vsce-sign": false,
+    "keytar": false
+  }
 }

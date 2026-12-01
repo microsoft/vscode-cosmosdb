@@ -4,7 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { AzureWizardPromptStep } from '@microsoft/vscode-azext-utils';
-import { parseDocDBConnectionString } from '../../../docdb/docDBConnectionStrings';
+import * as l10n from '@vscode/l10n';
+import { parseCosmosDBConnectionString } from '../../../cosmosdb/cosmosDBConnectionStrings';
 import {
     NewEmulatorConnectionMode,
     type NewEmulatorConnectionWizardContext,
@@ -12,12 +13,14 @@ import {
 
 // TODO: create one that can be shared for adding an account and adding an emulator
 export class PromptNosqlEmulatorConnectionStringStep extends AzureWizardPromptStep<NewEmulatorConnectionWizardContext> {
+    public id = 'cosmosDB.nosqlEmulator.connectionStringStep';
+
     public async prompt(context: NewEmulatorConnectionWizardContext): Promise<void> {
         context.connectionString = (
             await context.ui.showInputBox({
-                prompt: 'Enter the connection string of your Emulator',
+                prompt: l10n.t('Enter the connection string of your Emulator'),
                 ignoreFocusOut: true,
-                placeHolder: 'AccountEndpoint=...;AccountKey=...',
+                placeHolder: 'AccountEndpoint=…;AccountKey=…',
                 validateInput: (connectionString?: string) => this.validateInput(connectionString),
                 asyncValidationTask: (connectionString: string) => this.validateConnectionString(connectionString),
             })
@@ -28,15 +31,14 @@ export class PromptNosqlEmulatorConnectionStringStep extends AzureWizardPromptSt
         context.valuesToMask.push(context.connectionString);
     }
 
-    //eslint-disable-next-line @typescript-eslint/require-await
     private async validateConnectionString(connectionString: string): Promise<string | null | undefined> {
         try {
-            parseDocDBConnectionString(connectionString);
+            parseCosmosDBConnectionString(connectionString);
         } catch (error) {
             if (error instanceof Error) {
                 return error.message;
             } else {
-                return 'Connection string must be of the form "AccountEndpoint=...;AccountKey=..."';
+                return l10n.t('Connection string must be of the form "AccountEndpoint=…;AccountKey=…"');
             }
         }
 
@@ -61,7 +63,7 @@ export class PromptNosqlEmulatorConnectionStringStep extends AzureWizardPromptSt
 
 function extractPortFromConnectionString(connectionString: string): number | undefined {
     try {
-        const parsedConnectionString = parseDocDBConnectionString(connectionString);
+        const parsedConnectionString = parseCosmosDBConnectionString(connectionString);
         if (!parsedConnectionString.port) {
             return undefined;
         }

@@ -5,22 +5,20 @@
 
 import { type IActionContext } from '@microsoft/vscode-azext-utils';
 import { AzExtResourceType } from '@microsoft/vscode-azureresources-api';
-import { getCosmosClient } from '../../docdb/getCosmosClient';
+import * as l10n from '@vscode/l10n';
+import { withClaimsChallengeHandling } from '../../cosmosdb/withClaimsChallengeHandling';
 import { ext } from '../../extensionVariables';
-import { type DocumentDBStoredProcedureResourceItem } from '../../tree/docdb/DocumentDBStoredProcedureResourceItem';
+import { type CosmosDBStoredProcedureResourceItem } from '../../tree/cosmosdb/CosmosDBStoredProcedureResourceItem';
 import { getConfirmationAsInSettings } from '../../utils/dialogs/getConfirmation';
 import { showConfirmationAsInSettings } from '../../utils/dialogs/showConfirmation';
-import { localize } from '../../utils/localize';
 import { pickAppResource } from '../../utils/pickItem/pickAppResource';
 
-export async function deleteDocumentDBStoredProcedure(
+export async function cosmosDBDeleteStoredProcedure(
     context: IActionContext,
-    node: DocumentDBStoredProcedureResourceItem,
+    node?: CosmosDBStoredProcedureResourceItem,
 ): Promise<void> {
-    context.telemetry.properties.experience = node.experience.api;
-
     if (!node) {
-        node = await pickAppResource<DocumentDBStoredProcedureResourceItem>(context, {
+        node = await pickAppResource<CosmosDBStoredProcedureResourceItem>(context, {
             type: [AzExtResourceType.AzureCosmosDb],
             expectedChildContextValue: ['treeItem.storedProcedure'],
         });
@@ -30,13 +28,17 @@ export async function deleteDocumentDBStoredProcedure(
         return undefined;
     }
 
+    context.telemetry.properties.experience = node.experience.api;
+
     const databaseId = node.model.database.id;
     const containerId = node.model.container.id;
     const procedureId = node.model.procedure.id;
 
     const confirmed = await getConfirmationAsInSettings(
-        `Delete "${procedureId}"?`,
-        `Delete stored procedure "${procedureId}" and its contents?\nThis can't be undone.`,
+        l10n.t('Delete "{nodeName}"?', { nodeName: procedureId }),
+        l10n.t('Delete stored procedure "{procedureId}" and its contents?', { procedureId }) +
+            '\n' +
+            l10n.t('This cannot be undone.'),
         procedureId,
     );
 
@@ -44,27 +46,22 @@ export async function deleteDocumentDBStoredProcedure(
         return;
     }
 
-    const accountInfo = node.model.accountInfo;
-    const client = getCosmosClient(accountInfo.endpoint, accountInfo.credentials, accountInfo.isEmulator);
-
     try {
         let success = false;
         await ext.state.showDeleting(node.id, async () => {
-            const response = await client
-                .database(databaseId)
-                .container(containerId)
-                .scripts.storedProcedure(procedureId)
-                .delete();
-            success = response.statusCode === 204;
+            await withClaimsChallengeHandling(node.model.accountInfo, async (client) => {
+                const response = await client
+                    .database(databaseId)
+                    .container(containerId)
+                    .scripts.storedProcedure(procedureId)
+                    .delete();
+                success = response.statusCode === 204;
+            });
         });
 
         if (success) {
             showConfirmationAsInSettings(
-                localize(
-                    'showConfirmation.droppedStoredProcedure',
-                    'The stored procedure {0} has been deleted.',
-                    procedureId,
-                ),
+                l10n.t('The stored procedure {procedureId} has been deleted.', { procedureId }),
             );
         }
     } finally {

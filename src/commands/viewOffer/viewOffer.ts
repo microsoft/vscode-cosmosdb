@@ -5,15 +5,15 @@
 
 import { type IActionContext } from '@microsoft/vscode-azext-utils';
 import { AzExtResourceType } from '@microsoft/vscode-azureresources-api';
-import { getCosmosClient } from '../../docdb/getCosmosClient';
-import { type DocumentDBContainerResourceItem } from '../../tree/docdb/DocumentDBContainerResourceItem';
-import { type DocumentDBDatabaseResourceItem } from '../../tree/docdb/DocumentDBDatabaseResourceItem';
+import { getControlPlane } from '../../cosmosdb/controlPlane';
+import { type CosmosDBContainerResourceItem } from '../../tree/cosmosdb/CosmosDBContainerResourceItem';
+import { type CosmosDBDatabaseResourceItem } from '../../tree/cosmosdb/CosmosDBDatabaseResourceItem';
 import { pickAppResource } from '../../utils/pickItem/pickAppResource';
 import * as vscodeUtil from '../../utils/vscodeUtils';
 
-export async function viewDocumentDBDatabaseOffer(context: IActionContext, node?: DocumentDBDatabaseResourceItem) {
+export async function cosmosDBViewDatabaseOffer(context: IActionContext, node?: CosmosDBDatabaseResourceItem) {
     if (!node) {
-        node = await pickAppResource<DocumentDBDatabaseResourceItem>(context, {
+        node = await pickAppResource<CosmosDBDatabaseResourceItem>(context, {
             type: [AzExtResourceType.AzureCosmosDb],
             expectedChildContextValue: 'treeItem.database',
         });
@@ -27,16 +27,19 @@ export async function viewDocumentDBDatabaseOffer(context: IActionContext, node?
 
     const accountInfo = node.model.accountInfo;
     const databaseId = node.model.database.id;
-    const { endpoint, credentials, isEmulator } = accountInfo;
-    const cosmosClient = getCosmosClient(endpoint, credentials, isEmulator);
 
-    const offer = await cosmosClient.database(databaseId).readOffer();
-    await vscodeUtil.showNewFile(JSON.stringify(offer.resource, undefined, 2), `offer of ${databaseId}`, '.json');
+    const controlPlane = getControlPlane(accountInfo);
+    const offer = await controlPlane.readDatabaseThroughput(databaseId);
+    await vscodeUtil.showNewFile(
+        JSON.stringify(offer?.raw ?? offer ?? {}, undefined, 2),
+        `offer of ${databaseId}`,
+        '.json',
+    );
 }
 
-export async function viewDocumentDBContainerOffer(context: IActionContext, node?: DocumentDBContainerResourceItem) {
+export async function cosmosDBViewContainerOffer(context: IActionContext, node?: CosmosDBContainerResourceItem) {
     if (!node) {
-        node = await pickAppResource<DocumentDBContainerResourceItem>(context, {
+        node = await pickAppResource<CosmosDBContainerResourceItem>(context, {
             type: [AzExtResourceType.AzureCosmosDb],
             expectedChildContextValue: 'treeItem.container',
         });
@@ -51,14 +54,14 @@ export async function viewDocumentDBContainerOffer(context: IActionContext, node
     const accountInfo = node.model.accountInfo;
     const databaseId = node.model.database.id;
     const containerId = node.model.container.id;
-    const { endpoint, credentials, isEmulator } = accountInfo;
-    const cosmosClient = getCosmosClient(endpoint, credentials, isEmulator);
 
-    const offer = await cosmosClient.database(databaseId).container(containerId).readOffer();
-    if (!offer.resource) {
-        const dbOffer = await cosmosClient.database(databaseId).readOffer();
-        await vscodeUtil.showNewFile(JSON.stringify(dbOffer.resource, undefined, 2), `offer of ${databaseId}`, '.json');
-    } else {
-        await vscodeUtil.showNewFile(JSON.stringify(offer.resource, undefined, 2), `offer of ${containerId}`, '.json');
-    }
+    const controlPlane = getControlPlane(accountInfo);
+    const offer = await controlPlane.readContainerThroughput(databaseId, containerId);
+    // The control plane already falls back to the database offer for shared-throughput
+    // containers; the resulting payload is what the user sees.
+    await vscodeUtil.showNewFile(
+        JSON.stringify(offer?.raw ?? offer ?? {}, undefined, 2),
+        `offer of ${containerId}`,
+        '.json',
+    );
 }

@@ -3,133 +3,80 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import {
-    AzExtTreeItem,
-    AzureWizard,
-    createSubscriptionContext,
-    DeleteConfirmationStep,
-    type IActionContext,
-    type ISubscriptionContext,
-    type ITreeItemPickerContext,
-} from '@microsoft/vscode-azext-utils';
-import { AzExtResourceType, type AzureSubscription } from '@microsoft/vscode-azureresources-api';
-import {
-    cosmosGremlinFilter,
-    cosmosMongoFilter,
-    cosmosTableFilter,
-    postgresFlexibleFilter,
-    postgresSingleFilter,
-    sqlFilter,
-} from '../../constants';
-import { ext } from '../../extensionVariables';
-import { type MongoClusterItemBase } from '../../mongoClusters/tree/MongoClusterItemBase';
-import { MongoClusterResourceItem } from '../../mongoClusters/tree/MongoClusterResourceItem';
-import { PostgresServerTreeItem } from '../../postgres/tree/PostgresServerTreeItem';
-import { CosmosDBAccountResourceItemBase } from '../../tree/CosmosDBAccountResourceItemBase';
-import { createActivityContextV2 } from '../../utils/activityUtils';
-import { localize } from '../../utils/localize';
+import { getResourceGroupFromId } from '@microsoft/vscode-azext-azureutils';
+import { AzureWizard, UserCancelledError, type IActionContext } from '@microsoft/vscode-azext-utils';
+import { AzExtResourceType } from '@microsoft/vscode-azureresources-api';
+import * as l10n from '@vscode/l10n';
+import { type CosmosDBAccountResourceItem } from '../../tree/cosmosdb/CosmosDBAccountResourceItem';
+import { isFabricTreeElement, type FabricTreeElement } from '../../tree/fabric-resources-view/FabricTreeElement';
+import { isTreeElement, type TreeElement } from '../../tree/TreeElement';
+import { isTreeElementWithContextValue } from '../../tree/TreeElementWithContextValue';
+import { isTreeElementWithExperience } from '../../tree/TreeElementWithExperience';
+import { getConfirmationAsInSettings } from '../../utils/dialogs/getConfirmation';
 import { pickAppResource } from '../../utils/pickItem/pickAppResource';
 import { DatabaseAccountDeleteStep } from './DatabaseAccountDeleteStep';
-import { type DeleteWizardContext } from './DeleteWizardContext';
+import { type DeleteAccountTarget, type DeleteWizardContext } from './DeleteWizardContext';
 
-export async function deletePostgresServer(context: IActionContext, node?: PostgresServerTreeItem): Promise<void> {
-    const suppressCreateContext: ITreeItemPickerContext = context;
-    suppressCreateContext.suppressCreatePick = true;
-    if (!node) {
-        node = await ext.rgApi.pickAppResource<PostgresServerTreeItem>(context, {
-            filter: [postgresSingleFilter, postgresFlexibleFilter],
-        });
-    }
-
-    if (!node) {
-        return undefined;
-    }
-
-    await deleteDatabaseAccount(context, node);
-}
-
-export async function deleteAccount(context: IActionContext, node?: AzExtTreeItem): Promise<void> {
-    const suppressCreateContext: ITreeItemPickerContext = context;
-    suppressCreateContext.suppressCreatePick = true;
-    if (!node) {
-        node = await ext.rgApi.pickAppResource<AzExtTreeItem>(context, {
-            filter: [cosmosMongoFilter, cosmosTableFilter, cosmosGremlinFilter, sqlFilter],
-        });
-    }
-
-    await deleteDatabaseAccount(context, node);
-}
-
-export async function deleteAzureDatabaseAccount(
+export async function cosmosDBDeleteDatabaseAccount(
     context: IActionContext,
-    node?: CosmosDBAccountResourceItemBase | MongoClusterItemBase,
-) {
-    if (!node) {
-        node = await pickAppResource<CosmosDBAccountResourceItemBase | MongoClusterResourceItem>(context, {
-            type: [AzExtResourceType.AzureCosmosDb, AzExtResourceType.MongoClusters],
-        });
-    }
-
-    if (!node) {
-        return undefined;
-    }
-
-    await deleteDatabaseAccount(context, node);
-}
-
-export async function deleteDatabaseAccount(
-    context: IActionContext,
-    node: AzExtTreeItem | CosmosDBAccountResourceItemBase | MongoClusterItemBase,
+    node?: TreeElement | FabricTreeElement,
 ): Promise<void> {
-    let subscription: ISubscriptionContext;
-    let accountName: string;
-    let isPostgres = false;
+    const element: TreeElement | undefined = isFabricTreeElement(node)
+        ? node.element
+        : isTreeElement(node)
+          ? node
+          : // pickAppResource works only with Azure Resources tree
+            await pickAppResource<CosmosDBAccountResourceItem>(context, {
+                type: AzExtResourceType.AzureCosmosDb,
+                expectedChildContextValue: 'treeItem.account',
+            });
 
-    if (node instanceof AzExtTreeItem) {
-        subscription = node.subscription;
-        accountName = node.label;
-        isPostgres = node instanceof PostgresServerTreeItem;
-    } else if (node instanceof CosmosDBAccountResourceItemBase && 'subscription' in node.account) {
-        subscription = createSubscriptionContext(node.account.subscription as AzureSubscription);
-        accountName = node.account.name;
-    } else if (node instanceof MongoClusterResourceItem) {
-        subscription = createSubscriptionContext(node.subscription);
-        accountName = node.mongoCluster.name;
-    } else {
-        // Not all CosmosAccountResourceItemBase instances have a subscription property (attached account does not),
-        // so we need to create a subscription context
-        throw new Error('Subscription is required to delete an account.');
+    if (!element) {
+        return undefined;
     }
 
-    const activityContext = await createActivityContextV2();
-    const wizardContext: DeleteWizardContext = Object.assign(context, {
-        node,
-        subscription: subscription,
-        ...activityContext,
+    if (!isTreeElementWithExperience(element)) {
+        throw new Error(l10n.t('The selected item does not have experience information.'));
+    }
+
+    if (!isTreeElementWithContextValue(element) || !element.contextValue.includes('treeItem.account')) {
+        throw new Error(l10n.t('The selected item is not a Cosmos DB account.'));
+    }
+
+    const accountNode = element as CosmosDBAccountResourceItem;
+
+    context.valuesToMask.push(accountNode.account.id, accountNode.account.name);
+
+    await deleteDatabaseAccount(context, {
+        accountId: accountNode.account.id,
+        accountName: accountNode.account.name,
+        resourceGroup: getResourceGroupFromId(accountNode.account.id),
+        subscription: accountNode.account.subscription,
     });
+}
 
-    const title = isPostgres
-        ? localize('deletePoSer', 'Delete Postgres Server "{0}"', accountName)
-        : localize('deleteDbAcc', 'Delete Database Account "{0}"', accountName);
+export async function deleteDatabaseAccount(context: IActionContext, account: DeleteAccountTarget): Promise<void> {
+    const { accountName } = account;
+    context.valuesToMask.push(
+        account.accountId,
+        accountName,
+        account.resourceGroup,
+        account.subscription.subscriptionId,
+    );
 
-    const confirmationMessage = isPostgres
-        ? localize(
-              'deleteAccountConfirm',
-              'Are you sure you want to delete server "{0}" and its contents?',
-              accountName,
-          )
-        : localize(
-              'deleteAccountConfirm',
-              'Are you sure you want to delete account "{0}" and its contents?',
-              accountName,
-          );
+    const wizardContext: DeleteWizardContext = { ...context, account };
+    const title = l10n.t('Delete Database Account "{0}"', accountName);
+    const confirmationMessage = l10n.t('Are you sure you want to delete account "{0}" and its contents?', accountName);
+
+    const confirmed = await getConfirmationAsInSettings(title, confirmationMessage, accountName);
+    if (!confirmed) {
+        throw new UserCancelledError();
+    }
 
     const wizard = new AzureWizard(wizardContext, {
         title,
-        promptSteps: [new DeleteConfirmationStep(confirmationMessage)],
         executeSteps: [new DatabaseAccountDeleteStep()],
     });
 
-    await wizard.prompt();
     await wizard.execute();
 }

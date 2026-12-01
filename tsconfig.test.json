@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "outDir": "out",
+    "rootDir": ".",
+    "types": ["node"],
+    "composite": false
+  },
+  "include": ["test/**/*.ts"],
+  "exclude": ["node_modules", ".vscode-test", "out", "dist", "test/e2e"]
+}

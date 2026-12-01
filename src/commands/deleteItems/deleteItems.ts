@@ -5,43 +5,59 @@
 
 import { type IActionContext } from '@microsoft/vscode-azext-utils';
 import { AzExtResourceType } from '@microsoft/vscode-azureresources-api';
-import vscode from 'vscode';
-import { DocumentFileDescriptor } from '../../docdb/fs/DocumentFileDescriptor';
-import { createNoSqlQueryConnection } from '../../docdb/utils/NoSqlQueryConnection';
+import * as l10n from '@vscode/l10n';
+import * as vscode from 'vscode';
+import { withClaimsChallengeHandling } from '../../cosmosdb/withClaimsChallengeHandling';
 import { ext } from '../../extensionVariables';
-import { type DocumentDBItemResourceItem } from '../../tree/docdb/DocumentDBItemResourceItem';
+import { type CosmosDBItemResourceItem } from '../../tree/cosmosdb/CosmosDBItemResourceItem';
+import { isFabricTreeElement, type FabricTreeElement } from '../../tree/fabric-resources-view/FabricTreeElement';
+import { isTreeElement, type TreeElement } from '../../tree/TreeElement';
+import { isTreeElementWithContextValue } from '../../tree/TreeElementWithContextValue';
+import { isTreeElementWithExperience } from '../../tree/TreeElementWithExperience';
 import { getConfirmationAsInSettings } from '../../utils/dialogs/getConfirmation';
 import { showConfirmationAsInSettings } from '../../utils/dialogs/showConfirmation';
-import { localize } from '../../utils/localize';
+import { extractPartitionKey } from '../../utils/document';
 import { pickAppResource } from '../../utils/pickItem/pickAppResource';
 
-export async function deleteDocumentDBItem(context: IActionContext, node: DocumentDBItemResourceItem): Promise<void> {
-    context.telemetry.properties.experience = node.experience.api;
+export async function cosmosDBDeleteItem(
+    context: IActionContext,
+    node?: TreeElement | FabricTreeElement,
+): Promise<void> {
+    const element: TreeElement | undefined = isFabricTreeElement(node)
+        ? node?.element
+        : isTreeElement(node)
+          ? node
+          : await pickAppResource<CosmosDBItemResourceItem>(context, {
+                type: [AzExtResourceType.AzureCosmosDb],
+                expectedChildContextValue: ['treeItem.item'],
+            });
 
-    if (!node) {
-        node = await pickAppResource<DocumentDBItemResourceItem>(context, {
-            type: [AzExtResourceType.AzureCosmosDb],
-            expectedChildContextValue: ['treeItem.item'],
-        });
-    }
-
-    if (!node) {
+    if (!element) {
         return undefined;
     }
 
-    // const databaseId = node.model.database.id;
-    // const containerId = node.model.container.id;
-    // const partitionKeyDefinition = node.model.container.partitionKey;
-    const item = node.model.item;
+    if (isTreeElementWithExperience(element)) {
+        context.telemetry.properties.experience = element.experience.api;
+    }
+
+    if (!isTreeElementWithContextValue(element) || !element.contextValue.includes('treeItem.item')) {
+        return undefined;
+    }
+
+    const itemNode = element as CosmosDBItemResourceItem;
+    const databaseId = itemNode.model.database.id;
+    const containerId = itemNode.model.container.id;
+    const partitionKeyDefinition = itemNode.model.container.partitionKey;
+    const item = itemNode.model.item;
 
     if (item.id === undefined) {
-        vscode.window.showErrorMessage('Document id is required');
+        vscode.window.showErrorMessage(l10n.t('Item id is required'));
         return undefined;
     }
 
     const confirmed = await getConfirmationAsInSettings(
-        `Delete ${item.id ? `"${item.id}"` : 'document'}?`,
-        `Delete document ${item.id ? `"${item.id}"` : ''} and its contents?\nThis can't be undone.`,
+        l10n.t('Delete item?'),
+        l10n.t('Delete item and its contents?') + '\n' + l10n.t('This cannot be undone.'),
         item.id,
     );
 
@@ -51,31 +67,28 @@ export async function deleteDocumentDBItem(context: IActionContext, node: Docume
 
     try {
         let success = false;
-        await ext.state.showDeleting(node.id, async () => {
-            const fsNode = new DocumentFileDescriptor(
-                node.id,
-                node.experience,
-                createNoSqlQueryConnection(node.model),
-                node.model.container.partitionKey,
-                node.model.item,
-            );
-            const document = await ext.fileSystem.openTextDocument(fsNode);
-            await vscode.workspace.fs.delete(document.uri);
-            success = true;
+        await ext.state.showDeleting(itemNode.id, async () => {
+            await withClaimsChallengeHandling(itemNode.model.accountInfo, async (cosmosClient) => {
+                const response = await cosmosClient
+                    .database(databaseId)
+                    .container(containerId)
+                    .item(
+                        item.id!,
+                        partitionKeyDefinition ? extractPartitionKey(item, partitionKeyDefinition) : undefined,
+                    )
+                    .delete();
+                success = response.statusCode === 204;
+            });
         });
 
         if (success) {
             showConfirmationAsInSettings(
-                localize(
-                    'showConfirmation.droppedItem',
-                    'The document {0} has been deleted.',
-                    item.id ? `"${item.id}"` : '',
-                ),
+                l10n.t('The item {id} has been deleted.', { id: item.id ? `"${item.id}"` : '' }),
             );
         }
     } finally {
-        const lastSlashIndex = node.id.lastIndexOf('/');
-        let parentId = node.id;
+        const lastSlashIndex = itemNode.id.lastIndexOf('/');
+        let parentId = itemNode.id;
         if (lastSlashIndex !== -1) {
             parentId = parentId.substring(0, lastSlashIndex);
         }

@@ -5,28 +5,63 @@
 
 import { type IActionContext } from '@microsoft/vscode-azext-utils';
 import { AzExtResourceType } from '@microsoft/vscode-azureresources-api';
-import { createNoSqlQueryConnection } from '../../docdb/utils/NoSqlQueryConnection';
+import * as l10n from '@vscode/l10n';
+import {
+    isNoSqlQueryConnection,
+    createNoSqlQueryConnection,
+    type NoSqlQueryConnection,
+} from '../../cosmosdb/NoSqlQueryConnection';
 import { QueryEditorTab } from '../../panels/QueryEditorTab';
-import { type DocumentDBContainerResourceItem } from '../../tree/docdb/DocumentDBContainerResourceItem';
-import { type DocumentDBItemsResourceItem } from '../../tree/docdb/DocumentDBItemsResourceItem';
+import { type CosmosDBContainerResourceItem } from '../../tree/cosmosdb/CosmosDBContainerResourceItem';
+import { type CosmosDBItemsResourceItem } from '../../tree/cosmosdb/CosmosDBItemsResourceItem';
+import { isFabricTreeElement, type FabricTreeElement } from '../../tree/fabric-resources-view/FabricTreeElement';
+import { isTreeElement, type TreeElement } from '../../tree/TreeElement';
+import { isTreeElementWithContextValue } from '../../tree/TreeElementWithContextValue';
+import { isTreeElementWithExperience } from '../../tree/TreeElementWithExperience';
 import { pickAppResource } from '../../utils/pickItem/pickAppResource';
 
 export async function openNoSqlQueryEditor(
     context: IActionContext,
-    node?: DocumentDBContainerResourceItem | DocumentDBItemsResourceItem,
-): Promise<void> {
-    if (!node) {
-        node = await pickAppResource<DocumentDBContainerResourceItem | DocumentDBItemsResourceItem>(context, {
-            type: AzExtResourceType.AzureCosmosDb,
-            expectedChildContextValue: ['treeItem.container', 'treeItem.items'],
-        });
+    nodeOrConnection?: TreeElement | FabricTreeElement | NoSqlQueryConnection,
+): Promise<QueryEditorTab | undefined> {
+    let connection: NoSqlQueryConnection;
+
+    if (isNoSqlQueryConnection(nodeOrConnection)) {
+        // Input is already a connection
+        connection = nodeOrConnection;
+    } else {
+        const element: TreeElement | undefined = isFabricTreeElement(nodeOrConnection)
+            ? nodeOrConnection.element
+            : isTreeElement(nodeOrConnection)
+              ? nodeOrConnection
+              : await pickAppResource<CosmosDBContainerResourceItem | CosmosDBItemsResourceItem>(context, {
+                    type: AzExtResourceType.AzureCosmosDb,
+                    expectedChildContextValue: ['treeItem.container'],
+                });
+
+        if (!element) {
+            return undefined;
+        }
+
+        if (isTreeElementWithExperience(element)) {
+            context.telemetry.properties.experience = element.experience.api;
+        }
+
+        if (
+            !isTreeElementWithContextValue(element) ||
+            (!element.contextValue.includes('treeItem.container') &&
+                !element.contextValue.includes('treeItem.items') &&
+                !element.contextValue.includes('treeItem.queryEditor'))
+        ) {
+            throw new Error(l10n.t('The selected item is not a Cosmos DB container.'));
+        }
+
+        connection = createNoSqlQueryConnection(element as CosmosDBContainerResourceItem);
     }
 
-    if (!node) {
-        return undefined;
+    if (!connection) {
+        throw new Error(l10n.t('Failed to determine connection information for the selected item.'));
     }
 
-    context.telemetry.properties.experience = node.experience.api;
-
-    QueryEditorTab.render(createNoSqlQueryConnection(node.model));
+    return QueryEditorTab.render(connection);
 }

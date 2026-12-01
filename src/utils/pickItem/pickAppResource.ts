@@ -9,9 +9,9 @@ import {
     type ITreeItemPickerContext,
 } from '@microsoft/vscode-azext-utils';
 import { type AzExtResourceType } from '@microsoft/vscode-azureresources-api';
-import { type TreeItem, type TreeItemLabel } from 'vscode';
+import type * as vscode from 'vscode';
 import { ext } from '../../extensionVariables';
-import { type CosmosDBTreeElement } from '../../tree/CosmosDBTreeElement';
+import { type TreeElement } from '../../tree/TreeElement';
 import { WorkspaceResourceType } from '../../tree/workspace-api/SharedWorkspaceResourceProvider';
 
 export interface PickAppResourceOptions {
@@ -25,7 +25,7 @@ export interface PickWorkspaceResourceOptions {
     expectedChildContextValue?: string | RegExp | (string | RegExp)[];
 }
 
-export async function pickAppResource<T extends CosmosDBTreeElement>(
+export async function pickAppResource<T extends TreeElement>(
     context: ITreeItemPickerContext,
     options?: PickAppResourceOptions,
 ): Promise<T> {
@@ -39,7 +39,7 @@ export async function pickAppResource<T extends CosmosDBTreeElement>(
         }
     }
 
-    return await azureResourceExperience<T>(
+    return azureResourceExperience<T>(
         context,
         ext.rgApiV2.resources.azureResourceTreeDataProvider,
         options?.type ? (Array.isArray(options.type) ? options.type : [options.type]) : undefined,
@@ -47,7 +47,7 @@ export async function pickAppResource<T extends CosmosDBTreeElement>(
     );
 }
 
-const isPick = (node: TreeItem, contextValueFilter?: ContextValueFilter): boolean => {
+const isPick = (node: vscode.TreeItem, contextValueFilter?: ContextValueFilter): boolean => {
     if (!contextValueFilter) {
         return true;
     }
@@ -80,13 +80,13 @@ const isPick = (node: TreeItem, contextValueFilter?: ContextValueFilter): boolea
     );
 };
 
-export async function pickWorkspaceResource<T extends CosmosDBTreeElement>(
+export async function pickWorkspaceResource<T extends TreeElement>(
     context: ITreeItemPickerContext,
     options?: PickWorkspaceResourceOptions,
 ): Promise<T> {
     options ??= {
-        type: [WorkspaceResourceType.AttachedAccounts, WorkspaceResourceType.MongoClusters],
-        expectedChildContextValue: ['treeItem.account', 'treeItem.mongoCluster'],
+        type: [WorkspaceResourceType.AttachedAccounts],
+        expectedChildContextValue: ['treeItem.account'],
     };
 
     const types = Array.isArray(options.type) ? options.type : [options.type];
@@ -98,8 +98,6 @@ export async function pickWorkspaceResource<T extends CosmosDBTreeElement>(
         .map((type) => {
             if (type === WorkspaceResourceType.AttachedAccounts) {
                 return ext.cosmosDBWorkspaceBranchDataResource;
-            } else if (type === WorkspaceResourceType.MongoClusters) {
-                return ext.mongoClusterWorkspaceBranchDataResource;
             }
 
             return undefined;
@@ -107,7 +105,7 @@ export async function pickWorkspaceResource<T extends CosmosDBTreeElement>(
         .filter((resource) => resource !== undefined);
 
     const childrenPromise = await Promise.allSettled(firstWorkspaceResources.map((item) => item?.getChildren()));
-    const items = childrenPromise.map((promise) => (promise.status === 'fulfilled' ? promise.value : [])).flat();
+    const items = childrenPromise.flatMap((promise) => (promise.status === 'fulfilled' ? promise.value : []));
     const quickPickItemsPromise = await Promise.allSettled(
         items.map(async (item) => [await item.getTreeItem(), item] as const),
     );
@@ -117,7 +115,7 @@ export async function pickWorkspaceResource<T extends CosmosDBTreeElement>(
         .filter(([treeItem]) => isPick(treeItem, contextValueFilter))
         .map(([treeItem, item]) => {
             return {
-                label: ((treeItem.label as TreeItemLabel)?.label || treeItem.label) as string,
+                label: ((treeItem.label as vscode.TreeItemLabel)?.label || treeItem.label) as string,
                 description: treeItem.description as string,
                 data: item,
             };

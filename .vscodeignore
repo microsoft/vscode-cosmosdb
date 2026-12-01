@@ -1,4 +1,5 @@
 # These files are excluded during vsce package
+.cosmosdb-data/**
 .azure-pipelines/**
 .github/**
 .husky/**
@@ -22,13 +23,13 @@ testWorkspace/**
 *.ts
 *.zip
 .editorconfig
-.eslintignore
-.eslintrc.js
+.env*
 .gitignore
 .nvmrc
 .prettierrc
 .swcrc
 .travis.yml
+prettier.config.mjs
 gulp*
 stats.json
 test-results.xml

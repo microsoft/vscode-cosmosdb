@@ -3,31 +3,34 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { type DatabaseDefinition, type Resource } from '@azure/cosmos';
 import { type Experience } from '../../AzureDBExperiences';
-import { type CosmosDBTreeElement } from '../CosmosDBTreeElement';
-import { type AccountInfo } from '../docdb/AccountInfo';
-import { DocumentDBAccountResourceItem } from '../docdb/DocumentDBAccountResourceItem';
-import { type DocumentDBAccountModel } from '../docdb/models/DocumentDBAccountModel';
+import { type AccountInfo } from '../cosmosdb/AccountInfo';
+import { CosmosDBAccountResourceItem } from '../cosmosdb/CosmosDBAccountResourceItem';
+import { type CosmosDBAccountModel } from '../cosmosdb/models/CosmosDBAccountModel';
+import { type DatabaseResource } from '../cosmosdb/models/CosmosDBTypes';
+import { makeFilterable } from '../mixins/Filterable';
+import { makeSortable } from '../mixins/Sortable';
+import { type TreeElement } from '../TreeElement';
 import { NoSqlDatabaseResourceItem } from './NoSqlDatabaseResourceItem';
 
-export class NoSqlAccountResourceItem extends DocumentDBAccountResourceItem {
-    constructor(account: DocumentDBAccountModel, experience: Experience) {
+export class NoSqlAccountResourceItem extends CosmosDBAccountResourceItem {
+    constructor(account: CosmosDBAccountModel, experience: Experience) {
         super(account, experience);
     }
 
-    protected getChildrenImpl(
-        accountInfo: AccountInfo,
-        databases: (DatabaseDefinition & Resource)[],
-    ): Promise<CosmosDBTreeElement[]> {
+    protected getChildrenImpl(accountInfo: AccountInfo, databases: DatabaseResource[]): Promise<TreeElement[]> {
         return Promise.resolve(
             databases.map((db) => {
-                return new NoSqlDatabaseResourceItem(
-                    {
-                        accountInfo: accountInfo,
-                        database: db,
-                    },
-                    this.experience,
+                return makeFilterable(
+                    makeSortable(
+                        new NoSqlDatabaseResourceItem(
+                            {
+                                accountInfo: accountInfo,
+                                database: db,
+                            },
+                            this.experience,
+                        ),
+                    ),
                 );
             }),
         );

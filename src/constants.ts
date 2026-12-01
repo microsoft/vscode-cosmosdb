@@ -3,56 +3,53 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-export const isWindows: boolean = /^win/.test(process.platform);
-export const isLinux: boolean = /^linux/.test(process.platform);
-export const isMacOS: boolean = /^darwin/.test(process.platform);
-
 import * as fs from 'fs';
 import assert from 'node:assert';
 import * as path from 'path';
-import { Utils, type URI } from 'vscode-uri';
-import { CoreExperience, GremlinExperience, MongoExperience, TableExperience } from './AzureDBExperiences';
+import { ThemeIcon, Uri, workspace, type IconPath } from 'vscode';
 import { ext } from './extensionVariables';
+
+export const isWindows: boolean = process.platform.startsWith('win');
+export const isLinux: boolean = process.platform.startsWith('linux');
+export const isMacOS: boolean = process.platform.startsWith('darwin');
+export const azureResourcesExtensionId = 'ms-azuretools.vscode-azureresourcegroups';
 
 export namespace Links {
     export const LocalConnectionDebuggingTips: string = 'https://aka.ms/AA5zah5';
 }
 
-export interface IThemedIconPath {
-    light: string;
-    dark: string;
-}
+export function getThemedIconPath(iconName: string): IconPath {
+    const light = path.join(getResourcesPath(), 'icons', 'light', iconName);
+    const dark = path.join(getResourcesPath(), 'icons', 'dark', iconName);
 
-export interface IThemedIconURI {
-    light: URI;
-    dark: URI;
-}
+    assert.ok(fs.existsSync(light));
+    assert.ok(fs.existsSync(dark));
 
-export function getThemedIconPath(iconName: string): IThemedIconPath {
-    const a = {
-        light: path.join(getResourcesPath(), 'icons', 'light', iconName),
-        dark: path.join(getResourcesPath(), 'icons', 'dark', iconName),
+    return {
+        light: Uri.file(light),
+        dark: Uri.file(dark),
     };
-    assert.ok(fs.existsSync(a.light));
-    return a;
 }
 
-export function getThemeAgnosticIconPath(iconName: string): IThemedIconPath {
-    const a = {
-        light: path.join(getResourcesPath(), 'icons', 'theme-agnostic', iconName),
-        dark: path.join(getResourcesPath(), 'icons', 'theme-agnostic', iconName),
-    };
-    assert.ok(fs.existsSync(a.light));
-    return a;
+export function getThemeAgnosticIconPath(iconName: string): IconPath {
+    const icon = path.join(getResourcesPath(), 'icons', 'theme-agnostic', iconName);
+
+    assert.ok(fs.existsSync(icon));
+
+    return Uri.file(icon);
 }
 
-export function getThemeAgnosticIconURI(iconName: string): IThemedIconURI {
-    const a = {
-        light: Utils.joinPath(ext.context.extensionUri, 'resources', 'icons', 'theme-agnostic', iconName),
-        dark: Utils.joinPath(ext.context.extensionUri, 'resources', 'icons', 'theme-agnostic', iconName),
+export function getThemeAgnosticIconURI(iconName: string): IconPath {
+    const iconPath = Uri.joinPath(ext.context.extensionUri, 'resources', 'icons', 'theme-agnostic', iconName);
+    if (!fs.existsSync(iconPath.fsPath)) {
+        ext.outputChannel.warn(`Icon not found: ${iconPath.fsPath}`);
+        return new ThemeIcon('database');
+    }
+
+    return {
+        light: iconPath,
+        dark: iconPath,
     };
-    assert.ok(fs.existsSync(a.light.path));
-    return a;
 }
 
 export function getResourcesPath(): string {
@@ -92,70 +89,24 @@ export const defaultTrigger = `function trigger() {
 
 }`;
 
-export const wellKnownEmulatorPassword =
-    'C2y6yDjf5/R+ob0N8A7Cgv30VRDJIWEHLM+4QDU5DE2nQ9nDuVTqobD4b8mGGyPMbIZnqyMsEcaGQy67XIw/Jw==';
+// Determine if emulator is supported on this platform, historically this was needed to disable emulator support on Silicon Macs
+// which is now supported via Docker. We still keep the check in case there are any other platform specific issues in the future.
+export const isEmulatorSupported = isWindows || isLinux || isMacOS;
 
-export const isEmulatorSupported = isWindows || isLinux || (isMacOS && process.arch === 'x64');
+const FabricArtifactType = ['CosmosDBDatabase', 'MirroredDatabase' /*MountedRelationalDatabase*/] as const;
+export type FabricArtifactType = (typeof FabricArtifactType)[number];
 
-// https://docs.mongodb.com/manual/mongo/#working-with-the-mongo-shell
-export const testDb: string = 'test';
+export class CosmosDBTimeouts {
+    /**
+     * Connection timeout for emulators (shorter since they should respond quickly if running)
+     */
+    public static readonly EMULATOR_CONNECTION_TIMEOUT_MS = 1000;
 
-export const connectedPostgresKey: string = 'ms-azuretools.vscode-azuredatabases.connectedPostgresDB';
-export const postgresLanguageId: string = 'postgres';
-export const postgresFileExtension: string = `.psql`;
-export const postgresBaseFileName: string = 'query';
-export const postgresDefaultPort = '5432';
-export const postgresDefaultDatabase = 'postgres';
-export const SERVERLESS_CAPABILITY_NAME = 'EnableServerless';
-
-export const databaseAccountType = 'Microsoft.DocumentDB/databaseAccounts';
-
-export const mongoDefaultExperienceTag = 'Azure Cosmos DB for MongoDB API';
-
-export const cosmosMongoFilter = {
-    type: databaseAccountType,
-    kind: MongoExperience.kind,
-    tags: {
-        defaultExperience: mongoDefaultExperienceTag,
-    },
-};
-
-export const gremlinDefaultExperienceTag = 'Gremlin (graph)';
-
-export const cosmosGremlinFilter = {
-    type: databaseAccountType,
-    kind: GremlinExperience.kind,
-    tags: {
-        defaultExperience: gremlinDefaultExperienceTag,
-    },
-};
-
-export const tableDefaultExperienceTag = 'Azure Table';
-
-export const cosmosTableFilter = {
-    type: databaseAccountType,
-    kind: TableExperience.kind,
-    tags: {
-        defaultExperience: tableDefaultExperienceTag,
-    },
-};
-
-export const sqlDefaultExperienceTag = 'NoSQL';
-
-export const sqlFilter = {
-    type: databaseAccountType,
-    kind: CoreExperience.kind,
-    tags: {
-        defaultExperience: sqlDefaultExperienceTag,
-    },
-};
-
-export const postgresFlexibleFilter = {
-    type: 'Microsoft.DBforPostgreSQL/flexibleServers',
-};
-
-export const postgresSingleFilter = {
-    type: 'Microsoft.DBForPostgreSQL/servers',
-};
-
-export const DocumentDBHiddenFields: string[] = ['_rid', '_self', '_etag', '_attachments', '_ts'];
+    /**
+     * Configured remote connection timeout in milliseconds, defaulting to thirty seconds.
+     */
+    public static get CONNECTION_TIMEOUT_MS(): number {
+        const seconds = workspace.getConfiguration().get<number>(ext.settingsKeys.connectionTimeout, 30);
+        return Number.isInteger(seconds) && seconds >= 1 && seconds <= 2_147_483 ? seconds * 1000 : 30_000;
+    }
+}

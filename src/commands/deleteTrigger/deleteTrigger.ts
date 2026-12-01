@@ -5,22 +5,20 @@
 
 import { type IActionContext } from '@microsoft/vscode-azext-utils';
 import { AzExtResourceType } from '@microsoft/vscode-azureresources-api';
-import { getCosmosClient } from '../../docdb/getCosmosClient';
+import * as l10n from '@vscode/l10n';
+import { withClaimsChallengeHandling } from '../../cosmosdb/withClaimsChallengeHandling';
 import { ext } from '../../extensionVariables';
-import { type DocumentDBTriggerResourceItem } from '../../tree/docdb/DocumentDBTriggerResourceItem';
+import { type CosmosDBTriggerResourceItem } from '../../tree/cosmosdb/CosmosDBTriggerResourceItem';
 import { getConfirmationAsInSettings } from '../../utils/dialogs/getConfirmation';
 import { showConfirmationAsInSettings } from '../../utils/dialogs/showConfirmation';
-import { localize } from '../../utils/localize';
 import { pickAppResource } from '../../utils/pickItem/pickAppResource';
 
-export async function deleteDocumentDBTrigger(
+export async function cosmosDBDeleteTrigger(
     context: IActionContext,
-    node: DocumentDBTriggerResourceItem,
+    node?: CosmosDBTriggerResourceItem,
 ): Promise<void> {
-    context.telemetry.properties.experience = node.experience.api;
-
     if (!node) {
-        node = await pickAppResource<DocumentDBTriggerResourceItem>(context, {
+        node = await pickAppResource<CosmosDBTriggerResourceItem>(context, {
             type: [AzExtResourceType.AzureCosmosDb],
             expectedChildContextValue: ['treeItem.item'],
         });
@@ -30,13 +28,17 @@ export async function deleteDocumentDBTrigger(
         return undefined;
     }
 
+    context.telemetry.properties.experience = node.experience.api;
+
     const databaseId = node.model.database.id;
     const containerId = node.model.container.id;
     const triggerId = node.model.trigger.id;
 
     const confirmed = await getConfirmationAsInSettings(
-        `Delete "${triggerId}"?`,
-        `Delete trigger "${triggerId}" and its contents?\nThis can't be undone.`,
+        l10n.t('Delete "{nodeName}"?', { nodeName: triggerId }),
+        l10n.t('Delete trigger "{triggerId}" and its contents?', { triggerId }) +
+            '\n' +
+            l10n.t('This cannot be undone.'),
         triggerId,
     );
 
@@ -44,24 +46,21 @@ export async function deleteDocumentDBTrigger(
         return;
     }
 
-    const accountInfo = node.model.accountInfo;
-    const client = getCosmosClient(accountInfo.endpoint, accountInfo.credentials, accountInfo.isEmulator);
-
     try {
         let success = false;
         await ext.state.showDeleting(node.id, async () => {
-            const response = await client
-                .database(databaseId)
-                .container(containerId)
-                .scripts.trigger(triggerId)
-                .delete();
-            success = response.statusCode === 204;
+            await withClaimsChallengeHandling(node.model.accountInfo, async (client) => {
+                const response = await client
+                    .database(databaseId)
+                    .container(containerId)
+                    .scripts.trigger(triggerId)
+                    .delete();
+                success = response.statusCode === 204;
+            });
         });
 
         if (success) {
-            showConfirmationAsInSettings(
-                localize('showConfirmation.droppedTrigger', 'The trigger {0} has been deleted.', triggerId),
-            );
+            showConfirmationAsInSettings(l10n.t('The trigger {triggerId} has been deleted.', { triggerId }));
         }
     } finally {
         const lastSlashIndex = node.id.lastIndexOf('/');

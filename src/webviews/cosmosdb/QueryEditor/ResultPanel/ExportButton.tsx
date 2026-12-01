@@ -1,0 +1,104 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, ToolbarButton, Tooltip } from '@fluentui/react-components';
+import { ArrowDownloadRegular } from '@fluentui/react-icons';
+import * as l10n from '@vscode/l10n';
+import { useCallback, useMemo } from 'react';
+import { queryMetricsToJSON, queryResultToJSON } from '../../../../utils/convertors';
+import { getShortcutDisplay, useCommandHotkey } from '../../../common/hotkeys';
+import { type ToolbarOverflowItemProps } from '../../../common/ToolbarOverflow/ToolbarOverflowItem';
+import { type QueryEditorHotkeyCommand, type QueryEditorHotkeyScope, ResultPanelHotkeys } from '../QueryEditorHotkeys';
+import { useQueryEditorDispatcher, useQueryEditorState } from '../state/QueryEditorContext';
+
+export const ExportButton = (props: ToolbarOverflowItemProps<HTMLButtonElement> & { selectedTab: string }) => {
+    const state = useQueryEditorState();
+    const dispatcher = useQueryEditorDispatcher();
+    const { selectedTab, ref } = props;
+    const hasSelection = state.selectedRows.length > 0;
+    const tooltipExportContent =
+        selectedTab === 'stats__tab'
+            ? l10n.t('Export query metrics')
+            : hasSelection
+              ? l10n.t('Export selected items')
+              : l10n.t('Export all results from the current page');
+
+    const onSaveAsCSV = useCallback(async () => {
+        const filename = `${state.dbName}_${state.containerName}_${state.currentQueryResult?.activityId ?? 'query'}`;
+        if (selectedTab === 'result__tab') {
+            const selectedRows = hasSelection ? state.selectedRows : undefined;
+            return dispatcher.saveCSV(`${filename}_result`, state.currentQueryResult, state.partitionKey, selectedRows);
+        }
+
+        if (selectedTab === 'stats__tab') {
+            return dispatcher.saveMetricsCSV(`${filename}_stats`, state.currentQueryResult);
+        }
+
+        return Promise.resolve();
+    }, [dispatcher, state, selectedTab, hasSelection]);
+
+    const onSaveAsJSON = useCallback(async () => {
+        const filename = `${state.dbName}_${state.containerName}_${state.currentQueryResult?.activityId ?? 'query'}`;
+        if (selectedTab === 'result__tab') {
+            const selectedRows = hasSelection ? state.selectedRows : undefined;
+            const json = queryResultToJSON(state.currentQueryResult, selectedRows);
+            return dispatcher.saveToFile(json, `${filename}_result`, 'json');
+        }
+
+        if (selectedTab === 'stats__tab') {
+            const json = await queryMetricsToJSON(state.currentQueryResult);
+            return dispatcher.saveToFile(json, `${filename}_stats`, 'json');
+        }
+
+        return Promise.resolve();
+    }, [dispatcher, state, selectedTab, hasSelection]);
+
+    const [exportHotkeyTooltip, exportHotkeyMenu] = useMemo(() => {
+        const title = getShortcutDisplay(ResultPanelHotkeys, 'SaveToDisk');
+        return [title ? ` (${title})` : '', title ?? ''];
+    }, []);
+
+    useCommandHotkey<QueryEditorHotkeyScope, QueryEditorHotkeyCommand>('resultPanel', 'SaveToDisk', onSaveAsJSON, {
+        disabled: !state.isConnected,
+    });
+
+    return (
+        <Menu>
+            <MenuTrigger>
+                {props.type === 'button' ? (
+                    <Tooltip
+                        content={tooltipExportContent + exportHotkeyTooltip}
+                        relationship="label"
+                        appearance="inverted"
+                        withArrow
+                    >
+                        <ToolbarButton
+                            ref={ref}
+                            data-quickstart="export-results"
+                            aria-label={tooltipExportContent}
+                            icon={<ArrowDownloadRegular />}
+                            disabled={!state.isConnected}
+                        />
+                    </Tooltip>
+                ) : (
+                    <MenuItem
+                        aria-label={l10n.t('Export')}
+                        secondaryContent={exportHotkeyMenu}
+                        icon={<ArrowDownloadRegular />}
+                        disabled={!state.isConnected}
+                    >
+                        {l10n.t('Export')}
+                    </MenuItem>
+                )}
+            </MenuTrigger>
+            <MenuPopover>
+                <MenuList>
+                    <MenuItem onClick={() => void onSaveAsCSV()}>CSV</MenuItem>
+                    <MenuItem onClick={() => void onSaveAsJSON()}>JSON</MenuItem>
+                </MenuList>
+            </MenuPopover>
+        </Menu>
+    );
+};

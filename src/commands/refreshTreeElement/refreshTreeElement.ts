@@ -3,34 +3,45 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { AzExtTreeItem, type IActionContext } from '@microsoft/vscode-azext-utils';
+import { type IActionContext } from '@microsoft/vscode-azext-utils';
 import { ext } from '../../extensionVariables';
-import { type CosmosDBTreeElement } from '../../tree/CosmosDBTreeElement';
+import { QueryEditorTab } from '../../panels/QueryEditorTab';
+import { CosmosDBAccountResourceItemBase } from '../../tree/azure-resources-view/cosmosdb/CosmosDBAccountResourceItemBase';
+import { BaseCachedBranchDataProvider } from '../../tree/BaseCachedBranchDataProvider';
+import { CosmosDBContainerResourceItem } from '../../tree/cosmosdb/CosmosDBContainerResourceItem';
+import { type TreeElement } from '../../tree/TreeElement';
 
-export async function refreshTreeElement(
-    context: IActionContext,
-    node: AzExtTreeItem | CosmosDBTreeElement,
-): Promise<void> {
-    if (node instanceof AzExtTreeItem) {
-        return node.refresh(context);
+export async function refreshTreeElement(context: IActionContext, node?: TreeElement): Promise<void> {
+    if (!node) {
+        return ext.cosmosDBBranchDataProvider.refresh();
     }
 
     if (node && 'refresh' in node && typeof node.refresh === 'function') {
         await node.refresh.call(node, context);
+        notifyThroughputBucketRefresh(node);
         return;
     }
 
-    if (node && 'contextValue' in node && typeof node.contextValue === 'string') {
-        if (/experience[.](mongocluster|mongodb)/i.test(node.contextValue)) {
-            return ext.mongoClustersBranchDataProvider.refresh(node);
-        }
-
-        if (/experience[.](table|cassandra|core|graph)/i.test(node.contextValue)) {
-            return ext.cosmosDBBranchDataProvider.refresh(node);
-        }
+    if (node.dataProvider && node.dataProvider instanceof BaseCachedBranchDataProvider) {
+        node.dataProvider.refresh(node);
+        notifyThroughputBucketRefresh(node);
+        return;
     }
 
     if (node && 'id' in node && typeof node.id === 'string') {
-        return ext.state.notifyChildrenChanged(node.id);
+        ext.state.notifyChildrenChanged(node.id);
+        notifyThroughputBucketRefresh(node);
+    }
+}
+
+function notifyThroughputBucketRefresh(node: TreeElement): void {
+    if (node instanceof CosmosDBContainerResourceItem) {
+        QueryEditorTab.refreshThroughputBucketsForContainer(
+            node.model.accountInfo.id,
+            node.model.database.id,
+            node.model.container.id,
+        );
+    } else if (node instanceof CosmosDBAccountResourceItemBase) {
+        QueryEditorTab.refreshThroughputBucketsForContainer(node.id);
     }
 }

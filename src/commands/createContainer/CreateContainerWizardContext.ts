@@ -5,15 +5,17 @@
 
 import { type PartitionKeyDefinition } from '@azure/cosmos';
 import { type IActionContext } from '@microsoft/vscode-azext-utils';
-import { type AccountInfo } from '../../tree/docdb/AccountInfo';
+import { type Experience } from '../../AzureDBExperiences';
+import { type AccountInfo } from '../../tree/cosmosdb/AccountInfo';
 
 export interface CreateContainerWizardContext extends IActionContext {
     containerName?: string;
+    dataModelerSelected?: boolean;
     partitionKey?: PartitionKeyDefinition;
     throughput?: number;
+    maxThroughput?: number;
 
     accountInfo: AccountInfo;
     databaseId: string;
-    nodeId: string;
-    containerTypeName: string;
+    experience: Experience;
 }

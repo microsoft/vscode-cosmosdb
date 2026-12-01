@@ -4,13 +4,13 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { type ItemDefinition } from '@azure/cosmos';
-import { AzExtTreeItem } from '@microsoft/vscode-azext-utils';
-import * as fse from 'fs-extra';
+import * as l10n from '@vscode/l10n';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { type EditableFileSystemItem } from '../docdb/fs/CosmosFileSystem';
+import { type EditableFileSystemItem } from '../DatabasesFileSystem';
 import { ext } from '../extensionVariables';
-import { type CosmosDBTreeElement } from '../tree/CosmosDBTreeElement';
+import { type TreeElement } from '../tree/TreeElement';
+import { pathExists } from './fs/pathExists';
 import { getRootPath } from './workspacUtils';
 
 export interface IDisposable {
@@ -69,38 +69,26 @@ async function getUniqueFileName(folderPath: string, fileName: string, fileExten
         const fullFileName: string = fileName + fileSuffix + fileExtension;
 
         const fullPath: string = path.join(folderPath, fullFileName);
-        const pathExists: boolean = await fse.pathExists(fullPath);
-        const editorExists: boolean =
+        const isPathExists: boolean = await pathExists(fullPath);
+        const isEditorExists: boolean =
             vscode.workspace.textDocuments.find((doc) => doc.uri.fsPath === fullPath) !== undefined;
-        if (!pathExists && !editorExists) {
+        if (!isPathExists && !isEditorExists) {
             return fullFileName;
         }
         count += 1;
     }
 
-    throw new Error('Could not find unique name for new file.');
+    throw new Error(l10n.t('Could not find unique name for new file.'));
 }
 
-export function getNodeEditorLabel(node: AzExtTreeItem | CosmosDBTreeElement | EditableFileSystemItem): string {
-    if (node instanceof AzExtTreeItem) {
-        const labels = [node.label];
-        const azExtNode = node as AzExtTreeItem;
-        while (azExtNode.parent) {
-            node = azExtNode.parent;
-            labels.unshift(azExtNode.label);
-        }
-        return labels.join('/');
-    }
-
+export function getNodeEditorLabel(node: TreeElement | EditableFileSystemItem): string {
     return node.id;
 }
 
 export function getDocumentTreeItemLabel(document: ItemDefinition): string {
     for (const field of getDocumentLabelFields()) {
-        // eslint-disable-next-line no-prototype-builtins
-        if (document.hasOwnProperty(field)) {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-            const value = document[field];
+        if (Object.prototype.hasOwnProperty.call(document, field)) {
+            const value = document[field] as unknown;
             if (value !== undefined && typeof value !== 'object') {
                 return String(value);
             }

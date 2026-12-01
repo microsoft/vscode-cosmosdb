@@ -9,72 +9,44 @@ import {
     type AzureWizardPromptStep,
     type IActionContext,
 } from '@microsoft/vscode-azext-utils';
-import { API } from '../../AzureDBExperiences';
+import * as l10n from '@vscode/l10n';
 import { isEmulatorSupported } from '../../constants';
-import { NewMongoEmulatorConnectionItem } from '../../mongoClusters/tree/workspace/LocalEmulators/NewMongoEmulatorConnectionItem';
-import { NewCoreEmulatorConnectionItem } from '../../tree/workspace/LocalEmulators/NewCoreEmulatorConnectionItem';
-import { localize } from '../../utils/localize';
+import { WorkspaceResourceType } from '../../tree/workspace-api/SharedWorkspaceResourceProvider';
+import { type NewCoreEmulatorConnectionItem } from '../../tree/workspace-view/cosmosdb/LocalEmulators/NewCoreEmulatorConnectionItem';
 import { ExecuteStep } from './ExecuteStep';
-import { PromptMongoEmulatorConnectionStringStep } from './mongo/PromptMongoEmulatorConnectionStringStep';
-import { PromptMongoEmulatorSecurityStep } from './mongo/PromptMongoEmulatorSecurityStep';
 import { type NewEmulatorConnectionWizardContext } from './NewEmulatorConnectionWizardContext';
 import { PromptNosqlEmulatorConnectionStringStep } from './nosql/PromptNosqlEmulatorConnectionStringStep';
 import { PromptEmulatorPortStep } from './PromptEmulatorPortStep';
 import { PromptEmulatorTypeStep } from './PromptEmulatorTypeStep';
 
-export async function newEmulatorConnection(
-    context: IActionContext,
-    node: NewCoreEmulatorConnectionItem | NewMongoEmulatorConnectionItem,
-) {
+export async function newEmulatorConnection(context: IActionContext, node?: NewCoreEmulatorConnectionItem) {
     if (!isEmulatorSupported) {
         context.errorHandling.suppressReportIssue = true;
-        throw new Error(
-            node instanceof NewMongoEmulatorConnectionItem
-                ? localize(
-                      'mongoEmulatorNotSupported',
-                      'The Azure Cosmos DB emulator for MongoDB is only supported on Windows, Linux and MacOS (Intel).',
-                  )
-                : localize(
-                      'emulatorNotSupported',
-                      'The Azure Cosmos DB emulator is only supported on Windows, Linux and MacOS (Intel).',
-                  ),
-        );
+        throw new Error(l10n.t('The Azure Cosmos DB emulator is only supported on Windows, Linux and MacOS (Intel).'));
     }
 
-    const wizardContext: NewEmulatorConnectionWizardContext = { ...context, parentTreeElementId: node.parentId };
+    const wizardContext: NewEmulatorConnectionWizardContext = {
+        ...context,
+        parentTreeElementId: node?.parentId ?? `${WorkspaceResourceType.AttachedAccounts}/localEmulators`,
+    };
 
-    let title: string = '';
+    const title: string = l10n.t('New Emulator Connection');
     const steps: AzureWizardPromptStep<NewEmulatorConnectionWizardContext>[] = [];
     const executeSteps: AzureWizardExecuteStep<NewEmulatorConnectionWizardContext>[] = [];
-
-    if (node instanceof NewMongoEmulatorConnectionItem) {
-        title = 'New Emulator Connection';
-        steps.push(
-            new PromptEmulatorTypeStep(API.MongoDB),
-            new PromptMongoEmulatorConnectionStringStep(),
-            new PromptEmulatorPortStep(),
-            new PromptMongoEmulatorSecurityStep(),
-        );
-        executeSteps.push(new ExecuteStep());
-    }
 
     /**
      * Note to code maintainers:
      *
-     * We're not adding the *EmulatorSecurityStep* to CoreExperience becasue we can't disable TLS/SSL
+     * We're not adding the *EmulatorSecurityStep* to CoreExperience because we can't disable TLS/SSL
      * for an individual instance of CosmosClient with these features disabled.
      * https://github.com/Azure/azure-sdk-for-js/issues/12687
      */
-
-    if (node instanceof NewCoreEmulatorConnectionItem) {
-        title = 'New Emulator Connection';
-        steps.push(
-            new PromptEmulatorTypeStep(API.Core),
-            new PromptNosqlEmulatorConnectionStringStep(),
-            new PromptEmulatorPortStep(),
-        );
-        executeSteps.push(new ExecuteStep());
-    }
+    steps.push(
+        new PromptEmulatorTypeStep(),
+        new PromptNosqlEmulatorConnectionStringStep(),
+        new PromptEmulatorPortStep(),
+    );
+    executeSteps.push(new ExecuteStep());
 
     const wizard = new AzureWizard(wizardContext, {
         title: title,

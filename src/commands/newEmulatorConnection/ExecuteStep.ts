@@ -4,19 +4,19 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { AzureWizardExecuteStep } from '@microsoft/vscode-azext-utils';
-import { API } from '../../AzureDBExperiences';
+import * as l10n from '@vscode/l10n';
 import { ext } from '../../extensionVariables';
+import { type StorageItem, StorageNames, StorageService } from '../../services/StorageService';
 import { WorkspaceResourceType } from '../../tree/workspace-api/SharedWorkspaceResourceProvider';
-import {
-    SharedWorkspaceStorage,
-    type SharedWorkspaceStorageItem,
-} from '../../tree/workspace-api/SharedWorkspaceStorage';
+import { getEmulatorItemLabelForApi, getEmulatorItemUniqueId } from '../../utils/emulatorUtils';
+import { revealAttachedAccounts } from '../../utils/revealAttachedAccounts';
 import {
     NewEmulatorConnectionMode,
     type NewEmulatorConnectionWizardContext,
 } from './NewEmulatorConnectionWizardContext';
 
 export class ExecuteStep extends AzureWizardExecuteStep<NewEmulatorConnectionWizardContext> {
+    public id = 'cosmosDB.newEmulatorConnection.executeStep';
     public priority: number = 100;
 
     public async execute(context: NewEmulatorConnectionWizardContext): Promise<void> {
@@ -28,46 +28,45 @@ export class ExecuteStep extends AzureWizardExecuteStep<NewEmulatorConnectionWiz
         switch (context.mode) {
             case NewEmulatorConnectionMode.Preconfigured:
                 if (connectionString === undefined || port === undefined || experience === undefined) {
-                    throw new Error('Internal error: connectionString, port, and api must be defined.');
+                    throw new Error(l10n.t('Internal error: connectionString, port, and api must be defined.'));
                 }
                 break;
             case NewEmulatorConnectionMode.CustomConnectionString:
                 if (connectionString === undefined || experience === undefined) {
-                    throw new Error('Internal error: connectionString must be defined.');
+                    throw new Error(l10n.t('Internal error: connectionString must be defined.'));
                 }
                 break;
             default:
-                throw new Error('Internal error: mode must be defined.');
+                throw new Error(l10n.t('Internal error: mode must be defined.'));
         }
 
-        const portSuffix = typeof port !== 'undefined' ? ` : ${port}` : '';
-        let label = `${experience.shortName} Emulator${portSuffix}`;
+        const label = getEmulatorItemLabelForApi(experience.api, port);
 
-        if (experience.api === API.MongoDB || experience.api === API.MongoClusters) {
-            label = `MongoDB Emulator${portSuffix}`;
-        }
+        await revealAttachedAccounts(parentId);
 
-        return ext.state.showCreatingChild(parentId, `Creating "${label}"...`, async () => {
-            await new Promise((resolve) => setTimeout(resolve, 250));
+        return ext.state.showCreatingChild(
+            parentId,
+            l10n.t('Creating "{nodeName}"…', { nodeName: label }),
+            async () => {
+                await new Promise((resolve) => setTimeout(resolve, 250));
 
-            const storageItem: SharedWorkspaceStorageItem = {
-                id: connectionString,
-                name: label,
-                properties: {
-                    api: experience.api,
-                    isEmulator: true,
-                    // only adds 'disableEmulatorSecurity' when it's set (for Mongo)
-                    ...(context.disableMongoEmulatorSecurity && { disableEmulatorSecurity: true }),
-                },
-                secrets: [connectionString],
-            };
+                const storageItem: StorageItem = {
+                    id: getEmulatorItemUniqueId(connectionString), // Use hash instead of raw connection string
+                    name: label,
+                    properties: {
+                        api: experience.api,
+                        isEmulator: true,
+                    },
+                    secrets: [connectionString], // Connection string still stored in secrets
+                };
 
-            if (experience.api === API.MongoDB) {
-                await SharedWorkspaceStorage.push(WorkspaceResourceType.MongoClusters, storageItem, true);
-            } else {
-                await SharedWorkspaceStorage.push(WorkspaceResourceType.AttachedAccounts, storageItem, true);
-            }
-        });
+                await StorageService.get(StorageNames.Workspace).push(
+                    WorkspaceResourceType.AttachedAccounts,
+                    storageItem,
+                    true,
+                );
+            },
+        );
     }
 
     public shouldExecute(context: NewEmulatorConnectionWizardContext): boolean {

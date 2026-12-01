@@ -3,23 +3,20 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { type DatabaseDefinition, type Resource } from '@azure/cosmos';
 import { type Experience } from '../../AzureDBExperiences';
-import { type CosmosDBTreeElement } from '../CosmosDBTreeElement';
-import { type AccountInfo } from '../docdb/AccountInfo';
-import { DocumentDBAccountAttachedResourceItem } from '../docdb/DocumentDBAccountAttachedResourceItem';
-import { type CosmosDBAttachedAccountModel } from '../workspace/CosmosDBAttachedAccountModel';
+import { type AccountInfo } from '../cosmosdb/AccountInfo';
+import { CosmosDBAccountAttachedResourceItem } from '../cosmosdb/CosmosDBAccountAttachedResourceItem';
+import { type DatabaseResource } from '../cosmosdb/models/CosmosDBTypes';
+import { type TreeElement } from '../TreeElement';
+import { type CosmosDBAttachedAccountModel } from '../workspace-view/cosmosdb/CosmosDBAttachedAccountModel';
 import { NoSqlDatabaseResourceItem } from './NoSqlDatabaseResourceItem';
 
-export class NoSqlAccountAttachedResourceItem extends DocumentDBAccountAttachedResourceItem {
+export class NoSqlAccountAttachedResourceItem extends CosmosDBAccountAttachedResourceItem {
     constructor(account: CosmosDBAttachedAccountModel, experience: Experience) {
         super(account, experience);
     }
 
-    protected getChildrenImpl(
-        accountInfo: AccountInfo,
-        databases: (DatabaseDefinition & Resource)[],
-    ): Promise<CosmosDBTreeElement[]> {
+    protected getChildrenImpl(accountInfo: AccountInfo, databases: DatabaseResource[]): Promise<TreeElement[]> {
         return Promise.resolve(
             databases.map((db) => {
                 return new NoSqlDatabaseResourceItem(

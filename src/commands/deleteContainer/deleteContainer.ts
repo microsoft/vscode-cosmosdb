@@ -5,64 +5,55 @@
 
 import { type IActionContext } from '@microsoft/vscode-azext-utils';
 import { AzExtResourceType } from '@microsoft/vscode-azureresources-api';
-import { API } from '../../AzureDBExperiences';
-import { getCosmosClient } from '../../docdb/getCosmosClient';
+import * as l10n from '@vscode/l10n';
+import { getControlPlane } from '../../cosmosdb/controlPlane';
 import { ext } from '../../extensionVariables';
-import { MongoClustersClient } from '../../mongoClusters/MongoClustersClient';
-import { CollectionItem } from '../../mongoClusters/tree/CollectionItem';
-import { type DocumentDBContainerResourceItem } from '../../tree/docdb/DocumentDBContainerResourceItem';
+import { type CosmosDBContainerResourceItem } from '../../tree/cosmosdb/CosmosDBContainerResourceItem';
+import { type FabricTreeElement, isFabricTreeElement } from '../../tree/fabric-resources-view/FabricTreeElement';
+import { isTreeElement, type TreeElement } from '../../tree/TreeElement';
+import { isTreeElementWithContextValue } from '../../tree/TreeElementWithContextValue';
+import { isTreeElementWithExperience } from '../../tree/TreeElementWithExperience';
 import { getConfirmationAsInSettings } from '../../utils/dialogs/getConfirmation';
 import { showConfirmationAsInSettings } from '../../utils/dialogs/showConfirmation';
-import { localize } from '../../utils/localize';
 import { pickAppResource } from '../../utils/pickItem/pickAppResource';
 
-export async function deleteGraph(context: IActionContext, node?: DocumentDBContainerResourceItem): Promise<void> {
-    if (!node) {
-        node = await pickAppResource<DocumentDBContainerResourceItem>(context, {
-            type: AzExtResourceType.AzureCosmosDb,
-            expectedChildContextValue: ['treeItem.container'],
-            unexpectedContextValue: [/experience[.](table|cassandra|core)/i],
-        });
-    }
+export async function cosmosDBDeleteContainer(
+    context: IActionContext,
+    node?: TreeElement | FabricTreeElement,
+): Promise<void> {
+    const element: TreeElement | undefined = isFabricTreeElement(node)
+        ? node?.element
+        : isTreeElement(node)
+          ? node
+          : await pickAppResource<CosmosDBContainerResourceItem>(context, {
+                type: [AzExtResourceType.AzureCosmosDb],
+                expectedChildContextValue: ['treeItem.container'],
+            });
 
-    if (!node) {
+    if (!element) {
         return undefined;
     }
 
-    return deleteContainer(context, node);
-}
-
-export async function deleteAzureContainer(
-    context: IActionContext,
-    node?: DocumentDBContainerResourceItem | CollectionItem,
-): Promise<void> {
-    if (!node) {
-        node = await pickAppResource<DocumentDBContainerResourceItem | CollectionItem>(context, {
-            type: [AzExtResourceType.AzureCosmosDb, AzExtResourceType.MongoClusters],
-            expectedChildContextValue: ['treeItem.container', 'treeItem.collection'],
-        });
+    if (isTreeElementWithExperience(element)) {
+        context.telemetry.properties.experience = element.experience.api;
     }
 
-    if (!node) {
+    if (
+        !isTreeElementWithContextValue(element) ||
+        (!element.contextValue.includes('treeItem.container') && !element.contextValue.includes('treeItem.items'))
+    ) {
         return undefined;
     }
 
-    await deleteContainer(context, node);
-}
+    const containerElement = element as CosmosDBContainerResourceItem;
+    const containerId = containerElement.model.container.id;
+    const message = l10n.t('Delete container "{containerId}" and its contents?', { containerId });
 
-export async function deleteContainer(
-    context: IActionContext,
-    node: DocumentDBContainerResourceItem | CollectionItem,
-): Promise<void> {
-    context.telemetry.properties.experience = node.experience.api;
-
-    const containerId = node instanceof CollectionItem ? node.collectionInfo.name : node.model.container.id;
-    const containerTypeName =
-        node instanceof CollectionItem ? 'collection' : node.experience.api === API.Graph ? 'graph' : 'container';
+    const successMessage = l10n.t('The container "{containerId}" has been deleted.', { containerId });
 
     const confirmed = await getConfirmationAsInSettings(
-        `Delete "${containerId}"?`,
-        `Delete ${containerTypeName} "${containerId}" and its contents?\nThis can't be undone.`,
+        l10n.t('Delete "{nodeName}"?', { nodeName: containerId }),
+        message + '\n' + l10n.t('This cannot be undone.'),
         containerId,
     );
 
@@ -71,21 +62,11 @@ export async function deleteContainer(
     }
 
     try {
-        const success =
-            node instanceof CollectionItem ? await deleteMongoCollection(node) : await deleteDocumentDBContainer(node);
-
-        if (success) {
-            showConfirmationAsInSettings(
-                localize(
-                    'showConfirmation.droppedDatabase',
-                    `The "{0}" ${containerTypeName} has been deleted.`,
-                    containerId,
-                ),
-            );
-        }
+        await deleteContainer(containerElement);
+        showConfirmationAsInSettings(successMessage);
     } finally {
-        const lastSlashIndex = node.id.lastIndexOf('/');
-        let parentId = node.id;
+        const lastSlashIndex = containerElement.id.lastIndexOf('/');
+        let parentId = containerElement.id;
         if (lastSlashIndex !== -1) {
             parentId = parentId.substring(0, lastSlashIndex);
         }
@@ -93,26 +74,9 @@ export async function deleteContainer(
     }
 }
 
-async function deleteMongoCollection(node: CollectionItem): Promise<boolean> {
-    const client = await MongoClustersClient.getClient(node.mongoCluster.id);
-
-    let success = false;
+async function deleteContainer(node: CosmosDBContainerResourceItem): Promise<void> {
     await ext.state.showDeleting(node.id, async () => {
-        success = await client.dropCollection(node.databaseInfo.name, node.collectionInfo.name);
+        const controlPlane = getControlPlane(node.model.accountInfo);
+        await controlPlane.deleteContainer(node.model.database.id, node.model.container.id);
     });
-
-    return success;
-}
-
-async function deleteDocumentDBContainer(node: DocumentDBContainerResourceItem): Promise<boolean> {
-    const accountInfo = node.model.accountInfo;
-    const client = getCosmosClient(accountInfo.endpoint, accountInfo.credentials, accountInfo.isEmulator);
-
-    let success = false;
-    await ext.state.showDeleting(node.id, async () => {
-        const response = await client.database(node.model.database.id).container(node.model.container.id).delete();
-        success = response.statusCode === 204;
-    });
-
-    return success;
 }

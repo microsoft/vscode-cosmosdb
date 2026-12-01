@@ -1,0 +1,48 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { SaveRegular } from '@fluentui/react-icons';
+import * as l10n from '@vscode/l10n';
+import { useCallback, useMemo } from 'react';
+import { getShortcutDisplay, useCommandHotkey } from '../../../common/hotkeys';
+import { ToolbarOverflowButton } from '../../../common/ToolbarOverflow/ToolbarOverflowButton';
+import { type ToolbarOverflowItemProps } from '../../../common/ToolbarOverflow/ToolbarOverflowItem';
+import { QueryEditorHotkeys, type QueryEditorHotkeyCommand, type QueryEditorHotkeyScope } from '../QueryEditorHotkeys';
+import { useQueryEditorDispatcher, useQueryEditorState } from '../state/QueryEditorContext';
+
+export const SaveToFileButton = (props: ToolbarOverflowItemProps<HTMLButtonElement>) => {
+    const state = useQueryEditorState();
+    const dispatcher = useQueryEditorDispatcher();
+    const { ref, type } = props;
+
+    const saveToFile = useCallback(
+        (event?: KeyboardEvent) => {
+            if (event) {
+                event.stopPropagation();
+                event.preventDefault();
+            }
+
+            return dispatcher.saveToFile(state.queryValue, 'New query', 'nosql');
+        },
+        [dispatcher, state],
+    );
+
+    const saveToFileHotkeyTooltip = useMemo(() => getShortcutDisplay(QueryEditorHotkeys, 'SaveToDisk'), []);
+
+    useCommandHotkey<QueryEditorHotkeyScope, QueryEditorHotkeyCommand>('queryEditor', 'SaveToDisk', saveToFile);
+
+    return (
+        <ToolbarOverflowButton
+            type={type}
+            ref={ref}
+            ariaLabel={l10n.t('Save query')}
+            onClick={saveToFile}
+            icon={<SaveRegular />}
+            content={l10n.t('Save')}
+            hotkey={saveToFileHotkeyTooltip}
+            tooltip={l10n.t('Save query to the disk')}
+        />
+    );
+};

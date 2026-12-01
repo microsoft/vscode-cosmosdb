@@ -6,7 +6,7 @@ import { isPartitionKeyValue, readPartitionKeyValue } from './partition-key-valu
 import { directIdentityField, entitySource, isFieldPathPrefix, resolvedSourceRefs, sourceRefs, validateFieldPath } from './source-contract.mjs';
 import { classifyItemIdentity, isValidTtl } from './validate-cosmos-model.mjs';
 
-export const DOCUMENT_MAPPING_VERSION = 7;
+export const DOCUMENT_MAPPING_VERSION = 8;
 const SYSTEM_FIELDS = new Set(['id', 'docType', '_rid', '_self', '_etag', '_attachments', '_ts']);
 const DOCUMENT_MODES = new Set(['preserve', 'reshape', 'projection']);
 const WORKLOAD_EVIDENCE = new Set([
@@ -363,10 +363,10 @@ function validateExpirationExamples(semantic, examples, inventory, models, evide
         ]);
         const { backfill, update } = example.input ?? {};
         if (example.operation !== 'ttl-relative' || !isDeepStrictEqual(example.expected, { equivalent: true }) ||
-            !backfill || !update || update.lastModifiedSeconds <= backfill.lastModifiedSeconds ||
+            !backfill || !update || update.lastModifiedSeconds < backfill.lastModifiedSeconds ||
             update.lastModifiedSeconds >= backfill.sourceExpiresAtSeconds ||
             (semantic.expirationBasis === 'fixed' && update.sourceExpiresAtSeconds !== backfill.sourceExpiresAtSeconds)) {
-            throw new Error('Expiration evidence requires backfill and a later update before expiry, preserving the source deadline');
+            throw new Error('Expiration evidence requires backfill and a subsequent update before expiry, preserving the source deadline');
         }
         const routes = [backfill, update].map(stage => {
             if (!Number.isSafeInteger(stage.exampleIndex) || stage.exampleIndex < 0 ||

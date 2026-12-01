@@ -381,6 +381,21 @@ test('expiration preservation replays backfill and update against the modeled ta
     assert.throws(validate, /not preserved/u);
     container.defaultTtl = 30;
     assert.doesNotThrow(validate);
+    container.defaultTtl = 1;
+    const { backfill, update } = example.input;
+    backfill.sourceExpiresAtSeconds = 101;
+    Object.assign(update, { lastModifiedSeconds: 100, sourceExpiresAtSeconds: 101 });
+    assert.doesNotThrow(validate);
+    semantic.expirationBasis = 'fixed';
+    assert.doesNotThrow(validate);
+    semantic.expirationBasis = 'sliding';
+    for (const second of [99, 101, 102]) {
+        Object.assign(update, { lastModifiedSeconds: second, sourceExpiresAtSeconds: second + 1 });
+        assert.throws(validate, /subsequent update before expiry/u);
+    }
+    container.defaultTtl = 30;
+    backfill.sourceExpiresAtSeconds = 130;
+    Object.assign(update, { lastModifiedSeconds: 120, sourceExpiresAtSeconds: 150 });
     semantic.expirationBasis = 'fixed';
     assert.throws(validate, /source deadline/u);
     example.input.update.sourceExpiresAtSeconds = 130;

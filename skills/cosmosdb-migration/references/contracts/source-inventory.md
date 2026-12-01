@@ -403,7 +403,8 @@ Targets without a TTL mapping can still inherit the modeled container default.
 Include projected and consolidated copies identified by source dispositions or field lineage,
 even when their primary dataset differs. Both writes must have the same resolved item ID
 and complete partition key; use **target write times** and source
-deadlines in integer epoch seconds. The update must occur before the original deadline.
+deadlines in integer epoch seconds. The update must not precede backfill and must occur
+before the original deadline. Sequential writes may share a timestamp because its precision is one second.
 In the fixed-deadline example above, effective TTL must be 30 then 10 seconds. For a sliding
 30-second source window the second deadline would instead be 150. An unchanged target item
 shape can reuse an example index. The check uses the mapped root `ttl` or modeled container

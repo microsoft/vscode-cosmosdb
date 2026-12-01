@@ -14,7 +14,6 @@ import {
     cardClassNames,
     FluentProvider,
     messageBarClassNames,
-    tokens,
     webLightTheme,
 } from '@fluentui/react-components';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -22,10 +21,27 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type DerivedAdvisoriesResult, type DerivedAdvisoryRule } from '../../api/types';
+import { CollapsibleNotice } from './CollapsibleNotice';
 import { DashboardActionsProvider } from './DashboardChrome';
 import { DerivedAdvisories } from './DerivedAdvisories';
 
-afterEach(cleanup);
+vi.mock('./CollapsibleNotice', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('./CollapsibleNotice')>();
+
+    return { ...actual, CollapsibleNotice: vi.fn(actual.CollapsibleNotice) };
+});
+
+afterEach(() => {
+    cleanup();
+    vi.mocked(CollapsibleNotice).mockClear();
+});
+
+function expectNoticeIntent(title: string, intent: 'info' | 'warning') {
+    const props = vi.mocked(CollapsibleNotice).mock.calls.findLast(([props]) => props.title === title)?.[0];
+
+    expect(screen.getByRole('group', { name: title })).toBeVisible();
+    expect(props?.intent).toBe(intent);
+}
 
 function showCoverage(source: DerivedAdvisoriesResult['logSource'], overrides: Partial<DerivedAdvisoriesResult> = {}) {
     const openUrl = vi.fn();
@@ -446,7 +462,11 @@ describe('metric coverage and actionable findings', () => {
         expect(announce).not.toHaveBeenCalled();
         rerender(view('noData'));
         expect(screen.getByRole('button', { name: 'Some cost estimates are unavailable' })).toBeVisible();
-        expect(announce).not.toHaveBeenCalled();
+        expect(announce).toHaveBeenCalledExactlyOnceWith(
+            expect.stringContaining('Missing data is not zero cost.'),
+            expect.objectContaining({ polite: true }),
+        );
+        announce.mockClear();
         rerender(view('accessDenied'));
         expect(announce).toHaveBeenCalledExactlyOnceWith(
             expect.stringContaining('Cost evidence access was denied.'),
@@ -711,7 +731,7 @@ describe('metric coverage and actionable findings', () => {
                 { metricSource: { available: false, failures: [{ rule: 'IdleContainer', reason }] } },
             );
             const notice = screen.getByRole('group', { name: 'Incomplete workload analysis' });
-            expect(notice).toHaveStyle({ backgroundColor: tokens.colorNeutralBackground3 });
+            expectNoticeIntent('Incomplete workload analysis', 'info');
             expect(notice.querySelector(`.${messageBarClassNames.icon}`)).toHaveAttribute('aria-hidden', 'true');
             expect(within(notice).getByRole('button', { name: 'Show Output' })).toHaveAccessibleName('Show Output');
         },
@@ -727,9 +747,7 @@ describe('metric coverage and actionable findings', () => {
                     diagnostics: [{ source, kind: 'transient', reason: 'noData' }],
                 },
             );
-            expect(screen.getByRole('group', { name: 'Incomplete workload analysis' })).toHaveStyle({
-                backgroundColor: tokens.colorStatusWarningBackground1,
-            });
+            expectNoticeIntent('Incomplete workload analysis', 'warning');
         },
     );
 
@@ -741,9 +759,7 @@ describe('metric coverage and actionable findings', () => {
                 diagnostics: [{ source: 'metrics', kind, reason: 'rbac' }],
             },
         );
-        expect(screen.getByRole('group', { name: 'Incomplete workload analysis' })).toHaveStyle({
-            backgroundColor: tokens.colorStatusWarningBackground1,
-        });
+        expectNoticeIntent('Incomplete workload analysis', 'warning');
     });
 
     it('retains a warning when empty data and denied checks are mixed', () => {
@@ -759,9 +775,7 @@ describe('metric coverage and actionable findings', () => {
                 },
             },
         );
-        expect(screen.getByRole('group', { name: 'Incomplete workload analysis' })).toHaveStyle({
-            backgroundColor: tokens.colorStatusWarningBackground1,
-        });
+        expectNoticeIntent('Incomplete workload analysis', 'warning');
     });
 
     it('keeps empty metric data informational independently of Log Analytics failures', () => {
@@ -772,12 +786,8 @@ describe('metric coverage and actionable findings', () => {
                 diagnostics: [{ source: 'logs', kind: 'accessDenied', reason: 'rbac' }],
             },
         );
-        expect(screen.getByRole('group', { name: 'Incomplete workload analysis' })).toHaveStyle({
-            backgroundColor: tokens.colorNeutralBackground3,
-        });
-        expect(screen.getByRole('group', { name: 'Partial coverage' })).toHaveStyle({
-            backgroundColor: tokens.colorStatusWarningBackground1,
-        });
+        expectNoticeIntent('Incomplete workload analysis', 'info');
+        expectNoticeIntent('Partial coverage', 'warning');
     });
 
     it('opens Output for incomplete metric analysis even when no request diagnostic was returned', async () => {

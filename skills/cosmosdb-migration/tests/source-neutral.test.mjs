@@ -376,7 +376,7 @@ test('expiration evidence for non-document sources uses resolved IDs and covers 
     data.model.containers[0].defaultTtl = 30;
     const cases = [data.item.sourceId, '507f1f77bcf86cd799439012'].map(sourceId => {
         const item = { sourceId, tenant: 'a' };
-        return { item, id: resolveItemId(data.entity, item) };
+        return { sources: { orders: { _id: { $oid: sourceId }, tenant: 'a' } }, item, id: resolveItemId(data.entity, item) };
     });
     data.evidence.identityExamples[0].cases = cases;
     data.inventory.semantics.push({ id: 'retention', kind: 'expiration', required: true, datasets: ['orders'], expirationBasis: 'sliding' });
@@ -397,7 +397,7 @@ test('expiration evidence for non-document sources uses resolved IDs and covers 
     data.model.containers.push({ ...data.model.containers[0], name: 'Archive', entities: [copy] });
     const target = { domain: 'Orders', container: 'Archive', entity: copy.name };
     data.evidence.fieldMappings.push(...data.evidence.fieldMappings.map(mapping => ({ ...mapping, ...target })));
-    data.evidence.identityExamples.push({ ...target, cases: cases.map(({ item }) => ({ item, id: resolveItemId(copy, item) })) });
+    data.evidence.identityExamples.push({ ...target, cases: cases.map(({ item, sources }) => ({ sources, item, id: resolveItemId(copy, item) })) });
     assert.throws(validate, /every affected target/u);
     data.evidence.sourceDispositions = [{ sourceDataset: 'orders', targets: [{ domain: 'Orders', container: 'Orders', entity: 'Order', kind: 'authoritative' },
         { ...target, kind: 'projection' }] }];
@@ -449,12 +449,74 @@ test('non-document expiration replays TTL mappings against each referenced sourc
     data.entity.attributes.find(attribute => attribute.target === 'ttl').source = { generated: 'constant', type: 'integer' };
     Object.assign(mapping, { operation: 'constant', inputs: [], constant: 30, examples: [{ inputs: [], output: value(30) }] });
     for (const entry of cases) {
-        delete entry.sources;
+        delete entry.sources.orders.duration;
         entry.item.ttl = 30;
     }
     semantic.expirationBasis = 'sliding';
     example.input.update.sourceExpiresAtSeconds = 150;
     assert.doesNotThrow(validate);
+});
+
+test('non-document expiration binds each source identity and full partition tuple to the claimed target route', t => {
+    for (const ttlMode of ['mapped', 'constant', 'inherited']) {
+        const data = fixture(workspace(t));
+        const source = data.evidence.documentMappings[0].examples[0].source;
+        data.inventory.datasets[0].kind = 'other';
+        data.evidence.documentMappings = [];
+        const container = data.model.containers[0];
+        container.defaultTtl = 30;
+        container.partitionKeys.push({ path: '/region' });
+        const target = { domain: 'Orders', container: 'Orders', entity: 'Order' };
+        const region = { ...data.inventory.datasets[0].fields[1], id: 'region', path: [property('region')], presence: 'optional', nullable: true };
+        data.inventory.datasets[0].fields.push(region);
+        data.entity.attributes.push({ target: 'region', type: 'string', optional: true, nullable: true, source: { dataset: 'orders', field: region.id } });
+        data.evidence.fieldMappings.push({ ...target, target: 'region', operation: 'copy', inputs: [{ dataset: 'orders', field: region.id }],
+            examples: [value('west'), value(null), missing].map(input => ({ inputs: [input], output: input })) });
+        const cases = [30, ttlMode === 'mapped' ? 10 : 30].map(ttl => ({
+            sources: { orders: { ...structuredClone(source), region: null, duration: ttl } },
+            item: { ...data.item, region: null, ...(ttlMode === 'inherited' ? {} : { ttl }) }, id: data.item.id,
+        }));
+        data.evidence.identityExamples[0].cases = cases;
+        if (ttlMode !== 'inherited') {
+            const reference = { dataset: 'orders', field: 'duration' };
+            const duration = { ...data.inventory.datasets[0].fields[1], id: reference.field, path: [property('duration')], nativeTypes: ['integer'] };
+            data.inventory.datasets[0].fields.push(duration);
+            data.entity.attributes.push({ target: 'ttl', type: 'integer', source: ttlMode === 'mapped' ? reference : { generated: 'constant', type: 'integer' } });
+            data.evidence.fieldMappings.push({ ...target, target: 'ttl', operation: ttlMode === 'mapped' ? 'copy' : 'constant',
+                inputs: ttlMode === 'mapped' ? [reference] : [], constant: 30,
+                examples: [30, 10].slice(0, ttlMode === 'mapped' ? 2 : 1).map(ttl => ({
+                    inputs: ttlMode === 'mapped' ? [value(ttl)] : [], output: value(ttl),
+                })) });
+        }
+        data.inventory.semantics.push({ id: 'retention', kind: 'expiration', required: true,
+            datasets: ['orders'], expirationBasis: ttlMode === 'mapped' ? 'fixed' : 'sliding' });
+        data.evidence.behaviorDecisions = [{ semantic: 'retention', action: 'preserve',
+            rationale: 'Source retention', implementation: 'Same-item retention replay', examples: [{
+                ...target, operation: 'ttl-relative', expected: { equivalent: true },
+                input: { backfill: { exampleIndex: 0, lastModifiedSeconds: 100, sourceExpiresAtSeconds: 130 },
+                    update: { exampleIndex: 1, lastModifiedSeconds: 120, sourceExpiresAtSeconds: ttlMode === 'mapped' ? 130 : 150 } },
+            }] }];
+        const validate = () => validateMappingEvidence(data.inventory, data.models, data.evidence, new Map([['orders', 'Orders']]));
+        assert.doesNotThrow(validate);
+        for (const entry of cases) {
+            const original = structuredClone(entry.sources.orders);
+            for (const change of [{ _id: { $oid: '507f1f77bcf86cd799439012' } }, { tenant: 'b' }, { region: 'west' },
+                { _id: { $oid: '507f1f77bcf86cd799439012' }, tenant: 'b' }]) {
+                entry.sources.orders = { ...original, ...change };
+                assert.throws(validate, /target route does not match/u, ttlMode);
+            }
+            entry.sources.orders = structuredClone(original);
+            delete entry.sources.orders.region;
+            assert.throws(validate, /target route does not match/u, ttlMode);
+            delete entry.item.region;
+            assert.throws(validate, /same target item/u);
+            entry.sources.orders.region = entry.item.region = null;
+            delete entry.sources;
+            assert.throws(validate, /requires source records/u, ttlMode);
+            entry.sources = { orders: original };
+        }
+        assert.doesNotThrow(validate);
+    }
 });
 
 test('provisioning samples allow only declared, valid root TTL overrides in enabled containers', t => {

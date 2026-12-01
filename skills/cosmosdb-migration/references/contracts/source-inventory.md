@@ -382,13 +382,16 @@ for expiration, a `ttl-relative` example for each affected standalone target:
 ```
 
 Each zero-based index selects a verified whole-document output for that entity, or an
-identity case's item for non-document sources. When a non-document target has a TTL field mapping,
-each referenced identity case supplies `sources:{<datasetId>:<source record>}` for every dataset read by that mapping.
-For example, `sources:{"orders":{"duration":10}}` binds the `orders` duration input for that case, not another mapping example.
-The helper reads the inventory's typed field paths from those records, replays the TTL mapping, and requires its output
-to match that case's item override or missing property. Missing source records and mismatched outputs are rejected;
-matching an unrelated field-mapping example is not evidence for the selected write. Constant mappings have no source inputs
-and need no source records. Targets without a TTL mapping can still inherit the modeled container default.
+identity case's item for non-document sources. Each referenced non-document identity case supplies
+`sources:{<datasetId>:<source record>}` for every dataset read by its identity, partition-key, and TTL mappings.
+For example, `sources:{"orders":{"_id":1,"tenant":"a","duration":10}}` binds that case's source key, partition, and duration,
+not another mapping example. The helper reads the inventory's typed field paths, replays the routing and TTL mappings,
+resolves the item ID, and requires the complete route and TTL override or missing property to match the claimed item.
+Missing source records and mismatched outputs are rejected before comparing the backfill and update routes;
+matching an unrelated field-mapping example is not evidence for the selected write. Constant mappings have no source inputs,
+but source-based routing still needs its records even with constant or inherited TTL. Generated UUID identities reuse the
+case's persisted assignment, as in whole-document replay; the helper does not generate IDs.
+Targets without a TTL mapping can still inherit the modeled container default.
 Include projected and consolidated copies identified by source dispositions or field lineage,
 even when their primary dataset differs. Both writes must have the same resolved item ID
 and complete partition key; use **target write times** and source

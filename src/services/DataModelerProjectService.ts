@@ -16,6 +16,7 @@ import {
     type ModelingAdvisorSnapshot,
 } from '../dataModeling/modelingAdvisorSchema';
 import { ext } from '../extensionVariables';
+import { createInitialSnapshot } from '../webviews/cosmosdb/DataModeling/dataModel';
 
 export interface DataModelerAccount {
     endpoint: string;
@@ -54,6 +55,8 @@ function accountStorageKey(endpoint: string): string {
 function isFileNotFound(error: unknown): boolean {
     return error instanceof vscode.FileSystemError && error.code === 'FileNotFound';
 }
+
+class InvalidSavedModelError extends Error {}
 
 /** Persists local wizard inputs and results; never emits their contents, names, or paths to telemetry. */
 export class DataModelerProjectService {
@@ -110,9 +113,37 @@ export class DataModelerProjectService {
         return result;
     }
 
+    /**
+     * Invalid saved models are discarded. Read or cleanup failures and newer versions block saves until a successful
+     * load and reject so the webview can offer Retry loading.
+     */
     public loadState(): Promise<ModelingAdvisorSnapshot | null> {
         return DataModelerProjectService.enqueue(async () => {
-            const project = await this.readProject();
+            let project: ModelingAdvisorProject | undefined;
+            try {
+                project = await this.readProject();
+            } catch (error) {
+                if (!(error instanceof InvalidSavedModelError)) {
+                    this.loadedRevision = undefined;
+                    ext.outputChannel.warn('Could not read the saved data model. The saved file was left unchanged.');
+                    throw error;
+                }
+                ext.outputChannel.warn('Could not load the saved data model. Starting a new model.');
+                try {
+                    await vscode.workspace.fs.delete(this.projectUri, { recursive: false, useTrash: false });
+                } catch (error) {
+                    if (!isFileNotFound(error)) {
+                        this.loadedRevision = undefined;
+                        ext.outputChannel.warn(
+                            'Could not remove the failed saved data model. Retry loading is required.',
+                        );
+                        throw error;
+                    }
+                }
+                void vscode.window.showWarningMessage(
+                    l10n.t('Could not load the saved data model. Starting a new model on the Workload page.'),
+                );
+            }
             this.loadedRevision = DataModelerProjectService.revision;
             if (!project) {
                 return null;
@@ -136,13 +167,30 @@ export class DataModelerProjectService {
             if (this.loadedRevision !== DataModelerProjectService.revision) {
                 throw new Error(l10n.t('Load the saved data model before saving changes.'));
             }
+
             const parsed = ModelingAdvisorSnapshotSchema.safeParse(snapshot);
             if (!parsed.success) {
                 throw new Error(l10n.t('The data modeler state is invalid and could not be saved.'));
             }
-            // Re-read before replacing so an externally damaged or newer-version file is never silently discarded.
+            // Outside load recovery, externally damaged or newer-version files still require reopening the modeler.
             const existing = await this.readProject();
             const state = parsed.data;
+            await this.writeProject({ version: 1, name: existing?.name ?? 'Data Modeler', state });
+            await this.pruneExpiredStates();
+        });
+    }
+
+    /** Associates an open model without overwriting edits already queued for autosave. */
+    public setDatabaseId(databaseId: string): Promise<void> {
+        return DataModelerProjectService.enqueue(async () => {
+            if (this.loadedRevision !== DataModelerProjectService.revision) {
+                throw new Error(l10n.t('Load the saved data model before saving changes.'));
+            }
+            const existing = await this.readProject();
+            const state = ModelingAdvisorSnapshotSchema.parse({
+                ...(existing?.state ?? createInitialSnapshot()),
+                databaseId,
+            });
             await this.writeProject({ version: 1, name: existing?.name ?? 'Data Modeler', state });
             await this.pruneExpiredStates();
         });
@@ -168,11 +216,20 @@ export class DataModelerProjectService {
             if (!(error instanceof SyntaxError)) {
                 throw error;
             }
-            throw new Error(l10n.t('The saved data modeler project is not valid JSON. Fix the file before retrying.'));
+            throw new InvalidSavedModelError(
+                l10n.t('The saved data modeler project is not valid JSON. Fix the file before retrying.'),
+            );
+        }
+        if (typeof json === 'object' && json !== null && 'version' in json && json.version !== 1) {
+            throw new Error(
+                l10n.t(
+                    'The saved data modeler project has an invalid format or unsupported version. The file was not changed.',
+                ),
+            );
         }
         const parsed = ModelingAdvisorProjectSchema.safeParse(json);
         if (!parsed.success) {
-            throw new Error(
+            throw new InvalidSavedModelError(
                 l10n.t(
                     'The saved data modeler project has an invalid format or unsupported version. The file was not changed.',
                 ),

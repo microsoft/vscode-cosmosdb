@@ -11,7 +11,6 @@ import { type CostFailureKind, type CostSourceStatus, type DerivedAdvisory } fro
 import { getBackupCostEstimate } from './fetchers/backupCost';
 import {
     classifyCostFailure,
-    CostEvidenceError,
     getThroughputRate,
     MULTI_WRITE_METER,
     STANDARD_METER,

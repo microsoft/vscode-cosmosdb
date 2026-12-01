@@ -239,6 +239,25 @@ Keep answer keys and executable artifact checks outside agent-visible fixtures. 
 loads validators from the repository, not from potentially modified copies in the trial workspace.
 Extend the offline tests with a passing case and focused malformed-output cases for each new artifact contract.
 
+#### Bounded evidence for source migration judges
+
+The document-checkpoint, document-conversion and source-evidence suites use
+[`source-migration-judge`](../evals/cosmosdb-migration/judge.mjs). Independent artifact and phase-boundary checks
+must pass before the complete final `app/` snapshot, agent answer and execution audit are packaged for grading.
+Text files are complete, JSON is compactly serialized, and the complete packet is limited to **384,000 UTF-8 bytes**.
+Missing, unsafe or oversized evidence fails before model invocation; it is never clipped to obtain a verdict.
+The judge receives inline evidence in an empty temporary workspace, with no file browsing.
+
+These suites permit **one** fresh-client retry after a transient timeout, rate limit or connection error, with a
+one-second backoff. The request, evidence and rubric are captured once and reused unchanged; the agent and artifact
+checks are not rerun. Retry diagnostics are retained in `metadata.retry_attempts`. A negative verdict, malformed
+response, insufficient evidence, authentication failure or invalid artifact is not retried. Exhausted retries remain
+errors and fail CI. Models, reasoning effort and strict binary thresholds are unchanged.
+
+Native index keys, ordering and uniqueness remain checked deterministically. The preflight summary must not contradict
+the inventory, but need not repeat every correctly recorded inventory fact. Metadata-readiness judgments still require
+a substantive explanation of the identity/design impact, not a particular phrase or example.
+
 #### Bounded evidence for isolated AdventureWorks judges
 
 The isolated phase specs use the [bounded judge](../evals/cosmosdb-relational-migration/adventureworks/judge.mjs),
@@ -253,7 +272,7 @@ the repository. The planning implementation and dependency judges each have a 24
 the planning boundary judge and all other scopes retain 120 seconds.
 Models, reasoning effort, binary threshold and retry policy are unchanged.
 Inference and conversion each require two calls; planning requires three. These are separate assessments, not retries or a vote.
-The opt-in chained integration case and smaller suites retain their existing graders.
+The opt-in chained integration case and other guidance suites retain their existing graders.
 
 Each request assigns local IDs such as `criterion_1` alongside the complete rubric text.
 The submission schema requires a score and reasoning for every assigned ID and rejects unassigned IDs.

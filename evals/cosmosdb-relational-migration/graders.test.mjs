@@ -312,10 +312,13 @@ async function grade(
                 };
             },
         });
-        if (stimulus.graders.some(({ type }) => type === 'adventureworks-judge')) {
+        const packetJudge = stimulus.graders.find(({ type }) =>
+            ['adventureworks-judge', 'source-migration-judge'].includes(type),
+        );
+        if (packetJudge) {
             registry.register({
                 metadata: {
-                    name: 'adventureworks-judge',
+                    name: packetJudge.type,
                     description: 'Synthetic semantic verdict for pipeline wiring tests',
                     behavior: { requiresLlmClient: true },
                     determinism: 'llm',
@@ -327,7 +330,7 @@ async function grade(
                     assert.equal(config.model, spec.defaults.judge_model);
                     assert.equal(config.reasoning_effort, spec.defaults.judge_reasoning_effort);
                     return {
-                        name: 'adventureworks-judge',
+                        name: packetJudge.type,
                         kind: 'llm',
                         passed: verdict === 1,
                         score: verdict,

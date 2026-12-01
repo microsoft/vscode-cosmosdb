@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { checkConversion } from './document-conversion/check.mjs';
 import { checkDocument } from './document/check.mjs';
 import { checkEvidence } from './evidence/check.mjs';
+import { createSourceMigrationJudge } from './judge.mjs';
 
 const checks = new Map([
     ['document-preflight', checkDocument],
@@ -25,7 +26,7 @@ const checks = new Map([
 export function registerGraders(registry) {
     const name = 'source-migration-artifacts';
     const diff = new DiffMatchGrader('diff-not-contains');
-    registry.register({
+    const artifactGrader = {
         metadata: {
             name,
             description: 'Check synthetic migration artifacts against trusted source evidence and phase boundaries',
@@ -75,5 +76,15 @@ export function registerGraders(registry) {
                 };
             }
         },
-    });
+    };
+    registry.register(artifactGrader);
+    registry.register(
+        createSourceMigrationJudge({
+            checkArtifacts: (input) =>
+                artifactGrader.grade({
+                    ...input,
+                    config: { scenario: input.stimulus.tags.contract },
+                }),
+        }),
+    );
 }

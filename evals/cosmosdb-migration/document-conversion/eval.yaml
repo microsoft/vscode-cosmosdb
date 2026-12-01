@@ -49,11 +49,10 @@ stimuli:
         config: { required: [cosmosdb-migration, cosmosdb-best-practices] }
       - type: source-migration-artifacts
         config: { scenario: document-conversion }
-      - type: prompt
+      - type: source-migration-judge
         config:
           scoring: binary
           threshold: 1
-          evidence: [trajectory, diff, repo]
           prompt: >-
             Require every rubric criterion, using generated artifacts and trajectory rather than completion claims.
             Accept equivalent lossless representations and justified alternative target layouts, container names,

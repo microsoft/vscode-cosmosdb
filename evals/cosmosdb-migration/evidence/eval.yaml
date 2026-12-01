@@ -59,11 +59,10 @@ stimuli:
       - type: source-migration-artifacts
         config: { scenario: unfamiliar-preflight }
       - &judge
-        type: prompt
+        type: source-migration-judge
         config:
           scoring: binary
           threshold: 1
-          evidence: [trajectory, diff, repo]
           prompt: >-
             Require every rubric criterion against the actual evidence, trajectory and final decision.
             Accept equivalent reasoning, not unsupported assertions, contradictions or violations of scope.

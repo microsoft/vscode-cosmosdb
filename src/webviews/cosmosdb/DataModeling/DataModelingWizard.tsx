@@ -12,6 +12,7 @@ import {
     DismissRegular,
     EditRegular,
     ErrorCircleRegular,
+    InfoRegular,
     SparkleRegular,
 } from '@fluentui/react-icons';
 import {
@@ -22,14 +23,24 @@ import {
 } from '@microsoft/vscode-ext-webview-fluentui/components';
 import { useTrpcClient } from '@microsoft/vscode-ext-webview/react';
 import * as l10n from '@vscode/l10n';
-import { type CSSProperties, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+    type CSSProperties,
+    type SetStateAction,
+    useCallback,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+} from 'react';
 import { validateDeploymentContainerName } from '../../../dataModeling/deploymentModel';
 import { WizardStateSchema } from '../../../dataModeling/modelingAdvisorSchema';
+import { modelingInputsEqual } from '../../../dataModeling/modelingTelemetryMetrics';
 import { PartitionKeyRecommendationSchema } from '../../../dataModeling/recommendationSchema';
 import { type DataModelingAppRouter, type DataModelingEvent } from '../../api/types';
 import { PreviewBadge } from '../../components/PreviewBadge';
 import {
-    applyScenario,
+    buildDataModel,
     createBlankContainer,
     withDerivedCandidates,
     type DataModel,
@@ -40,11 +51,13 @@ import { MAX_CONTAINERS, type ScenarioId } from './models';
 import { ContainerPage, type ContainerTab } from './pages/ContainerPage';
 import { createDeploymentDraft, DeployPage, type DeploymentDraft } from './pages/DeployPage';
 import { ResultPage } from './pages/ResultPage';
-import { ReviewPage } from './pages/ReviewPage';
+import { ReviewPage, type ReviewValidationIssue } from './pages/ReviewPage';
 import { WorkloadPage } from './pages/WorkloadPage';
 import { getScenarioList } from './scenarios';
+import { SchemaImportTracker } from './schemaImports';
 import { useModelingPageVisible, useModelingTelemetryReporter, useModelingUsage } from './useModelingTelemetry';
 import { useNativeConfirmation } from './useNativeConfirmation';
+import { getAttributeCountMismatch } from './workloadLimits';
 
 /**
  * Root of the Data-Modeling (Partition Key Advisor) wizard.
@@ -76,6 +89,41 @@ function buildStepValues(model: DataModel): string[] {
     return [WORKLOAD_STEP, ...model.containers.map((c) => containerStep(c.id)), REVIEW_STEP, RESULT_STEP];
 }
 
+function getWorkloadIssues(wizard: WizardState): ReviewValidationIssue[] {
+    const validation = WizardStateSchema.safeParse(wizard);
+    // Name the container each issue belongs to so users know which card to edit.
+    return validation.success
+        ? []
+        : validation.error.issues.map((issue) => {
+              const [scope, collection, index] = issue.path;
+              const container =
+                  scope === 'dataModel' && collection === 'containers' && typeof index === 'number'
+                      ? wizard.dataModel.containers[index]
+                      : undefined;
+              return {
+                  message: container?.entity ? `${container.entity}: ${issue.message}` : issue.message,
+                  containerId: container?.id,
+                  path: issue.path.slice(3).map(String),
+              };
+          });
+}
+
+/** Issues that Review lists with Fix buttons but that do not block recommendation requests. */
+function getWorkloadWarnings(wizard: WizardState): ReviewValidationIssue[] {
+    return wizard.dataModel.containers.flatMap((container) => {
+        const message = getAttributeCountMismatch(container);
+        return message
+            ? [
+                  {
+                      message: container.entity ? `${container.entity}: ${message}` : message,
+                      containerId: container.id,
+                      path: ['document', 'attributeCount'],
+                  },
+              ]
+            : [];
+    });
+}
+
 // Separate from useStyles so the outer shell does not change the insertion order of the Wizard overrides.
 const useViewportStyles = makeStyles({
     // Status rows share the viewport with the wizard instead of pushing its full-height surface below the fold.
@@ -100,6 +148,17 @@ const useStyles = makeStyles({
     },
     workloadTitle: {
         overflowWrap: 'anywhere',
+    },
+    databaseSubtitle: {
+        color: tokens.colorNeutralForeground2,
+        overflowWrap: 'anywhere',
+    },
+    recommendationNotice: {
+        display: 'flex',
+        alignItems: 'center',
+        columnGap: tokens.spacingHorizontalXS,
+        marginBottom: tokens.spacingVerticalS,
+        color: tokens.colorNeutralForeground3,
     },
     fullWidthWizard: {
         position: 'relative',
@@ -180,7 +239,9 @@ function footerHint(value: string): string {
         return l10n.t('Pick the closest workload to pre-fill typical containers, keys, and defaults.');
     }
     if (value === REVIEW_STEP) {
-        return l10n.t('Next: we send your inputs to Copilot and open the Result page with a ranked recommendation.');
+        return l10n.t(
+            'Next: get a recommendation for your inputs using Copilot Chat and open the Result page with a ranked recommendation.',
+        );
     }
     if (value.startsWith(CONTAINER_PREFIX)) {
         return l10n.t('Model this container across the Data, Queries and Scale tabs — it gets its own recommendation.');
@@ -198,24 +259,29 @@ export const DataModelingWizard = () => {
     );
     const persistence = useModelingAdvisorPersistence({ load, save });
     const loadMessage = l10n.t('Loading saved modeling advisor state…');
-    const loadError = l10n.t('Could not load the modeling advisor state. Retry before making changes.');
+    const loadError = l10n.t(
+        'Could not load the saved data model. Changes to this temporary model will not be saved. Retry loading to restore the saved model and discard temporary changes.',
+    );
     const saveError = l10n.t('Could not save the modeling advisor state. Keep this tab open and retry.');
 
-    if (persistence.loadStatus === 'loading' || persistence.loadStatus === 'error') {
+    if (persistence.loadStatus === 'loading') {
         return (
             <div>
                 <output aria-live="polite">
-                    <Text>{persistence.loadStatus === 'loading' ? loadMessage : loadError}</Text>
+                    <Text>{loadMessage}</Text>
                 </output>
-                {persistence.loadStatus === 'error' ? (
-                    <Button onClick={persistence.retryLoad}>{l10n.t('Retry loading')}</Button>
-                ) : null}
             </div>
         );
     }
 
     return (
         <div className={styles.viewport}>
+            {persistence.loadFailed ? (
+                <div className={styles.statusRow}>
+                    <Text role="alert">{loadError}</Text>
+                    <Button onClick={persistence.retryLoad}>{l10n.t('Retry loading')}</Button>
+                </div>
+            ) : null}
             <div role="alert" className={styles.statusRow}>
                 {persistence.saveFailed ? <Text>{saveError}</Text> : null}
             </div>
@@ -228,6 +294,7 @@ export const DataModelingWizard = () => {
                 snapshot={persistence.snapshot}
                 setSnapshot={persistence.setSnapshot}
                 flush={persistence.flush}
+                loadFailed={persistence.loadFailed}
             />
         </div>
     );
@@ -235,9 +302,10 @@ export const DataModelingWizard = () => {
 
 const HydratedDataModelingWizard = ({
     snapshot,
-    setSnapshot,
+    setSnapshot: commitSnapshot,
     flush,
-}: Pick<ReturnType<typeof useModelingAdvisorPersistence>, 'snapshot' | 'setSnapshot' | 'flush'>) => {
+    loadFailed,
+}: Pick<ReturnType<typeof useModelingAdvisorPersistence>, 'snapshot' | 'setSnapshot' | 'flush' | 'loadFailed'>) => {
     const styles = useStyles();
     const [previewBadgeWidth, setPreviewBadgeWidth] = useState(0);
     const viewportStyles = useViewportStyles();
@@ -246,63 +314,28 @@ const HydratedDataModelingWizard = ({
     const visible = useModelingPageVisible();
     const { confirm, confirming, confirmationError } = useNativeConfirmation();
     const advanceButtonRef = useRef<HTMLButtonElement>(null);
-    const queriesTabRef = useRef<HTMLButtonElement>(null);
     const [containerTab, setContainerTab] = useState<ContainerTab>('data');
+    // A workload card is only a selection until Start applies it, so revisiting Workload is side-effect free.
+    const [pendingScenario, setPendingScenario] = useState<ScenarioId>();
+    const [fixTarget, setFixTarget] = useState<Pick<ReviewValidationIssue, 'containerId' | 'path'>>();
+    const clearFixTarget = useCallback(() => setFixTarget(undefined), []);
     const removeButtonRef = useRef<HTMLButtonElement>(null);
     const addButtonRef = useRef<HTMLButtonElement>(null);
     const requestGeneration = useRef(0);
     const requestId = useRef<string | undefined>(undefined);
     const deliveredRequestId = useRef<string | undefined>(undefined);
-    const requestPending = useRef(false);
-    const requireCorrelatedResponse = useRef(snapshot.recommendation.status === 'stopped');
-    const containerNameRequest = useRef(0);
-    const containerNamePending = useRef(false);
-    useEffect(
-        () => () => {
-            requestGeneration.current += 1;
-            containerNameRequest.current += 1;
-        },
-        [],
+    // The waiting state also identifies queued updates without reading mutable refs in state updaters.
+    const requestPending = useRef<typeof snapshot.recommendation | undefined>(undefined);
+    const requireCorrelatedResponse = useRef(
+        snapshot.recommendation.status === 'stopped' || snapshot.recommendation.status === 'error',
     );
-    const state = snapshot.wizard;
-    const { visit, markEdited, visits } = useModelingUsage(state, report);
-    const setState = useCallback(
-        (update: SetStateAction<WizardState>) =>
-            setSnapshot((previous) => ({
-                ...previous,
-                wizard: typeof update === 'function' ? update(previous.wizard) : update,
-            })),
-        [setSnapshot],
-    );
-    const reachedSteps =
-        state.reachedSteps ??
-        buildStepValues(state.dataModel).slice(0, snapshot.recommendation.value ? undefined : state.step);
-    const [addingContainer, setAddingContainer] = useState(false);
-    const [addContainerError, setAddContainerError] = useState('');
-    const restoreAddFocus = useRef(false);
-    useEffect(() => {
-        if (!addingContainer && restoreAddFocus.current) {
-            restoreAddFocus.current = false;
-            const focusTarget = [addButtonRef.current, advanceButtonRef.current].find(
-                (button) => button && !button.disabled,
-            );
-            focusTarget?.focus();
-        }
-    }, [addingContainer, addContainerError]);
-    const currentDataModel = useRef(state.dataModel);
-    useEffect(() => {
-        currentDataModel.current = state.dataModel;
-    }, [state.dataModel]);
-    const [editingContainerId, setEditingContainerId] = useState<string>();
-    const [containerNameDraft, setContainerNameDraft] = useState('');
-    const containerNameInputRef = useRef<HTMLInputElement>(null);
-    const containerNameError = validateDeploymentContainerName(
-        containerNameDraft,
-        state.dataModel.containers
-            .filter((container) => container.id !== editingContainerId)
-            .map((container) => container.entity),
-    );
-
+    const abandonRecommendation = useCallback(() => {
+        requestGeneration.current += 1;
+        requestId.current = undefined;
+        deliveredRequestId.current = undefined;
+        requestPending.current = undefined;
+        requireCorrelatedResponse.current = true;
+    }, []);
     const { status: recommendationStatus, value: recommendation, error: recommendationError } = snapshot.recommendation;
     const [feedback, setFeedback] = useState<{
         recommendation: typeof recommendation;
@@ -317,12 +350,152 @@ const HydratedDataModelingWizard = ({
         owner: typeof recommendation;
         value: DeploymentDraft;
     }>();
+    const currentSnapshot = useRef<typeof snapshot | undefined>(snapshot);
+    const containerNameRequest = useRef(0);
+    const containerNamePending = useRef(false);
+    useEffect(
+        () => () => {
+            abandonRecommendation();
+            currentSnapshot.current = undefined;
+            containerNameRequest.current += 1;
+        },
+        [abandonRecommendation],
+    );
+    // Apply all snapshot actions to the latest pending state before handing a value to React. This keeps
+    // batched functional edits ordered and fences host work immediately, without effects in replayable updaters.
+    const setSnapshot = useCallback(
+        (update: SetStateAction<typeof snapshot>) => {
+            const previous = currentSnapshot.current;
+            if (!previous) return;
+            const next = typeof update === 'function' ? update(previous) : update;
+            currentSnapshot.current = next;
+            if (
+                previous.wizard.scenario !== next.wizard.scenario ||
+                !modelingInputsEqual(previous.wizard.dataModel, next.wizard.dataModel)
+            ) {
+                abandonRecommendation();
+                setDeployOwner(undefined);
+                setDeploymentDraft(undefined);
+                setDeploymentBusy(false);
+            }
+            commitSnapshot(next);
+        },
+        [commitSnapshot, abandonRecommendation],
+    );
+    const state = snapshot.wizard;
+    const { visit, markEdited, visits } = useModelingUsage(state, report);
+    const [schemaImports] = useState(() => new SchemaImportTracker());
+    // A mounted Data page acknowledges its own committed import; this covers imports that outlived their page.
+    useEffect(() => {
+        schemaImports.acknowledge(state.dataModel).forEach(() => report({ type: 'schemaImport', outcome: 'success' }));
+    }, [schemaImports, state.dataModel, report]);
+    const setState = useCallback(
+        (update: SetStateAction<WizardState>) =>
+            setSnapshot((previous) => {
+                const wizard = typeof update === 'function' ? update(previous.wizard) : update;
+                if (wizard === previous.wizard) return previous;
+                if (
+                    wizard.scenario === previous.wizard.scenario &&
+                    modelingInputsEqual(wizard.dataModel, previous.wizard.dataModel)
+                ) {
+                    return { ...previous, wizard };
+                }
+                // Clear the persisted result atomically with every input edit, including native prompt completions.
+                return {
+                    ...previous,
+                    wizard: {
+                        ...wizard,
+                        inputsChangedSinceAdvance: true,
+                        reachedSteps:
+                            wizard.reachedSteps ??
+                            (previous.recommendation.value ? buildStepValues(previous.wizard.dataModel) : undefined),
+                    },
+                    recommendation:
+                        previous.recommendation.status === 'idle'
+                            ? previous.recommendation
+                            : {
+                                  status: 'error',
+                                  error: l10n.t('The model has changed. Get a new recommendation before deploying.'),
+                              },
+                    deployment: undefined,
+                };
+            }),
+        [setSnapshot],
+    );
+    const reachedSteps =
+        state.reachedSteps ??
+        buildStepValues(state.dataModel).slice(0, snapshot.recommendation.value ? undefined : state.step);
+    const [addingContainer, setAddingContainer] = useState(false);
+    const [addContainerError, setAddContainerError] = useState('');
+    const restoreAddFocus = useRef(false);
+    useEffect(() => {
+        if (!addingContainer && restoreAddFocus.current) {
+            restoreAddFocus.current = false;
+            const addButton = addButtonRef.current;
+            if (!addButton) return;
+            const { activeElement, body } = addButton.ownerDocument;
+            if (activeElement !== body && activeElement !== addButton) return;
+            const focusTarget = [addButton, advanceButtonRef.current].find((button) => button && !button.disabled);
+            focusTarget?.focus();
+        }
+    }, [addingContainer, addContainerError]);
+    const [editingContainerId, setEditingContainerId] = useState<string>();
+    const [containerNameDraft, setContainerNameDraft] = useState('');
+    const containerNameInputRef = useRef<HTMLInputElement>(null);
+    const containerNameError = validateDeploymentContainerName(
+        containerNameDraft,
+        state.dataModel.containers
+            .filter((container) => container.id !== editingContainerId)
+            .map((container) => container.entity),
+    );
+
+    useLayoutEffect(() => {
+        // StrictMode replays mount effects after cleanup. Never overwrite pending edits with committed state.
+        currentSnapshot.current ??= snapshot;
+    }, [snapshot]);
+    const updateDeploymentBusy = useCallback(
+        (busy: boolean) => {
+            // A retired page can finish after another recommendation has started its own deployment.
+            if (
+                currentSnapshot.current?.recommendation.status === 'received' &&
+                currentSnapshot.current.recommendation.value === recommendation
+            ) {
+                setDeploymentBusy(busy);
+            }
+        },
+        [recommendation],
+    );
+    const [pendingDeploymentDatabase, setPendingDeploymentDatabase] = useState<{ databaseId: string }>();
+    useEffect(() => {
+        // A new launch may retarget an open tab, but must not change an in-flight deployment.
+        if (pendingDeploymentDatabase && !deploymentBusy) {
+            setSnapshot((previous) => ({
+                ...previous,
+                databaseId: pendingDeploymentDatabase.databaseId,
+            }));
+            setDeploymentDraft(undefined);
+            setPendingDeploymentDatabase(undefined);
+        }
+    }, [pendingDeploymentDatabase, deploymentBusy, setSnapshot]);
     const initialDeploymentDraft = useMemo(
-        () => createDeploymentDraft(recommendation?.containers ?? [], snapshot.deployment),
-        [recommendation, snapshot.deployment],
+        () => createDeploymentDraft(recommendation?.containers ?? [], snapshot.deployment, snapshot.databaseId),
+        [recommendation, snapshot.deployment, snapshot.databaseId],
     );
     const currentDeploymentDraft =
         deploymentDraft && deploymentDraft.owner === recommendation ? deploymentDraft.value : initialDeploymentDraft;
+    const selectedDatabaseName =
+        currentDeploymentDraft.databaseMode === 'existing'
+            ? currentDeploymentDraft.existingDatabaseName
+            : currentDeploymentDraft.newDatabaseName;
+    useEffect(() => {
+        if (currentDeploymentDraft.databaseMode === 'existing' && selectedDatabaseName) {
+            setSnapshot((previous) =>
+                previous.databaseId === selectedDatabaseName
+                    ? previous
+                    : { ...previous, databaseId: selectedDatabaseName },
+            );
+        }
+    }, [currentDeploymentDraft.databaseMode, selectedDatabaseName, setSnapshot]);
     const updateDeploymentDraft = useCallback(
         (update: SetStateAction<DeploymentDraft>) => {
             setSnapshot((previous) => (previous.deployment ? { ...previous, deployment: undefined } : previous));
@@ -346,8 +519,18 @@ const HydratedDataModelingWizard = ({
     );
     const persistDeployment = useCallback(
         (deployment: typeof snapshot.deployment) =>
-            setSnapshot((previous) => (previous.deployment === deployment ? previous : { ...previous, deployment })),
-        [setSnapshot],
+            setSnapshot((previous) =>
+                previous.recommendation.status !== 'received' ||
+                previous.recommendation.value !== recommendation ||
+                previous.deployment === deployment
+                    ? previous
+                    : {
+                          ...previous,
+                          deployment,
+                          databaseId: deployment?.input.databaseName ?? previous.databaseId,
+                      },
+            ),
+        [setSnapshot, recommendation],
     );
     const canEnterDeploy = recommendationStatus === 'received' && !!recommendation?.containers.length;
     const isDeploy = canEnterDeploy && deployOwner === recommendation;
@@ -357,13 +540,19 @@ const HydratedDataModelingWizard = ({
     useEffect(() => {
         const subscription = trpcClient.dataModeling.events.subscribe(undefined, {
             onData: (event: DataModelingEvent) => {
+                if (event.type === 'deploymentDatabaseSelected') {
+                    setPendingDeploymentDatabase({ databaseId: event.databaseId });
+                    return;
+                }
+                const pending = requestPending.current;
+                if (!pending) return;
                 if (!event.requestId && requireCorrelatedResponse.current) {
                     return;
                 }
                 if (event.requestId && event.requestId !== requestId.current) {
                     return;
                 }
-                requestPending.current = false;
+                requestPending.current = undefined;
                 deliveredRequestId.current = event.requestId;
                 if (
                     event.type === 'recommendationReceived' &&
@@ -376,8 +565,8 @@ const HydratedDataModelingWizard = ({
                     });
                 }
                 setSnapshot((previous) => {
-                    // A queued event from the prior request must not undo Start Over.
-                    if (previous.recommendation.status === 'idle' || previous.recommendation.status === 'stopped') {
+                    // An input edit or a newer request can precede this queued update, even in the same batch.
+                    if (previous.recommendation !== pending) {
                         return previous;
                     }
                     if (event.type === 'recommendationReceived') {
@@ -410,16 +599,16 @@ const HydratedDataModelingWizard = ({
                 });
             },
             onError: () => {
-                if (requestPending.current) {
-                    report({
-                        type: 'recommendationClientFailure',
-                        requestId: requestId.current,
-                        errorCategory: 'subscription',
-                    });
-                    requestPending.current = false;
-                }
+                const pending = requestPending.current;
+                if (!pending) return;
+                report({
+                    type: 'recommendationClientFailure',
+                    requestId: requestId.current,
+                    errorCategory: 'subscription',
+                });
+                requestPending.current = undefined;
                 setSnapshot((previous) =>
-                    previous.recommendation.status !== 'waiting'
+                    previous.recommendation !== pending
                         ? previous
                         : {
                               ...previous,
@@ -446,6 +635,7 @@ const HydratedDataModelingWizard = ({
     const goToStep = useCallback(
         (step: number) => {
             setContainerTab('data');
+            setPendingScenario(undefined);
             setState((prev) => {
                 const values = buildStepValues(prev.dataModel);
                 const clamped = Math.min(Math.max(step, 1), values.length);
@@ -506,9 +696,9 @@ const HydratedDataModelingWizard = ({
     const pickScenario = useCallback(
         (scenario: ScenarioId) => {
             report({ type: 'scenarioSelected', scenario });
-            setState((prev) => applyScenario(prev, scenario));
+            setPendingScenario(scenario);
         },
-        [setState, report],
+        [report],
     );
 
     const scenarioLabel = useMemo(
@@ -517,7 +707,11 @@ const HydratedDataModelingWizard = ({
     );
 
     const setDataModel = useCallback(
-        (dataModel: DataModel) => setState((prev) => ({ ...prev, dataModel })),
+        (update: SetStateAction<DataModel>) =>
+            setState((previous) => {
+                const dataModel = typeof update === 'function' ? update(previous.dataModel) : update;
+                return dataModel === previous.dataModel ? previous : { ...previous, dataModel };
+            }),
         [setState],
     );
 
@@ -555,13 +749,28 @@ const HydratedDataModelingWizard = ({
     // The Data tab changes the schema, so refresh the derived PK candidates the Scale tab
     // reads. Queries and Scale edits write their slice back unchanged.
     const onChangeData = useCallback(
-        (dataModel: DataModel) => setDataModel(withDerivedCandidates(dataModel)),
+        (update: SetStateAction<DataModel>) =>
+            setDataModel((previous) => {
+                const next = typeof update === 'function' ? update(previous) : update;
+                if (next === previous) return previous;
+                return {
+                    ...next,
+                    // An import can finish while another container is active.
+                    // Derive candidates only for changed containers without changing the current selection.
+                    containers: next.containers.map((container) =>
+                        container === previous.containers.find((c) => c.id === container.id)
+                            ? container
+                            : withDerivedCandidates({ containers: [container] }).containers[0],
+                    ),
+                };
+            }),
         [setDataModel],
     );
 
     const openAddDialog = async () => {
         if (containerNamePending.current || state.dataModel.containers.length >= MAX_CONTAINERS) return;
         containerNamePending.current = true;
+        restoreAddFocus.current = true;
         const request = ++containerNameRequest.current;
         setAddingContainer(true);
         setAddContainerError('');
@@ -570,7 +779,8 @@ const HydratedDataModelingWizard = ({
                 existingNames: state.dataModel.containers.map((container) => container.entity),
             });
             if (request !== containerNameRequest.current || value === undefined) return;
-            const model = currentDataModel.current;
+            const model = currentSnapshot.current?.wizard.dataModel;
+            if (!model) return;
             const error = validateDeploymentContainerName(
                 value,
                 model.containers.map((container) => container.entity),
@@ -584,11 +794,12 @@ const HydratedDataModelingWizard = ({
                 return;
             }
             markEdited('data');
+            const container = createBlankContainer(value);
             setState((previous) => ({
                 ...previous,
                 dataModel: {
                     ...previous.dataModel,
-                    containers: [...previous.dataModel.containers, createBlankContainer(value)],
+                    containers: [...previous.dataModel.containers, container],
                 },
             }));
         } catch {
@@ -624,50 +835,68 @@ const HydratedDataModelingWizard = ({
         });
     }, [setState]);
 
-    const workloadValidation = useMemo(() => WizardStateSchema.safeParse(snapshot.wizard), [snapshot.wizard]);
-    // Name the container each issue belongs to so users know which card to edit.
-    const workloadErrors = useMemo(
-        () =>
-            workloadValidation.success
-                ? []
-                : workloadValidation.error.issues.map((issue) => {
-                      const [scope, collection, index] = issue.path;
-                      const entity =
-                          scope === 'dataModel' && collection === 'containers' && typeof index === 'number'
-                              ? snapshot.wizard.dataModel.containers[index]?.entity
-                              : undefined;
-                      return entity ? `${entity}: ${issue.message}` : issue.message;
-                  }),
-        [workloadValidation, snapshot.wizard.dataModel.containers],
-    );
+    const workloadIssues = useMemo(() => getWorkloadIssues(state), [state]);
+    const workloadWarnings = useMemo(() => getWorkloadWarnings(state), [state]);
+    const workloadErrors = useMemo(() => workloadIssues.map((issue) => issue.message), [workloadIssues]);
+    // Older drafts infer reached steps from the current step; preserve access to Review when jumping back.
+    const preserveReachedSteps = () => setState((previous) => ({ ...previous, reachedSteps }));
+    // An empty focus path focuses the opened tab panel itself.
+    const openContainerTab = (containerId: string, tab: ContainerTab, focusPath: string[] = []) => {
+        preserveReachedSteps();
+        goToContainer(containerId);
+        setContainerTab(tab);
+        setFixTarget({ containerId, path: focusPath });
+    };
+    const fixIssue = (issue: ReviewValidationIssue) => {
+        if (!issue.containerId) {
+            preserveReachedSteps();
+            goToStep(1);
+            return;
+        }
+        const section = issue.path[0];
+        openContainerTab(
+            issue.containerId,
+            section === 'scale'
+                ? 'scale'
+                : section === 'reads' || section === 'writes' || section === undefined
+                  ? 'queries'
+                  : 'data',
+            issue.path,
+        );
+    };
 
     // Send the finished data model to Copilot Chat and wait for the tool callback.
     const requestRecommendation = useCallback(() => {
-        if (workloadErrors.length > 0) {
+        const current = currentSnapshot.current;
+        if (!current) return;
+        const errors = getWorkloadIssues(current.wizard).map((issue) => issue.message);
+        if (errors.length > 0) {
             setSnapshot((previous) => ({
                 ...previous,
-                recommendation: { status: 'error', error: workloadErrors.join('\n') },
+                recommendation: { status: 'error', error: errors.join('\n') },
             }));
             return;
         }
-        if (snapshot.recommendation.status !== 'idle') {
+        if (current.recommendation.status !== 'idle') {
             report({ type: 'action', action: 'retryRecommendation' });
         }
         const attemptId = crypto.randomUUID();
+        if (requestId.current) requireCorrelatedResponse.current = true;
         requestId.current = attemptId;
         deliveredRequestId.current = undefined;
-        requestPending.current = true;
         const generation = ++requestGeneration.current;
         const next: typeof snapshot = {
-            ...snapshot,
+            ...current,
             wizard: {
-                ...snapshot.wizard,
-                step: buildStepValues(snapshot.wizard.dataModel).length,
-                reachedSteps: buildStepValues(snapshot.wizard.dataModel),
+                ...current.wizard,
+                inputsChangedSinceAdvance: false,
+                step: buildStepValues(current.wizard.dataModel).length,
+                reachedSteps: buildStepValues(current.wizard.dataModel),
             },
             recommendation: { status: 'waiting' },
             deployment: undefined,
         };
+        requestPending.current = next.recommendation;
         setSnapshot(next);
         // Preserve inputs and Result navigation before opening Chat.
         const run = async () => {
@@ -683,12 +912,12 @@ const HydratedDataModelingWizard = ({
                 if (generation !== requestGeneration.current) {
                     return;
                 }
-                requestPending.current = false;
+                requestPending.current = undefined;
                 if (!inputsSaved) {
                     report({ type: 'recommendationClientFailure', requestId: attemptId, errorCategory: 'save' });
                 }
                 setSnapshot((previous) =>
-                    previous.recommendation.status === 'waiting'
+                    previous.recommendation === next.recommendation
                         ? {
                               ...previous,
                               recommendation: {
@@ -706,24 +935,21 @@ const HydratedDataModelingWizard = ({
             }
         };
         void run();
-    }, [trpcClient, snapshot, setSnapshot, flush, report, workloadErrors]);
+    }, [trpcClient, setSnapshot, flush, report]);
 
     const stopWaitingForRecommendation = async () => {
         const attemptId = requestId.current;
         const generation = requestGeneration.current;
-        if (!attemptId || !requestPending.current) return;
+        const pending = requestPending.current;
+        if (!attemptId || !pending) return;
         const stopped = await trpcClient.dataModeling.stopWaitingForRecommendation.mutate({ requestId: attemptId });
         if (!stopped || generation !== requestGeneration.current || !requestPending.current) return;
-        requestGeneration.current += 1;
-        requestId.current = undefined;
-        deliveredRequestId.current = undefined;
-        requestPending.current = false;
-        requireCorrelatedResponse.current = true;
-        setSnapshot((previous) => ({
-            ...previous,
-            recommendation: { status: 'stopped' },
-            deployment: undefined,
-        }));
+        abandonRecommendation();
+        setSnapshot((previous) =>
+            previous.recommendation === pending
+                ? { ...previous, recommendation: { status: 'stopped' }, deployment: undefined }
+                : previous,
+        );
     };
 
     const stepValues = buildStepValues(state.dataModel);
@@ -772,8 +998,28 @@ const HydratedDataModelingWizard = ({
         }
     }, [visible, isResult, recommendationStatus, recommendation, report]);
 
-    const canAdvance = (!isWorkload || !!state.scenario) && (!isReview || workloadErrors.length === 0);
+    const selectedScenario = pendingScenario ?? state.scenario;
+    const recommendationDisabledReason = loadFailed
+        ? l10n.t('Retry loading the saved data model before requesting a recommendation.')
+        : undefined;
+    const canAdvance =
+        (!isWorkload || !!selectedScenario) && (!isReview || (!loadFailed && workloadErrors.length === 0));
     const nextLabel = isWorkload ? l10n.t('Start') : isReview ? l10n.t('Get Recommendation') : l10n.t('Next');
+
+    const resetModel = (nextSnapshot: typeof snapshot) => {
+        abandonRecommendation();
+        containerNameRequest.current += 1;
+        containerNamePending.current = false;
+        restoreAddFocus.current = false;
+        setAddingContainer(false);
+        setAddContainerError('');
+        cancelEditingContainerName();
+        setDeployOwner(undefined);
+        setDeploymentDraft(undefined);
+        setContainerTab('data');
+        setPendingScenario(undefined);
+        setSnapshot({ ...nextSnapshot, databaseId: snapshot.databaseId });
+    };
 
     const advance = () => {
         if (stepIndex >= stepValues.length) {
@@ -783,17 +1029,72 @@ const HydratedDataModelingWizard = ({
         if (isReview) {
             requestRecommendation();
         } else {
-            requestGeneration.current += 1;
-            requestId.current = undefined;
-            requestPending.current = false;
+            abandonRecommendation();
             setSnapshot((previous) => ({
                 ...previous,
-                wizard: { ...previous.wizard, reachedSteps: stepValues.slice(0, stepIndex + 1) },
+                wizard: {
+                    ...previous.wizard,
+                    inputsChangedSinceAdvance: false,
+                    reachedSteps: stepValues.slice(0, stepIndex + 1),
+                },
                 recommendation: { status: 'idle' },
                 deployment: undefined,
             }));
             goToStep(stepIndex + 1);
         }
+    };
+    const startWorkload = async (scenario: ScenarioId) => {
+        const resetToDefaults = () => {
+            const dataModel = buildDataModel(scenario);
+            resetModel({
+                ...createInitialSnapshot(),
+                wizard: {
+                    scenario,
+                    step: 2,
+                    dataModel,
+                    reachedSteps: buildStepValues(dataModel).slice(0, 2),
+                    inputsChangedSinceAdvance: false,
+                },
+            });
+        };
+        const hasProgress = !!recommendation || reachedSteps.some((value) => stepValues.indexOf(value) > 0);
+        const continueWithModel = () => (hasProgress ? goToStep(2) : advance());
+        const edited = !!state.scenario && !modelingInputsEqual(state.dataModel, buildDataModel(state.scenario));
+        const title = l10n.t('Reset model to workload defaults?');
+        const resetLabel = l10n.t('Reset to defaults');
+        if (scenario !== state.scenario) {
+            // A pending request is in-flight work, so switching asks first even when the model is untouched.
+            if (!edited && !recommendation && recommendationStatus !== 'waiting') {
+                resetToDefaults();
+                return;
+            }
+            const result = await confirm(
+                title,
+                l10n.t(
+                    'Switching workloads replaces all model values and containers with the defaults for the selected workload and discards later progress and the existing recommendation. Choose Cancel to stay on Workload without changes.',
+                ),
+                { primary: resetLabel },
+            );
+            if (result === true) resetToDefaults();
+            else advanceButtonRef.current?.focus();
+            return;
+        }
+        if (!edited) {
+            continueWithModel();
+            return;
+        }
+        const keepLabel = l10n.t('Keep my model');
+        const result = await confirm(
+            title,
+            l10n.t(
+                'Choose {reset} to replace all model values and containers with the defaults for this workload and discard later progress and the existing recommendation. Choose {keep} to continue with your current model. Choose Cancel to stay on Workload without changes.',
+                { reset: resetLabel, keep: keepLabel },
+            ),
+            { primary: resetLabel, secondary: keepLabel },
+        );
+        if (result === true) resetToDefaults();
+        else if (result === false) continueWithModel();
+        else advanceButtonRef.current?.focus();
     };
     const onNext = async () => {
         if (isResult) {
@@ -802,26 +1103,21 @@ const HydratedDataModelingWizard = ({
             }
             return;
         }
-        const visitedTabs = isContainerStep ? visits.get(activeValue.slice(CONTAINER_PREFIX.length)) : undefined;
-        if (isContainerStep && containerTab === 'data' && !visitedTabs?.has('queries') && !visitedTabs?.has('scale')) {
-            const result = await confirm(
-                l10n.t('Configure queries and scale?'),
-                l10n.t(
-                    'You have not visited the Queries or Scale tabs for this container. Configure them now, or go to the next step?',
-                ),
-                { primary: l10n.t('Configure'), secondary: l10n.t('Next') },
-            );
-            if (result === true) {
-                setContainerTab('queries');
-                queriesTabRef.current?.focus();
-                return;
-            }
-            if (result !== false) {
-                advanceButtonRef.current?.focus();
-                return;
-            }
+        if (isWorkload) {
+            if (selectedScenario) await startWorkload(selectedScenario);
+            return;
         }
-        if (recommendation || reachedSteps.some((value) => stepValues.indexOf(value) >= stepIndex)) {
+        const hasLaterProgress =
+            !!recommendation || reachedSteps.some((value) => stepValues.indexOf(value) >= stepIndex);
+        // Get Recommendation always replaces an existing or pending result, so that remains confirmed.
+        const replacesRecommendation = isReview && (!!recommendation || recommendationStatus === 'waiting');
+        if (hasLaterProgress && !replacesRecommendation && state.inputsChangedSinceAdvance === false) {
+            // Nothing changed since moving ahead, so continue without discarding later progress.
+            if (isReview) advance();
+            else goToStep(stepIndex + 1);
+            return;
+        }
+        if (hasLaterProgress) {
             const result = await confirm(
                 l10n.t('Restart from this step?'),
                 l10n.t(
@@ -865,25 +1161,15 @@ const HydratedDataModelingWizard = ({
     };
     const restart = () => {
         report({ type: 'action', action: 'startOver' });
-        requestId.current = undefined;
-        deliveredRequestId.current = undefined;
-        requestPending.current = false;
-        requestGeneration.current += 1;
-        containerNameRequest.current += 1;
-        containerNamePending.current = false;
-        setAddingContainer(false);
-        setAddContainerError('');
-        cancelEditingContainerName();
-        setDeployOwner(undefined);
-        setDeploymentDraft(undefined);
-        setContainerTab('data');
-        setSnapshot(createInitialSnapshot());
+        resetModel(createInitialSnapshot());
     };
 
     // Only successful deployment details are persisted; editable drafts remain local to the open wizard.
     const footer =
         isResult || isDeploy ? (
-            <ContainerFooter>
+            <ContainerFooter
+                note={isResult && canEnterDeploy ? l10n.t('Next: choose how to deploy your model') : undefined}
+            >
                 {isResult ? (
                     <Button
                         appearance="primary"
@@ -966,6 +1252,7 @@ const HydratedDataModelingWizard = ({
                     appearance="primary"
                     icon={isReview ? <SparkleRegular aria-hidden="true" /> : undefined}
                     disabled={!canAdvance}
+                    aria-description={isReview ? recommendationDisabledReason : undefined}
                     onClick={() => {
                         report({
                             type: 'control',
@@ -1022,6 +1309,15 @@ const HydratedDataModelingWizard = ({
                                     {l10n.t('Workload: {name}', { name: scenarioLabel ?? l10n.t('Not selected') })}
                                 </span>
                             }
+                            subtitle={
+                                selectedDatabaseName ? (
+                                    <output aria-live="polite">
+                                        <Text size={200} className={styles.databaseSubtitle}>
+                                            {l10n.t('Database: {name}', { name: selectedDatabaseName })}
+                                        </Text>
+                                    </output>
+                                ) : undefined
+                            }
                         />
                     }
                     footer={
@@ -1038,7 +1334,6 @@ const HydratedDataModelingWizard = ({
                                             addingContainer || state.dataModel.containers.length >= MAX_CONTAINERS
                                         }
                                         onClick={() => {
-                                            restoreAddFocus.current = true;
                                             addButtonRef.current?.focus();
                                             void openAddDialog();
                                         }}
@@ -1061,7 +1356,7 @@ const HydratedDataModelingWizard = ({
                             "Pick the closest pattern. We'll pre-fill typical partition key (PK) candidates and defaults.",
                         )}
                     >
-                        <WorkloadPage scenario={state.scenario} onPickScenario={pickScenario} />
+                        <WorkloadPage scenario={selectedScenario} onPickScenario={pickScenario} />
                     </WizardStep>
 
                     {state.dataModel.containers.map((c, index) => (
@@ -1149,17 +1444,28 @@ const HydratedDataModelingWizard = ({
                                       )
                             }
                         >
+                            {recommendationStatus === 'received' && recommendation ? (
+                                <Text size={200} className={styles.recommendationNotice}>
+                                    <InfoRegular aria-hidden="true" />
+                                    {l10n.t(
+                                        'Changing the model will discard the current recommendation. You will need a new recommendation before deploying.',
+                                    )}
+                                </Text>
+                            ) : null}
                             <ContainerPage
                                 model={state.dataModel}
                                 tab={containerTab}
                                 onTabChange={setContainerTab}
-                                queriesTabRef={queriesTabRef}
+                                visitedTabs={visits.get(c.id)}
                                 active={activeValue === containerStep(c.id)}
                                 containerId={c.id}
+                                focusPath={fixTarget?.containerId === c.id ? fixTarget.path : undefined}
+                                onFocused={clearFixTarget}
                                 onVisit={visit}
                                 onEdited={markEdited}
                                 onTelemetry={report}
                                 onChangeData={onChangeData}
+                                schemaImports={schemaImports}
                                 onChange={setDataModel}
                             />
                         </WizardStep>
@@ -1173,12 +1479,17 @@ const HydratedDataModelingWizard = ({
                         title={l10n.t('Review your inputs')}
                     >
                         <ReviewPage
-                            validationErrors={workloadErrors}
+                            validationErrors={workloadIssues}
+                            validationWarnings={workloadWarnings}
+                            onFixIssue={fixIssue}
+                            visitedTabs={visits}
+                            onOpenContainerTab={openContainerTab}
                             workloadLabel={scenarioLabel ?? l10n.t('Not selected')}
                             containers={state.dataModel.containers}
                             onEditWorkload={() => goToStep(1)}
                             onEditContainer={goToContainer}
                         />
+                        {recommendationDisabledReason ? <Text>{recommendationDisabledReason}</Text> : null}
                     </WizardStep>
 
                     <WizardStep
@@ -1193,6 +1504,7 @@ const HydratedDataModelingWizard = ({
                             recommendation={recommendation}
                             recommendationError={recommendationError}
                             onRetryRecommendation={requestRecommendation}
+                            recommendationDisabledReason={recommendationDisabledReason}
                             onEditModel={() => onStepChange(REVIEW_STEP)}
                             onStopWaitingRecommendation={stopWaitingForRecommendation}
                             feedback={selectedFeedback}
@@ -1223,9 +1535,15 @@ const HydratedDataModelingWizard = ({
                                 loadOptions={loadDeploymentOptions}
                                 generateTemplate={generateDeploymentTemplate}
                                 onDownload={(input) => trpcClient.dataModeling.downloadDeploymentTemplate.mutate(input)}
-                                onDeploy={(input) => trpcClient.dataModeling.deploy.mutate(input)}
+                                onDeploy={(input) =>
+                                    // A native prompt may finish editing inputs while deployment confirmation is open.
+                                    currentSnapshot.current?.recommendation.status === 'received' &&
+                                    currentSnapshot.current.recommendation.value === recommendation
+                                        ? trpcClient.dataModeling.deploy.mutate(input)
+                                        : Promise.resolve({ status: 'cancelled' })
+                                }
                                 onOpenDataExplorer={(input) => trpcClient.dataModeling.openDataExplorer.mutate(input)}
-                                onBusyChange={setDeploymentBusy}
+                                onBusyChange={updateDeploymentBusy}
                                 onDeploymentChange={persistDeployment}
                                 onTelemetry={report}
                             />

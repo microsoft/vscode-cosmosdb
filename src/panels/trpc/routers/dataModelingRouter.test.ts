@@ -116,6 +116,38 @@ function context(): DataModelingRouterContext {
 describe('data modeler deployment procedure', () => {
     beforeEach(() => vi.clearAllMocks());
 
+    it.each([false, true])(
+        'rejects late autosaves, including replacement during validation: %s',
+        async (duringValidation) => {
+            const ctx = context();
+            ctx.project.saveState = vi.fn();
+            ctx.isModelActive = vi.fn().mockReturnValue(false);
+            if (duringValidation) vi.mocked(ctx.isModelActive).mockReturnValueOnce(true);
+            const state = { wizard: createInitialState(), recommendation: { status: 'idle' as const } };
+            await expect(dataModelingRouterDef.createCaller(ctx).saveState(state)).rejects.toThrow(
+                'This data model has been closed or is being replaced.',
+            );
+            expect(ctx.project.saveState).not.toHaveBeenCalled();
+            expect(ctx.actionContext?.telemetry.suppressAll).toBe(true);
+        },
+    );
+
+    it('keeps the host association on autosaves and updates it only after a successful save', async () => {
+        const ctx = context();
+        ctx.project.saveState = vi.fn().mockResolvedValue(undefined);
+        ctx.getDeploymentDatabaseId = () => 'launch-db';
+        ctx.setDeploymentDatabaseId = vi.fn();
+        const state = { wizard: createInitialState(), recommendation: { status: 'idle' as const } };
+        const caller = dataModelingRouterDef.createCaller(ctx);
+        await caller.saveState(state);
+        expect(ctx.project.saveState).toHaveBeenCalledWith({ ...state, databaseId: 'launch-db' });
+        expect(ctx.setDeploymentDatabaseId).toHaveBeenCalledWith('launch-db');
+        vi.mocked(ctx.project.saveState).mockRejectedValueOnce(new Error('Save failed'));
+        await expect(caller.saveState({ ...state, databaseId: 'other-db' })).rejects.toThrow('Save failed');
+        expect(ctx.setDeploymentDatabaseId).toHaveBeenCalledTimes(1);
+        expect(ctx.actionContext?.telemetry.properties).toEqual({});
+    });
+
     it.each([
         { choice: 'Yes', result: true },
         { choice: 'No', result: false },
@@ -153,6 +185,22 @@ describe('data modeler deployment procedure', () => {
             { modal: true, detail: prompt.detail },
             { title: 'Yes' },
             { title: 'No', isCloseAffordance: true },
+        );
+    });
+
+    it.each([
+        { choice: 'Reset to defaults', result: true },
+        { choice: undefined, result: undefined },
+    ])('offers only the primary action plus native Cancel (choice: $choice)', async ({ choice, result }) => {
+        vi.mocked(vscode.window.showWarningMessage).mockImplementation(async (_message, _options, ...items) =>
+            items.find((item) => item.title === choice),
+        );
+        const prompt = { message: 'Reset?', detail: 'Switch?', buttons: { primary: 'Reset to defaults' } };
+        expect(await dataModelingRouterDef.createCaller(context()).confirm(prompt)).toBe(result);
+        expect(vscode.window.showWarningMessage).toHaveBeenCalledExactlyOnceWith(
+            prompt.message,
+            { modal: true, detail: prompt.detail },
+            { title: 'Reset to defaults' },
         );
     });
 
@@ -727,6 +775,7 @@ describe('recommendation prompt', () => {
         expect(prompt).toContain('#cosmosdb_reportPartitionKeyRecommendation exactly once');
         expect(prompt).toContain('wizard is closed');
         expect(prompt).toContain(JSON.stringify(wizard.dataModel));
+        expect(prompt).not.toContain('"filters":');
     });
 
     it.each([
@@ -740,7 +789,6 @@ describe('recommendation prompt', () => {
         container.properties[0].name = injection;
         container.reads[0].pattern = injection;
         container.reads[0].query = injection;
-        container.reads[0].filters = injection;
         container.scale.candidates[0].attribute = injection;
         const original = structuredClone(wizard);
         const prompt = await buildRecommendationPrompt(wizard, 'wizard-id', 'request-id');

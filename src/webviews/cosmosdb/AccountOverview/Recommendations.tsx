@@ -14,6 +14,7 @@ import {
     tokens,
     typographyStyles,
 } from '@fluentui/react-components';
+import { Open16Regular } from '@fluentui/react-icons';
 import * as l10n from '@vscode/l10n';
 import { type ReactNode, useId } from 'react';
 import { type RecommendationImpact, type RecommendationItem, type RecommendationsResult } from '../../api/types';
@@ -64,6 +65,14 @@ const useStyles = makeStyles({
     },
     link: {
         ...typographyStyles.body1,
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: tokens.spacingHorizontalXS,
+    },
+    actions: {
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: tokens.spacingHorizontalM,
     },
     emptyState: {
         padding: tokens.spacingVerticalL,
@@ -90,13 +99,19 @@ function impactLabel(impact: RecommendationImpact): string {
 
 const RecommendationRow = ({
     recommendation,
-    onLearnMore,
+    onOpenUrl,
 }: {
     recommendation: RecommendationItem;
-    onLearnMore: (recommendation: RecommendationItem) => void;
+    onOpenUrl: (url: string) => void;
 }) => {
     const styles = useStyles();
     const problemId = useId();
+    const { reportEvent } = useDashboardActions();
+    const { portalUrl, learnMoreLink } = recommendation;
+    const handleLinkClick = () => {
+        reportEvent('recommendationClicked', { source: 'advisor', impact: recommendation.impact });
+    };
+
     return (
         <Card className={styles.item} appearance="outline" focusMode="off">
             <div className={styles.titleRow}>
@@ -114,17 +129,33 @@ const RecommendationRow = ({
                     {l10n.t('Potential benefit: {benefit}', { benefit: recommendation.potentialBenefit })}
                 </Text>
             )}
-            {recommendation.learnMoreLink && (
-                <Link
-                    className={styles.link}
-                    as="button"
-                    aria-describedby={problemId}
-                    onClick={() => {
-                        onLearnMore(recommendation);
-                    }}
-                >
-                    {l10n.t('Learn more')}
-                </Link>
+            {(portalUrl || learnMoreLink) && (
+                <div className={styles.actions}>
+                    {portalUrl && (
+                        <Link
+                            className={styles.link}
+                            href={portalUrl}
+                            aria-describedby={problemId}
+                            onClick={handleLinkClick}
+                        >
+                            <Open16Regular aria-hidden />
+                            {l10n.t('View in Azure portal')}
+                        </Link>
+                    )}
+                    {learnMoreLink && (
+                        <Link
+                            className={styles.link}
+                            as="button"
+                            aria-describedby={problemId}
+                            onClick={() => {
+                                handleLinkClick();
+                                onOpenUrl(learnMoreLink);
+                            }}
+                        >
+                            {l10n.t('Learn more')}
+                        </Link>
+                    )}
+                </div>
             )}
         </Card>
     );
@@ -140,14 +171,6 @@ export const Recommendations = ({
     onOpenUrl: (url: string) => void;
 }) => {
     const styles = useStyles();
-    const { reportEvent } = useDashboardActions();
-
-    const handleLearnMore = (recommendation: RecommendationItem) => {
-        reportEvent('recommendationClicked', { source: 'advisor', impact: recommendation.impact });
-        if (recommendation.learnMoreLink) {
-            onOpenUrl(recommendation.learnMoreLink);
-        }
-    };
 
     let body: ReactNode;
     if (loading && !result) {
@@ -164,7 +187,7 @@ export const Recommendations = ({
         body = (
             <div className={styles.list}>
                 {result.recommendations.map((rec) => (
-                    <RecommendationRow key={rec.id} recommendation={rec} onLearnMore={handleLearnMore} />
+                    <RecommendationRow key={rec.id} recommendation={rec} onOpenUrl={onOpenUrl} />
                 ))}
             </div>
         );

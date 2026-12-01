@@ -19,7 +19,7 @@ import { createEventChannel } from '@microsoft/vscode-ext-webview/webview';
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type PropsWithChildren } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { getAccountMetricApplicability } from '../../../panels/accountOverview/metrics/contracts';
 import { HEALTH_POLICY } from '../../../panels/accountOverview/services/healthPolicy';
 import { HOUR } from '../../../panels/accountOverview/services/units';
@@ -155,6 +155,23 @@ function Wrapper({ children }: PropsWithChildren) {
     return <FluentProvider theme={webLightTheme}>{children}</FluentProvider>;
 }
 
+function mockWebviewLinkHandling() {
+    const open = vi.fn();
+    const handleClick = (event: MouseEvent) => {
+        // VS Code handles bubbled anchor clicks even when React has already called preventDefault().
+        for (const element of event.composedPath()) {
+            if (element instanceof HTMLAnchorElement && element.href) {
+                open(element.href);
+                event.preventDefault();
+                return;
+            }
+        }
+    };
+    window.addEventListener('click', handleClick);
+    onTestFinished(() => window.removeEventListener('click', handleClick));
+    return open;
+}
+
 function navigate(target: AccountOverviewTarget, revision: number) {
     act(() => callbacks.onData({ type: 'navigate', target, revision }));
 }
@@ -184,6 +201,7 @@ function dataQueryCounts() {
 
 beforeEach(() => {
     vi.resetAllMocks();
+    window.localStorage.clear();
     initialTarget = 'overview';
     queries.feedbackEnabled.mockImplementation((_input: unknown, next: typeof feedbackCallbacks) => {
         feedbackCallbacks = next;
@@ -281,18 +299,18 @@ afterEach(() => vi.restoreAllMocks());
 describe('Account Overview feedback control', () => {
     it('keeps feedback and Data Modeler availability independent', async () => {
         const { unmount } = render(<AccountOverview />, { wrapper: Wrapper });
-        await screen.findByRole('button', { name: 'Try Data Modeler' });
+        await screen.findByRole('button', { name: 'Start guided data modeling' });
         expect(screen.getByRole('button', { name: 'Provide Feedback' })).toBeEnabled();
 
         act(() => modelerCallbacks.onData(false));
-        expect(screen.queryByRole('button', { name: 'Try Data Modeler' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Start guided data modeling' })).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Provide Feedback' })).toBeEnabled();
 
         act(() => {
             modelerCallbacks.onData(true);
             feedbackCallbacks.onData(false);
         });
-        expect(screen.getByRole('button', { name: 'Try Data Modeler' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Start guided data modeling' })).toBeEnabled();
         expect(screen.queryByRole('button', { name: 'Provide Feedback' })).not.toBeInTheDocument();
 
         unmount();
@@ -503,7 +521,9 @@ describe('account-wide health collection', () => {
         render(<AccountOverview />, { wrapper: Wrapper });
         expect(await screen.findByText('Account health: Critical')).toBeVisible();
         expect(screen.getByRole('tab', { name: 'Monitoring' })).not.toHaveAccessibleDescription();
-        expect(screen.getByLabelText('Critical', { selector: `.${badgeClassNames.root}` })).toHaveAccessibleDescription(
+        const user = userEvent.setup();
+        await user.click(screen.getByRole('button', { name: 'Critical' }));
+        expect(screen.getByRole('group', { name: 'Health: Critical' })).toHaveTextContent(
             /Resource provisioning state: Failed/,
         );
     });
@@ -592,12 +612,13 @@ describe('account-wide health collection', () => {
             unit: 'hour',
             unitDisplay: 'long',
         }).format(HEALTH_POLICY.sustainedThrottling.observation.windowMs / HOUR);
-        expect(badge).toHaveAccessibleDescription(
-            expect.stringContaining(
-                `Account-wide request health over the last ${observationWindow} could not be assessed: ${caption}.`,
-            ),
-        );
         const user = userEvent.setup();
+        expect(badge).toHaveAccessibleDescription('Show account health details');
+        await user.click(badge);
+        expect(screen.getByRole('group', { name: 'Health: Unknown' })).toHaveTextContent(
+            `Account-wide request health over the last ${observationWindow} could not be assessed: ${caption}.`,
+        );
+        await user.keyboard('{Escape}');
         await user.click(screen.getByRole('button', { name: 'Account details' }));
         const details = within(screen.getByRole('region', { name: 'Account details' }));
         expect(within(details.getByText('Status').parentElement!).getByText('Online')).toBeVisible();
@@ -721,14 +742,28 @@ describe('Serverless metric selection', () => {
         expect(screen.getByRole('status')).toHaveTextContent('Account health: Unknown');
     });
 
-    it('redirects a deep link to a Serverless-inapplicable metric to consumed RU', async () => {
-        initialTarget = 'provisionedThroughput';
-        queries.summary.mockResolvedValue(serverlessSummary);
-        render(<AccountOverview />, { wrapper: Wrapper });
-        const region = await screen.findByRole('region', { name: 'Total request units trend' });
-        expect(region).toHaveFocus();
-        expect(screen.getByRole('button', { name: /^Total request units/ })).toHaveAttribute('aria-pressed', 'true');
-    });
+    it.each(['immediate', 'deferred'] as const)(
+        'redirects a deep link to a Serverless-inapplicable metric to consumed RU with %s account summary',
+        async (summaryTiming) => {
+            initialTarget = 'provisionedThroughput';
+            const summaryResponse = Promise.withResolvers<AccountSummary>();
+            queries.summary.mockReturnValue(summaryResponse.promise);
+            if (summaryTiming === 'immediate') {
+                summaryResponse.resolve(serverlessSummary);
+            }
+            render(<AccountOverview />, { wrapper: Wrapper });
+            await waitFor(() => expect(queries.summary).toHaveBeenCalled());
+            if (summaryTiming === 'deferred') {
+                summaryResponse.resolve(serverlessSummary);
+            }
+            const region = await screen.findByRole('region', { name: 'Total request units trend' });
+            await waitFor(() => expect(region).toHaveFocus());
+            expect(screen.getByRole('button', { name: /^Total request units/ })).toHaveAttribute(
+                'aria-pressed',
+                'true',
+            );
+        },
+    );
 
     it.each([
         ['noData', 'No telemetry available for this selection yet.'],
@@ -1305,17 +1340,15 @@ describe('header update feedback', () => {
 describe('Account Overview account actions', () => {
     it('follows live Data Modeler flag changes without refreshing account data', async () => {
         const { unmount } = render(<AccountOverview />, { wrapper: Wrapper });
-        await screen.findByRole('button', { name: 'Try Data Modeler' });
+        await screen.findByRole('button', { name: 'Start guided data modeling' });
         await waitFor(() => expect(queries.partition).toHaveBeenCalledTimes(1));
         const counts = dataQueryCounts();
         act(() => modelerCallbacks.onData(false));
-        expect(screen.queryByRole('button', { name: 'Try Data Modeler' })).not.toBeInTheDocument();
-        expect(
-            screen.queryByText('Design containers, partition keys, and relationships visually.'),
-        ).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Start guided data modeling' })).not.toBeInTheDocument();
+        expect(screen.queryByText('Need help designing your data model?')).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Add database' })).toBeEnabled();
         act(() => modelerCallbacks.onData(true));
-        expect(screen.getByRole('button', { name: 'Try Data Modeler' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Start guided data modeling' })).toBeEnabled();
         expect(dataQueryCounts()).toEqual(counts);
         unmount();
         expect(queries.unsubscribeDataModeler).toHaveBeenCalledOnce();
@@ -1324,10 +1357,10 @@ describe('Account Overview account actions', () => {
     it('hides Data Modeler and reports feature flag subscription failures', async () => {
         const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
         render(<AccountOverview />, { wrapper: Wrapper });
-        await screen.findByRole('button', { name: 'Try Data Modeler' });
+        await screen.findByRole('button', { name: 'Start guided data modeling' });
         const error = new Error('Subscription disconnected');
         act(() => modelerCallbacks.onError(error));
-        expect(screen.queryByRole('button', { name: 'Try Data Modeler' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Start guided data modeling' })).not.toBeInTheDocument();
         expect(errorLog).toHaveBeenCalledExactlyOnceWith(
             'Unable to receive Account Overview Data Modeler availability.',
             error,
@@ -1343,16 +1376,14 @@ describe('Account Overview account actions', () => {
         await screen.findByRole('tab', { name: 'Monitoring' });
         await waitFor(() => expect(queries.partition).toHaveBeenCalledTimes(1));
         const counts = dataQueryCounts();
-        expect(screen.queryByRole('button', { name: 'Try Data Modeler' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Start guided data modeling' })).not.toBeInTheDocument();
         act(() => aiCallbacks.onData(false));
-        expect(screen.queryByRole('button', { name: 'Try Data Modeler' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Start guided data modeling' })).not.toBeInTheDocument();
         act(() => aiCallbacks.onData(true));
-        expect(screen.getByRole('button', { name: 'Try Data Modeler' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Start guided data modeling' })).toBeEnabled();
         act(() => aiCallbacks.onData(false));
-        expect(screen.queryByRole('button', { name: 'Try Data Modeler' })).not.toBeInTheDocument();
-        expect(
-            screen.queryByText('Design containers, partition keys, and relationships visually.'),
-        ).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Start guided data modeling' })).not.toBeInTheDocument();
+        expect(screen.queryByText('Need help designing your data model?')).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Add database' })).toBeEnabled();
         expect(dataQueryCounts()).toEqual(counts);
         unmount();
@@ -1362,10 +1393,10 @@ describe('Account Overview account actions', () => {
     it('hides Data Modeler and reports AI availability subscription failures', async () => {
         const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
         render(<AccountOverview />, { wrapper: Wrapper });
-        await screen.findByRole('button', { name: 'Try Data Modeler' });
+        await screen.findByRole('button', { name: 'Start guided data modeling' });
         const error = new Error('Subscription disconnected');
         act(() => aiCallbacks.onError(error));
-        expect(screen.queryByRole('button', { name: 'Try Data Modeler' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Start guided data modeling' })).not.toBeInTheDocument();
         expect(errorLog).toHaveBeenCalledExactlyOnceWith(
             'Unable to receive Account Overview AI feature availability.',
             error,
@@ -1378,13 +1409,13 @@ describe('Account Overview account actions', () => {
         await screen.findByRole('tab', { name: 'Monitoring' });
         await waitFor(() => expect(queries.partition).toHaveBeenCalledTimes(1));
         const counts = dataQueryCounts();
-        const modeler = screen.getByRole('button', { name: 'Try Data Modeler' });
-        expect(modeler).toHaveTextContent('Try Data Modeler');
-        expect(modeler).toHaveAccessibleName('Try Data Modeler');
+        const modeler = screen.getByRole('button', { name: 'Start guided data modeling' });
+        expect(modeler).toHaveTextContent('Start guided data modeling');
+        expect(modeler).toHaveAccessibleName('Start guided data modeling');
         expect(modeler).toBeEnabled();
         expect(modeler).not.toHaveAttribute('aria-disabled', 'true');
-        screen.getByRole('button', { name: 'Delete account' }).focus();
-        await user.tab();
+        screen.getByRole('button', { name: 'Collapse Data Modeler suggestion' }).focus();
+        await user.tab({ shift: true });
         expect(modeler).toHaveFocus();
         await user.keyboard('{Enter}');
         expect(queries.accountAction).toHaveBeenCalledExactlyOnceWith({ action: 'openDataModeler' });
@@ -1392,10 +1423,53 @@ describe('Account Overview account actions', () => {
         expect(dataQueryCounts()).toEqual(counts);
     });
 
+    it('remembers the last collapsed or expanded state across dashboards without refreshing', async () => {
+        const user = userEvent.setup();
+        const { unmount } = render(<AccountOverview />, { wrapper: Wrapper });
+        await screen.findByRole('button', { name: 'Start guided data modeling' });
+        await waitFor(() => expect(queries.partition).toHaveBeenCalledTimes(1));
+        const counts = dataQueryCounts();
+        await user.click(screen.getByRole('button', { name: 'Collapse Data Modeler suggestion' }));
+        expect(screen.queryByRole('button', { name: 'Start guided data modeling' })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Expand Data Modeler suggestion' })).toHaveFocus();
+        await user.click(screen.getByRole('button', { name: 'Data Modeler' }));
+        expect(queries.accountAction).toHaveBeenCalledExactlyOnceWith({ action: 'openDataModeler' });
+        expect(dataQueryCounts()).toEqual(counts);
+
+        unmount();
+        const { unmount: unmountCollapsed } = render(<AccountOverview />, { wrapper: Wrapper });
+        const expand = await screen.findByRole('button', { name: 'Expand Data Modeler suggestion' });
+        expect(expand).not.toHaveFocus();
+        expect(screen.queryByRole('button', { name: 'Start guided data modeling' })).not.toBeInTheDocument();
+        await user.click(expand);
+        expect(screen.getByRole('button', { name: 'Collapse Data Modeler suggestion' })).toHaveFocus();
+
+        unmountCollapsed();
+        render(<AccountOverview />, { wrapper: Wrapper });
+        expect(await screen.findByRole('button', { name: 'Start guided data modeling' })).toBeEnabled();
+        expect(screen.queryByRole('button', { name: 'Expand Data Modeler suggestion' })).not.toBeInTheDocument();
+    });
+
+    it('falls back to an expanded callout that still collapses when storage is unavailable', async () => {
+        const user = userEvent.setup();
+        const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const error = new Error('storage unavailable');
+        vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+            throw error;
+        });
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+            throw error;
+        });
+        render(<AccountOverview />, { wrapper: Wrapper });
+        await user.click(await screen.findByRole('button', { name: 'Collapse Data Modeler suggestion' }));
+        expect(screen.getByRole('button', { name: 'Expand Data Modeler suggestion' })).toHaveFocus();
+        expect(errorLog).toHaveBeenCalledWith('Unable to save the Account Overview Data Modeler callout state.', error);
+    });
+
     it.each([
         ['View Cost', 'openCosts'],
         ['View JSON', 'openJson'],
-        ['Try Data Modeler', 'openDataModeler'],
+        ['Start guided data modeling', 'openDataModeler'],
     ] as const)('routes %s without refreshing data or resetting metric filters', async (label, action) => {
         const user = userEvent.setup();
         render(<AccountOverview />, { wrapper: Wrapper });
@@ -1604,7 +1678,7 @@ describe('Account Overview account actions', () => {
         ['Delete account', 'deleteAccount'],
         ['View Cost', 'openCosts'],
         ['View JSON', 'openJson'],
-        ['Try Data Modeler', 'openDataModeler'],
+        ['Start guided data modeling', 'openDataModeler'],
     ] as const)('keeps the dashboard and data unchanged when %s is cancelled', async (label, action) => {
         const user = userEvent.setup();
         queries.accountAction.mockResolvedValue({ status: 'cancelled' } satisfies AccountActionResult);
@@ -1624,33 +1698,37 @@ describe('Account Overview account actions', () => {
         expect(screen.queryByText('This Cosmos DB account has been deleted.')).not.toBeInTheDocument();
     });
 
-    it.each(['Add database', 'Add container', 'Delete account', 'View Cost', 'View JSON', 'Try Data Modeler'])(
-        'announces a rejected %s mutation without refreshing or unmounting, and allows retry',
-        async (label) => {
-            const user = userEvent.setup();
-            queries.accountAction.mockRejectedValueOnce(new Error('mutation failed'));
-            render(<AccountOverview />, { wrapper: Wrapper });
-            await screen.findByRole('tab', { name: 'Monitoring' });
-            await chooseHeaderOption(user, /^Database scope for metrics:/, 'database');
-            const dashboard = screen.getByRole('tablist');
-            const counts = dataQueryCounts();
-            await user.click(screen.getByRole('button', { name: label }));
-            expect(await screen.findByRole('group', { name: 'Error' })).toHaveTextContent(
-                'The account action could not be completed. Retry or use the Azure Resources view.',
-            );
-            expect(screen.getByRole('group', { name: 'Error' })).toBeVisible();
-            expect(screen.getByRole('tablist')).toBe(dashboard);
-            expect(dataQueryCounts()).toEqual(counts);
-            expect(screen.queryByText('This Cosmos DB account has been deleted.')).not.toBeInTheDocument();
-            expect(screen.getByRole('button', { name: label })).toBeEnabled();
-            queries.accountAction.mockResolvedValueOnce({ status: 'cancelled' } satisfies AccountActionResult);
-            await user.click(screen.getByRole('button', { name: label }));
-            expect(queries.accountAction).toHaveBeenCalledTimes(2);
-            expect(queries.accountAction.mock.calls[1]).toEqual(queries.accountAction.mock.calls[0]);
-            await waitFor(() => expect(screen.queryByRole('group', { name: 'Error' })).not.toBeInTheDocument());
-            expect(dataQueryCounts()).toEqual(counts);
-        },
-    );
+    it.each([
+        'Add database',
+        'Add container',
+        'Delete account',
+        'View Cost',
+        'View JSON',
+        'Start guided data modeling',
+    ])('announces a rejected %s mutation without refreshing or unmounting, and allows retry', async (label) => {
+        const user = userEvent.setup();
+        queries.accountAction.mockRejectedValueOnce(new Error('mutation failed'));
+        render(<AccountOverview />, { wrapper: Wrapper });
+        await screen.findByRole('tab', { name: 'Monitoring' });
+        await chooseHeaderOption(user, /^Database scope for metrics:/, 'database');
+        const dashboard = screen.getByRole('tablist');
+        const counts = dataQueryCounts();
+        await user.click(screen.getByRole('button', { name: label }));
+        expect(await screen.findByRole('group', { name: 'Error' })).toHaveTextContent(
+            'The account action could not be completed. Retry or use the Azure Resources view.',
+        );
+        expect(screen.getByRole('group', { name: 'Error' })).toBeVisible();
+        expect(screen.getByRole('tablist')).toBe(dashboard);
+        expect(dataQueryCounts()).toEqual(counts);
+        expect(screen.queryByText('This Cosmos DB account has been deleted.')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: label })).toBeEnabled();
+        queries.accountAction.mockResolvedValueOnce({ status: 'cancelled' } satisfies AccountActionResult);
+        await user.click(screen.getByRole('button', { name: label }));
+        expect(queries.accountAction).toHaveBeenCalledTimes(2);
+        expect(queries.accountAction.mock.calls[1]).toEqual(queries.accountAction.mock.calls[0]);
+        await waitFor(() => expect(screen.queryByRole('group', { name: 'Error' })).not.toBeInTheDocument());
+        expect(dataQueryCounts()).toEqual(counts);
+    });
 
     it('refreshes inventory after creation so a new empty database can be selected to create its first container', async () => {
         const user = userEvent.setup();
@@ -2156,7 +2234,8 @@ describe('alert monitor condition and active health', () => {
         expect(queries.activeAlerts).toHaveBeenCalledExactlyOnceWith();
     });
 
-    it('opens the general portal alerts page by keyboard even when both alert queries fail', async () => {
+    it.each(['mouse', 'keyboard'])('opens the general portal alerts page once via VS Code (%s)', async (input) => {
+        const nativeOpen = mockWebviewLinkHandling();
         queries.activeAlerts.mockResolvedValue({ ...activeAlertSummary(), available: false, reason: 'rbac' });
         queries.alerts.mockImplementation(async (filter: AlertFilter) => ({
             ...result(filter),
@@ -2172,9 +2251,24 @@ describe('alert monitor condition and active health', () => {
         );
         expect(link).toHaveAttribute('href', summary.alertsPortalUrl);
         expect(link.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+        queries.reportEvent.mockClear();
         act(() => link.focus());
-        await user.keyboard('{Enter}');
-        expect(queries.openUrl).toHaveBeenCalledExactlyOnceWith({ url: summary.alertsPortalUrl });
+        if (input === 'keyboard') {
+            await user.keyboard('{Enter}');
+        } else {
+            await user.click(link);
+        }
+        expect(nativeOpen).toHaveBeenCalledExactlyOnceWith(summary.alertsPortalUrl);
+        expect(queries.openUrl).not.toHaveBeenCalled();
+        expect(queries.reportEvent.mock.calls.filter(([event]) => event.eventName === 'deepLinkFollowed')).toEqual([
+            [
+                {
+                    eventName: 'deepLinkFollowed',
+                    properties: { target: 'portal' },
+                    measurements: undefined,
+                },
+            ],
+        ]);
         expect(link).toHaveFocus();
     });
 
@@ -2205,9 +2299,7 @@ describe('alert monitor condition and active health', () => {
         const badge = screen.getByLabelText('Healthy', { selector: `.${badgeClassNames.root}` });
         expect(badge).toHaveTextContent('Healthy');
         expect(badge).toHaveAccessibleName('Healthy');
-        expect(badge).toHaveAccessibleDescription(/Resource provisioning — Passed/);
-        expect(badge).toHaveAccessibleDescription(/Container throttling — Not assessed/);
-        expect(badge).toHaveAccessibleDescription(/Active Azure Monitor alerts — Passed/);
+        expect(badge).toHaveAccessibleDescription('Show account health details');
         expect(badge).toHaveAttribute('tabindex', '0');
         act(() => refresh.focus());
         await user.tab();
@@ -2219,16 +2311,19 @@ describe('alert monitor condition and active health', () => {
         expect(preview).toHaveAccessibleDescription('Preview: features and behavior may change. Use with care.');
         await user.tab();
         expect(badge).toHaveFocus();
-        const tooltip = await screen.findByRole('tooltip');
-        const checks = within(tooltip).getAllByRole('listitem');
+        await user.keyboard('{Enter}');
+        const details = screen.getByRole('group', { name: 'Health: Healthy' });
+        expect(details).toHaveFocus();
+        const checks = within(details).getAllByRole('listitem');
         expect(checks).toHaveLength(5);
         expect(checks[0]).toHaveTextContent('Resource provisioning — Passed');
         expect(checks[2]).toHaveTextContent('Container throttling — Not assessed');
-        expect(tooltip).toHaveTextContent(
+        expect(checks[3]).toHaveTextContent('Active Azure Monitor alerts — Passed');
+        expect(details).toHaveTextContent(
             'HTTP 5xx errors, availability, latency, storage limits, and index health are not assessed',
         );
         await user.keyboard('{Escape}');
-        await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
+        await waitFor(() => expect(screen.queryByRole('group', { name: 'Health: Healthy' })).not.toBeInTheDocument());
         expect(badge).toHaveFocus();
     });
 
@@ -2460,6 +2555,32 @@ describe('inventory accessibility', () => {
         onOpenQueryEditor: vi.fn(),
         onSelectContainer: vi.fn(),
     };
+
+    it('keeps the associated search label visible while typing and clearing the search', async () => {
+        const user = userEvent.setup();
+        render(<InventoryTable {...inventoryProps} rows={rows} />, { wrapper: Wrapper });
+        const searchLabel = 'Search containers or databases';
+        const label = screen.getByText(searchLabel, { selector: 'label' });
+        const search = screen.getByRole('textbox', { name: searchLabel });
+        expect(label).toBeVisible();
+        expect(search).toHaveAccessibleName(searchLabel);
+        await user.click(label);
+        expect(search).toHaveFocus();
+
+        await user.type(search, 'products');
+        expect(search).toHaveValue('products');
+        expect(label).toBeVisible();
+        expect(search).toHaveAccessibleName(searchLabel);
+        expect(within(screen.getByRole('table', { name: 'Containers' })).getAllByRole('row')).toHaveLength(2);
+
+        await user.type(search, '-missing');
+        expect(screen.getByText('No containers match the current filters.')).toBeVisible();
+        expect(label).toBeVisible();
+
+        await user.clear(search);
+        expect(label).toBeVisible();
+        expect(within(screen.getByRole('table', { name: 'Containers' })).getAllByRole('row')).toHaveLength(3);
+    });
 
     it('pins Critical rows before pagination for every column and direction without discarding filters', async () => {
         const user = userEvent.setup();
@@ -2944,7 +3065,8 @@ describe('local result announcements', () => {
 });
 
 describe('Advisor recommendation accessibility', () => {
-    it('describes each Learn more action with its visible recommendation and opens the matching URL', async () => {
+    it('describes documentation and portal links with their recommendation and opens the matching URL', async () => {
+        const nativeOpen = mockWebviewLinkHandling();
         const user = userEvent.setup();
         const recommendations: RecommendationsResult['recommendations'] = [
             {
@@ -2952,6 +3074,8 @@ describe('Advisor recommendation accessibility', () => {
                 category: 'Cost',
                 impact: 'High',
                 problem: 'Review provisioned capacity',
+                portalUrl:
+                    'https://portal.azure.com/#blade/Microsoft_Azure_Expert/RecommendationListBlade/recommendationTypeId/capacity',
                 learnMoreLink: 'https://example.invalid/capacity',
             },
             {
@@ -2959,9 +3083,19 @@ describe('Advisor recommendation accessibility', () => {
                 category: 'Performance',
                 impact: 'Medium',
                 problem: 'Review indexing policy',
+                portalUrl:
+                    'https://portal.azure.com/#blade/Microsoft_Azure_Expert/RecommendationListBlade/recommendationTypeId/indexing',
                 learnMoreLink: 'https://example.invalid/indexing',
             },
-            { id: 'no-link', category: 'Cost', impact: 'Low', problem: 'Recommendation without documentation' },
+            {
+                id: 'portal-only',
+                category: 'Performance',
+                impact: 'Low',
+                problem: 'Recommendation without documentation',
+                portalUrl:
+                    'https://portal.azure.com/#blade/Microsoft_Azure_Expert/RecommendationListBlade/recommendationTypeId/portal-only',
+            },
+            { id: 'no-link', category: 'Cost', impact: 'Low', problem: 'Recommendation without links' },
         ];
         queries.recommendations.mockResolvedValue({
             available: true,
@@ -2986,7 +3120,41 @@ describe('Advisor recommendation accessibility', () => {
             expect(queries.openUrl).toHaveBeenNthCalledWith(index + 1, { url: recommendation.learnMoreLink });
         }
         expect(queries.openUrl).toHaveBeenCalledTimes(2);
+        expect(nativeOpen).not.toHaveBeenCalled();
         expect(screen.getByText('Recommendation without documentation')).toBeVisible();
+        const portalLinks = screen.getAllByRole('link', { name: 'View in Azure portal' });
+        expect(portalLinks).toHaveLength(3);
+        queries.openUrl.mockClear();
+        queries.reportEvent.mockClear();
+        for (const [index, link] of portalLinks.entries()) {
+            const recommendation = recommendations[index];
+            const problem = screen.getByText(recommendation.problem);
+            expect(link).toBeVisible();
+            expect(link).toHaveTextContent('View in Azure portal');
+            expect(link).toHaveAccessibleName('View in Azure portal');
+            expect(link).toHaveAccessibleDescription(recommendation.problem);
+            expect(link).toHaveAttribute('aria-describedby', problem.id);
+            expect(link).toHaveAttribute('href', recommendation.portalUrl);
+            link.focus();
+            if (index === 0) {
+                await user.keyboard('{Enter}');
+            } else {
+                await user.click(link);
+            }
+            expect(nativeOpen).toHaveBeenNthCalledWith(index + 1, recommendation.portalUrl);
+        }
+        expect(nativeOpen).toHaveBeenCalledTimes(3);
+        expect(queries.openUrl).not.toHaveBeenCalled();
+        expect(queries.reportEvent.mock.calls).toEqual(
+            recommendations.slice(0, 3).map((recommendation) => [
+                {
+                    eventName: 'recommendationClicked',
+                    properties: { source: 'advisor', impact: recommendation.impact },
+                    measurements: undefined,
+                },
+            ]),
+        );
+        expect(screen.getByText('Recommendation without links')).toBeVisible();
     });
 });
 

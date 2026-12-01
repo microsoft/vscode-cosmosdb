@@ -291,6 +291,10 @@ Sources: [inventory](../src/panels/accountOverview/services/inventory.ts),
 ARM enumeration records databases, containers, indexing exclusions and actual throughput offers.
 Shared database offers are distinct from dedicated container offers; an autoscale maximum is not a manual reservation.
 Empty databases remain available to account actions even though the table consists of container rows.
+Enumeration retains an explicit throughput-completeness flag: a successful offer read without throughput, or a
+provisioned container without a resolved dedicated/shared offer, makes account capacity unknown. An unresolved
+database offer also invalidates the total when that database has no containers. A container-offer 404 may inherit
+a known shared offer; a successful but incomplete response does not establish that the container offer is absent.
 Throughput enumeration has no resumable cursor exposed to the webview.
 
 Inventory metrics make account-level queries split by `DatabaseName`/`CollectionName`, not one request per row.
@@ -417,6 +421,9 @@ The container checklist independently counts rows with no metric health as unass
 
 The badge has one polite health status output and a keyboard-focusable description when explanatory text exists.
 Visible health text and its accessible name derive from the same localized label.
+The checklist tooltip is sized to the available viewport space and scrolls internally when necessary.
+It remains visible while the badge has focus or the pointer is over the tooltip; Escape dismisses it.
+While the tooltip is open and overflows, Arrow Up/Down, Page Up/Down, Home and End scroll its content without moving focus.
 Check descriptions interpolate diagnostic-policy thresholds/durations; they do not maintain separate constants.
 Provisioning is prepended by presentation to the model's four checks.
 
@@ -699,6 +706,7 @@ Cancellation is not a failure. Delete success leaves the dashboard in its delete
 View Cost and View JSON stay in the account actions row alongside Add database and Add container,
 outside the collapsible Account details.
 Account details is expanded by default and renders all account properties in one responsive grid.
+Its expand/collapse button has no heading semantics and labels the account details region.
 API type, Consistency and Automatic failover are not hidden behind an additional-properties expander.
 
 View Cost opens account-scoped portal Cost Analysis. View JSON reads the ARM resource and opens formatted JSON,

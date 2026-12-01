@@ -39,6 +39,12 @@ const RecommendationRequestSchema = z.intersection(
     z.object({ requestId: z.string().uuid().optional() }),
 );
 
+function ensureModelActive(isModelActive?: () => boolean): void {
+    if (isModelActive?.() === false) {
+        throw new Error(l10n.t('This data model has been closed or is being replaced. Reopen the Data Modeler.'));
+    }
+}
+
 // Modeling requests, autosaves, and deployments contain user inputs and AI output. Suppress validation telemetry too.
 // The webview presents request/storage failures; deployment helpers also show native VS Code notifications.
 const stateProcedure = dataModelingProcedure.use(({ ctx, next }) => {
@@ -46,6 +52,7 @@ const stateProcedure = dataModelingProcedure.use(({ ctx, next }) => {
         ctx.actionContext.telemetry.suppressAll = true;
         ctx.actionContext.errorHandling.suppressDisplay = true;
     }
+    ensureModelActive(ctx.isModelActive);
     return next();
 });
 
@@ -61,7 +68,8 @@ export const dataModelingRouterDef = dataModelingRouter({
                 buttons: z
                     .object({
                         primary: z.string().min(1),
-                        secondary: z.string().min(1),
+                        // Omit secondary to offer only the primary action plus VS Code's native Cancel.
+                        secondary: z.string().min(1).optional(),
                         secondaryIsCloseAffordance: z.boolean().optional(),
                     })
                     .optional(),
@@ -69,15 +77,17 @@ export const dataModelingRouterDef = dataModelingRouter({
         )
         .mutation(async ({ input }) => {
             const yes = { title: input.buttons?.primary ?? l10n.t('Yes') };
-            const no: vscode.MessageItem = { title: input.buttons?.secondary ?? l10n.t('No') };
-            if (input.buttons?.secondaryIsCloseAffordance) no.isCloseAffordance = true;
+            const no: vscode.MessageItem | undefined =
+                input.buttons && !input.buttons.secondary
+                    ? undefined
+                    : { title: input.buttons?.secondary ?? l10n.t('No') };
+            if (no && input.buttons?.secondaryIsCloseAffordance) no.isCloseAffordance = true;
             const choice = await vscode.window.showWarningMessage(
                 input.message,
                 { modal: true, detail: input.detail },
-                yes,
-                no,
+                ...(no ? [yes, no] : [yes]),
             );
-            return choice === yes ? true : choice === no ? false : undefined;
+            return choice === yes ? true : no && choice === no ? false : undefined;
         }),
     promptContainerName: stateProcedure
         .input(z.object({ existingNames: z.array(z.string()).max(MAX_CONTAINERS - 1) }))
@@ -128,7 +138,11 @@ export const dataModelingRouterDef = dataModelingRouter({
     }),
     saveState: stateProcedure.input(ModelingAdvisorSnapshotSchema).mutation(async ({ ctx, input }) => {
         try {
-            await ctx.project.saveState(input);
+            ensureModelActive(ctx.isModelActive);
+            const databaseId =
+                input.databaseId ?? input.deployment?.input.databaseName ?? ctx.getDeploymentDatabaseId?.();
+            await ctx.project.saveState(databaseId === undefined ? input : { ...input, databaseId });
+            ctx.setDeploymentDatabaseId?.(databaseId);
             ctx.modelingTelemetry?.persistenceSave(true);
         } catch (error) {
             ctx.modelingTelemetry?.persistenceSave(false);

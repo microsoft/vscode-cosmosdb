@@ -1,5 +1,80 @@
 # Change Log
 
+## 0.39.4 (Preview)
+
+### Fixed
+
+- Fixed extension activation failures in VS Code Server environments, including Dev Containers, SSH, and WSL, when the extension-host launcher path does not exist on disk. ([#3625](https://github.com/microsoft/vscode-cosmosdb/issues/3625))
+- Fixed query execution and document loading failures when a system-assigned managed identity credential has a null client ID, including when that credential is only a fallback. ([#3612](https://github.com/microsoft/vscode-cosmosdb/issues/3612))
+- Fixed stale **Data Modeler** workload search announcements for screen readers after editing the search text or clearing filters. ([#3590](https://github.com/microsoft/vscode-cosmosdb/issues/3590))
+
+### Changed
+
+- Made **Data Modeler** easier to discover in **Account Overview** with an explanatory callout that can be collapsed to a button and expanded again, with the preference saved locally. ([#3530](https://github.com/microsoft/vscode-cosmosdb/issues/3530))
+- Improved unit test network isolation.
+- Updated authentication and extension packaging dependencies and lockfile registry handling.
+
+## 0.39.3 (Preview)
+
+### Fixed
+
+- Fixed **Data Modeler** load and save failures to preserve editing access, warn about invalid saved models, and offer retry actions without losing current edits after a save failure. Temporary edits made while saved work is unavailable are clearly marked as unsaved, with recommendations disabled until loading succeeds. ([#3602](https://github.com/microsoft/vscode-cosmosdb/pull/3602))
+- Fixed **Data Modeler** workload filtering announcements for screen readers, including search results, selected filters, and clearing filters. ([#3590](https://github.com/microsoft/vscode-cosmosdb/issues/3590))
+- Fixed the accessible label for the **Data Modeler** Arrays & nested collections dropdown. ([#3595](https://github.com/microsoft/vscode-cosmosdb/issues/3595))
+- Fixed **Account Overview** health details to open in a keyboard-accessible popover with focus restoration, and associated legend tooltips with their focusable labels. ([#3586](https://github.com/microsoft/vscode-cosmosdb/issues/3586), [#3597](https://github.com/microsoft/vscode-cosmosdb/issues/3597))
+- Added a persistent visible label to the **Account Overview** container and database search field. ([#3596](https://github.com/microsoft/vscode-cosmosdb/issues/3596))
+
+### Changed
+
+- Replaced repeated **Data Modeler** configuration prompts with tab-visit indicators and Review-page links to unvisited configuration tabs. ([#3506](https://github.com/microsoft/vscode-cosmosdb/issues/3506))
+- Updated the unit test runner and Extension Host activation test infrastructure.
+- Updated localization.
+- Updated dependencies.
+
+## 0.39.2 (Preview)
+
+### Fixed
+
+- Fixed **Data Modeler** validation for document sizes, attribute counts, and array estimates, preserving invalid draft values for correction and treating schema attribute-count mismatches as non-blocking warnings. ([#3581](https://github.com/microsoft/vscode-cosmosdb/pull/3581))
+- Fixed **Data Modeler** workload filtering to keep the custom workload option visible. ([#3565](https://github.com/microsoft/vscode-cosmosdb/pull/3565))
+- Fixed **Account Overview** portal links opening duplicate browser tabs and removed incorrect heading semantics from the Account details control. ([#3562](https://github.com/microsoft/vscode-cosmosdb/pull/3562), [#3587](https://github.com/microsoft/vscode-cosmosdb/pull/3587))
+- Fixed the **Account Overview** health tooltip to stay visible while the health badge has focus, fit the available viewport, and support keyboard scrolling. ([#3560](https://github.com/microsoft/vscode-cosmosdb/pull/3560))
+
+### Changed
+
+- Improved **Data Modeler** workload navigation with options to reset or keep the current model and tracking of input changes between wizard steps. ([#3564](https://github.com/microsoft/vscode-cosmosdb/pull/3564))
+- Improved **Data Modeler** dropdown descriptions, property-role options, and accessibility. ([#3563](https://github.com/microsoft/vscode-cosmosdb/pull/3563), [#3565](https://github.com/microsoft/vscode-cosmosdb/pull/3565))
+- Updated localization.
+
+## 0.39.1 (Preview)
+
+### Added
+
+- Added **View in Database Hub** for Azure Cosmos DB for NoSQL accounts in public Azure. ([#3529](https://github.com/microsoft/vscode-cosmosdb/pull/3529))
+- Added relational migration support for inferring DDL from application code and schema artifacts when supplied DDL is unavailable. ([#3528](https://github.com/microsoft/vscode-cosmosdb/pull/3528))
+- Added **Data Modeler** input validation and workload throughput warnings. ([#3518](https://github.com/microsoft/vscode-cosmosdb/pull/3518))
+
+### Fixed
+
+- Fixed **Data Modeler** schema imports to preserve edits made while an import is pending and discard superseded imports. ([#3546](https://github.com/microsoft/vscode-cosmosdb/pull/3546))
+- Fixed stale **Data Modeler** recommendations after inputs change, started a fresh Copilot Chat for each recommendation request, and improved recommendation cancellation and result handling. ([#3545](https://github.com/microsoft/vscode-cosmosdb/pull/3545), [#3523](https://github.com/microsoft/vscode-cosmosdb/pull/3523), [#3520](https://github.com/microsoft/vscode-cosmosdb/pull/3520), [#3525](https://github.com/microsoft/vscode-cosmosdb/pull/3525))
+- Fixed **Data Modeler** Workload selection highlighting and moved error messages into the wizard footer. ([#3543](https://github.com/microsoft/vscode-cosmosdb/pull/3543), [#3519](https://github.com/microsoft/vscode-cosmosdb/pull/3519))
+- Fixed migration provisioning to preserve saved targets and approved capacity choices, allow deployment target names independent of the model, and scope throughput overrides to the recorded model. ([#3474](https://github.com/microsoft/vscode-cosmosdb/pull/3474), [#3472](https://github.com/microsoft/vscode-cosmosdb/pull/3472), [#3478](https://github.com/microsoft/vscode-cosmosdb/pull/3478))
+- Fixed migration JSON readers to accept UTF-8 byte-order marks, made canonical ordering locale-independent, and validated portable domain names. ([#3483](https://github.com/microsoft/vscode-cosmosdb/pull/3483), [#3482](https://github.com/microsoft/vscode-cosmosdb/pull/3482), [#3485](https://github.com/microsoft/vscode-cosmosdb/pull/3485))
+- Fixed stored procedure parameter validation so invalid JSON and non-array values are rejected instead of silently discarded. ([#3481](https://github.com/microsoft/vscode-cosmosdb/pull/3481))
+- Fixed packaged translations, the **Account Overview** Cost Analysis portal link, and account selection in the overview command. ([#3517](https://github.com/microsoft/vscode-cosmosdb/pull/3517), [#3515](https://github.com/microsoft/vscode-cosmosdb/pull/3515), [#3516](https://github.com/microsoft/vscode-cosmosdb/pull/3516))
+- Fixed floating Preview badge positioning across webviews. ([#3512](https://github.com/microsoft/vscode-cosmosdb/pull/3512))
+
+### Changed
+
+- Reworked **Data Modeler** query inputs to accept a description, a query, or both; removed the Filters on dropdown, added actionable validation, and corrected default query syntax. Clarified Copilot Chat recommendation and deployment guidance. ([#3549](https://github.com/microsoft/vscode-cosmosdb/pull/3549), [#3556](https://github.com/microsoft/vscode-cosmosdb/pull/3556))
+- Improved **Account Overview** with creation progress, directly visible account properties, grouped account actions, and links from Advisor recommendations to the Azure portal. ([#3513](https://github.com/microsoft/vscode-cosmosdb/pull/3513), [#3526](https://github.com/microsoft/vscode-cosmosdb/pull/3526), [#3514](https://github.com/microsoft/vscode-cosmosdb/pull/3514), [#3544](https://github.com/microsoft/vscode-cosmosdb/pull/3544))
+- Marked **Account Overview** as Preview and unified Preview badges and tooltips across Account Overview, Migration Assistant, and Data Modeler. ([#3484](https://github.com/microsoft/vscode-cosmosdb/pull/3484), [#3486](https://github.com/microsoft/vscode-cosmosdb/pull/3486))
+- Improved **Migration Assistant** tooltip theming and clarified which actions use Copilot Chat; expanded migration tooling, Bicep MCP, and emulator verification guidance. ([#3536](https://github.com/microsoft/vscode-cosmosdb/pull/3536), [#3538](https://github.com/microsoft/vscode-cosmosdb/pull/3538), [#3476](https://github.com/microsoft/vscode-cosmosdb/pull/3476), [#3473](https://github.com/microsoft/vscode-cosmosdb/pull/3473))
+- Improved build and end-to-end test reliability, including external skill download recovery and flaky-test reporting.
+- Updated localization.
+- Updated dependencies.
+
 ## 0.39.0 (Preview)
 
 ### Added

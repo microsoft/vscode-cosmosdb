@@ -17,6 +17,7 @@
  * host-side seeding step.
  */
 
+import * as l10n from '@vscode/l10n';
 import { type ModelingAdvisorSnapshot } from '../../../dataModeling/modelingAdvisorSchema';
 import { type ContainerDefault, DATA_MODEL_DEFAULTS } from './dataModelDefaults';
 import { type ContainerModel, type PartitionCandidate, type ScenarioId } from './models';
@@ -37,6 +38,11 @@ export interface WizardState {
     step: number;
     /** Visited steps remain navigable when revisiting an earlier step. Optional for older saved models. */
     reachedSteps?: string[];
+    /**
+     * Whether model inputs changed since the user last moved ahead. Persisted so reopening cannot skip the restart
+     * confirmation; a missing value (older saved models) is treated as changed.
+     */
+    inputsChangedSinceAdvance?: boolean;
     scenario?: ScenarioId;
     dataModel: DataModel;
 }
@@ -70,7 +76,9 @@ export function buildCandidates(container: Pick<ContainerModel, 'properties'> | 
             (p) => (p.role === 'key' || p.role === 'filter') && !getPartitionKeyRestriction(p, container.properties),
         )
         .map((p) => ({
-            id: nextId('cand'),
+            // Property IDs are allocated before schema updates are queued.
+            // Derivation must also produce the same candidate identities when React replays a state updater.
+            id: `cand-${p.id}`,
             attribute: p.name,
             role: p.role,
             distinctValues: estimateDistinctValues(p.name),
@@ -96,7 +104,6 @@ function instantiateContainer(def: ContainerDefault): ContainerModel {
             id: nextId('read'),
             pattern: r.pattern,
             query: r.query,
-            filters: r.filters,
             qps: r.qps,
         })),
         writes: { ...def.writes },
@@ -181,7 +188,14 @@ export function createBlankContainer(entity = 'NewContainer'): ContainerModel {
         properties,
         document: { attributeCount: 3, avgSizeKb: 1, maxSizeKb: 4 },
         arrays: { hasArrays: false, avgItems: 10, maxItems: 100, updatePattern: 'none' },
-        reads: [{ id: nextId('read'), pattern: '', query: '', filters: 'id', qps: 100 }],
+        reads: [
+            {
+                id: nextId('read'),
+                pattern: l10n.t('Get an item by id'),
+                query: 'SELECT * FROM c WHERE c.id = @id',
+                qps: 100,
+            },
+        ],
         writes: { insertsPerSec: 0, updatesPerSec: 0, deletesPerSec: 0 },
         scale: {
             candidates: buildCandidates({ properties }),
@@ -196,6 +210,7 @@ export function createBlankContainer(entity = 'NewContainer'): ContainerModel {
 export function createInitialState(): WizardState {
     return {
         step: 1,
+        inputsChangedSinceAdvance: false,
         scenario: undefined,
         dataModel: createEmptyDataModel(),
     };

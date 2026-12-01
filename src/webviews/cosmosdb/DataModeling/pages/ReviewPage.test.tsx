@@ -5,6 +5,7 @@
 
 // @vitest-environment jsdom
 
+import { FluentProvider, webLightTheme } from '@fluentui/react-components';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -17,8 +18,8 @@ function chatSession(): ContainerModel {
     container.partitionKey = '/sessionId';
     container.document.avgSizeKb = 1;
     container.reads = [
-        { id: 'r1', pattern: 'Get session by id', filters: 'id', qps: 20 },
-        { id: 'r2', pattern: 'Get all messages in a session', filters: 'sessionId', qps: 250 },
+        { id: 'r1', pattern: 'Get session by id', qps: 20 },
+        { id: 'r2', pattern: 'Get all messages in a session', qps: 250 },
     ];
     container.writes = { insertsPerSec: 50, updatesPerSec: 15, deletesPerSec: 5 };
     container.scale = { ...container.scale, items: 'medium', writes: 'even', growth: 'slow' };
@@ -151,16 +152,19 @@ describe('ReviewPage', () => {
         expect(screen.getByText('0 read QPS · 0 write TPS')).toBeVisible();
     });
 
-    it('falls back to the filtered attributes when the top read has no description', () => {
-        renderReview([createBlankContainer('Orders')]);
-        expect(screen.getByText('Read by id')).toBeVisible();
+    it('falls back to the query when the top read has no description', () => {
+        const container = createBlankContainer('Orders');
+        container.reads[0].pattern = '';
+        renderReview([container]);
+        expect(screen.getByText('SELECT * FROM c WHERE c.id = @id')).toBeVisible();
     });
 
-    it('summarizes multiselect property names when the read has no description', () => {
+    it('describes a top read without either a description or a query as undefined', () => {
         const container = createBlankContainer('Orders');
-        container.reads[0].filters = ['id', 'type'];
+        container.reads[0].pattern = '';
+        container.reads[0].query = ' ';
         renderReview([container]);
-        expect(screen.getByText('Read by id, type')).toBeVisible();
+        expect(screen.getByText('No read pattern defined')).toBeVisible();
     });
 
     it('omits the validation alert when there are no issues', () => {
@@ -168,23 +172,126 @@ describe('ReviewPage', () => {
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
-    it('lists validation issues in an error alert with a title', () => {
-        const errors = ['Orders: First issue.', 'Users: Second issue.'];
+    it('lists non-blocking warnings separately from blocking issues, each with a described Fix button', async () => {
+        const error = { message: 'Orders: Blocking issue.', path: [] };
+        const warning = { message: 'Users: Non-blocking issue.', path: [] };
+        const onFixIssue = vi.fn();
         render(
             <ReviewPage
                 workloadLabel="Other"
                 containers={[createBlankContainer('Orders')]}
-                validationErrors={errors}
+                validationErrors={[error]}
+                validationWarnings={[warning]}
+                onFixIssue={onFixIssue}
                 onEditWorkload={vi.fn()}
                 onEditContainer={vi.fn()}
             />,
         );
         const alert = screen.getByRole('alert');
-        expect(alert).toHaveTextContent(/^Fix these issues before requesting a recommendation\./);
+        const status = screen.getByRole('group', {
+            name: 'Review these issues. They will not block a recommendation.',
+        });
+        expect(status).toHaveTextContent(/^Review these issues\. They will not block a recommendation\./);
+        expect(within(alert).queryByText(warning.message)).not.toBeInTheDocument();
+        const fix = within(status).getByRole('button', { name: 'Fix' });
+        expect(fix).toHaveAccessibleDescription(warning.message);
+        expect(within(alert).getByRole('button', { name: 'Fix' })).toHaveAccessibleDescription(error.message);
+        await userEvent.click(fix);
+        expect(onFixIssue).toHaveBeenLastCalledWith(warning);
+    });
+
+    it('shows unreviewed configuration links inside each container card with accessible navigation', async () => {
+        const orders = createBlankContainer('Orders');
+        const users = createBlankContainer('Users');
+        const onOpenContainerTab = vi.fn();
+        const { rerender } = render(
+            <ReviewPage
+                workloadLabel="Other"
+                containers={[orders, users]}
+                visitedTabs={new Map([[orders.id, new Set(['data', 'scale'] as const)]])}
+                onOpenContainerTab={onOpenContainerTab}
+                onEditWorkload={vi.fn()}
+                onEditContainer={vi.fn()}
+            />,
+        );
+        const cards = screen.getByRole('list', { name: 'Containers' });
+        const ordersCard = within(cards).getByRole('heading', { name: 'Container: Orders' }).closest('li')!;
+        const usersCard = within(cards).getByRole('heading', { name: 'Container: Users' }).closest('li')!;
+        const warnings = within(cards).getAllByText(/^Please review configuration:/);
+        expect(warnings.map((warning) => warning.textContent)).toEqual([
+            'Please review configuration: Queries',
+            'Please review configuration: Data, Queries, Scale',
+        ]);
+        expect(ordersCard).toContainElement(warnings[0]);
+        expect(usersCard).toContainElement(warnings[1]);
         expect(
-            within(alert)
-                .getAllByRole('listitem')
-                .map((item) => item.textContent),
-        ).toEqual(errors);
+            screen.queryByText(
+                'Some configuration sections have not been reviewed. Check that their settings match your app.',
+            ),
+        ).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Configure' })).not.toBeInTheDocument();
+        const links = warnings.flatMap((warning) => within(warning).getAllByRole('button'));
+        expect(links.map((link) => link.textContent)).toEqual(['Queries', 'Data', 'Queries', 'Scale']);
+        for (const [index, link] of links.entries()) {
+            expect(link).toHaveAccessibleName(link.textContent);
+            expect(link).toHaveAccessibleDescription(index === 0 ? 'Container: Orders' : 'Container: Users');
+        }
+        await userEvent.click(links[0]);
+        expect(onOpenContainerTab).toHaveBeenLastCalledWith(orders.id, 'queries');
+        links[3].focus();
+        await userEvent.keyboard('{Enter}');
+        expect(onOpenContainerTab).toHaveBeenLastCalledWith(users.id, 'scale');
+
+        const all = new Set(['data', 'queries', 'scale'] as const);
+        rerender(
+            <ReviewPage
+                workloadLabel="Other"
+                containers={[orders, users]}
+                visitedTabs={
+                    new Map([
+                        [orders.id, all],
+                        [users.id, all],
+                    ])
+                }
+                onOpenContainerTab={onOpenContainerTab}
+                onEditWorkload={vi.fn()}
+                onEditContainer={vi.fn()}
+            />,
+        );
+        expect(screen.queryByText(/^Please review configuration:/)).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Configure' })).not.toBeInTheDocument();
+    });
+
+    it('lists validation issues with individually described Fix buttons', async () => {
+        const errors = ['Orders: First issue.', 'Users: Second issue.'];
+        const issues = errors.map((message) => ({ message, path: [] }));
+        const onFixIssue = vi.fn();
+        render(
+            <FluentProvider theme={webLightTheme}>
+                <ReviewPage
+                    workloadLabel="Other"
+                    containers={[createBlankContainer('Orders')]}
+                    validationErrors={issues}
+                    onFixIssue={onFixIssue}
+                    onEditWorkload={vi.fn()}
+                    onEditContainer={vi.fn()}
+                />
+            </FluentProvider>,
+        );
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveTextContent(/^Fix these issues before requesting a recommendation\./);
+        const fixes = within(alert).getAllByRole('button', { name: 'Fix' });
+        for (const [index, fix] of fixes.entries()) {
+            expect(fix).toHaveTextContent('Fix');
+            expect(fix).toHaveAccessibleName('Fix');
+            expect(fix).toHaveAccessibleDescription(errors[index]);
+            expect(fix).toHaveStyle({ backgroundColor: webLightTheme.colorBrandBackground });
+            expect(fix).not.toHaveClass('fui-Button--small');
+            const item = fix.closest('li')!;
+            expect(item).toHaveStyle({ display: 'flex', justifyContent: 'space-between' });
+            expect(item.lastElementChild).toBe(fix);
+            await userEvent.click(fix);
+            expect(onFixIssue).toHaveBeenLastCalledWith(issues[index]);
+        }
     });
 });

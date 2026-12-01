@@ -15,7 +15,7 @@ This guide explains the current repository implementation. Maintainers and codin
 
 ## Start here
 
-1. Check **Health** beside the account name. Focus or hover over the badge to see what was checked and what is unknown.
+1. Check **Health** beside the account name. Activate the badge to read what was checked and what is unknown.
 2. Use **Monitoring** to compare traffic, throughput, storage and latency over the last hour, day or week.
 3. Open **Databases and Containers** to find a particular container and investigate its physical partitions.
 4. Open **Advisories** for suggested investigations, Azure Advisor recommendations and Azure Monitor alerts.
@@ -238,6 +238,9 @@ See [Account Overview settings](#account-overview-settings).
 ### Azure Advisor recommendations
 
 These are recommendations from Azure, separate from the extension's derived findings.
+**View in Azure portal** opens the recommendation details for the affected resource in Azure Advisor.
+If Azure omits the recommendation type, it opens the account's recommendations page instead.
+**Learn more** also appears when Azure supplies a documentation link.
 Only **High-impact Performance or Cost** recommendations raise account health to Needs Attention.
 Refresh may reuse an Advisor response collected in the last 55 seconds; it does not ask Azure to rerun its analysis.
 
@@ -324,14 +327,17 @@ Azure Monitor ingestion delays and different collection windows can explain diff
 ## Account actions and capacity
 
 **Add database** and **Add container** use the existing native VS Code wizards for this account.
+When AI features and Data Modeler are enabled, empty **Add database** and **Add container** name prompts offer **Try Data Modeler**, with **Add container** preselecting its database for deployment and the selected database shown beneath the workload heading.
 With All databases selected, Add container asks you to choose a database in the same account.
+During manual container creation, use **Back** to revisit the name, partition keys, or throughput without restarting.
 Overview is dimmed with a centered progress spinner while a creation wizard runs and until inventory reload finishes.
 Cancel returns without changes; successful creation refreshes inventory.
 Delete account uses the existing confirmation and requires permission to delete the resource.
 
 **View Cost** opens account-scoped Azure Portal Cost Analysis.
 **View JSON** opens the ARM account resource as formatted JSON; it does not retrieve account keys or connection strings.
-**Try Data Modeler** opens the modeler for this account without an account picker.
+The **Data Modeler** callout above the action row explains the guided experience.
+**Start guided data modeling** opens the modeler for this account without an account picker.
 It requires AI features enabled and available GitHub Copilot models.
 
 **Capacity mode** and **Total throughput limit** are different:
@@ -374,7 +380,10 @@ not a custom light surface. They follow theme changes while Overview remains ope
 retain normal styling unless a tooltip explicitly sets its appearance.
 Chart-value popups retain their existing chart colors in every theme, without custom color inversion.
 
-Use Tab to reach controls and focusable badges. Focus a health/metric badge for its explanation.
+Use Tab to reach controls and focusable badges. Activate the health badge with Enter, Space or a click to open its details.
+Focus moves into the scrollable popover, where screen readers can navigate the checklist. Escape closes it and returns
+focus to the badge. Clicking outside also closes it.
+Focus a metric badge or the State/Activity legend for its associated explanation.
 Use Left/Right to move between tab labels, then Enter or Space to activate.
 Sortable table headers support Enter/Space; pagination and filters expose their selected values.
 Loading controls remain in the keyboard focus order but cannot start duplicate requests.

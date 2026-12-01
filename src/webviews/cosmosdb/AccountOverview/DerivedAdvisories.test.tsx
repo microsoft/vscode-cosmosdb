@@ -26,7 +26,7 @@ import { DashboardActionsProvider } from './DashboardChrome';
 import { DerivedAdvisories } from './DerivedAdvisories';
 
 vi.mock('./CollapsibleNotice', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('./CollapsibleNotice')>();
+    const actual = await importOriginal<{ CollapsibleNotice: typeof CollapsibleNotice }>();
 
     return { ...actual, CollapsibleNotice: vi.fn(actual.CollapsibleNotice) };
 });
@@ -36,11 +36,10 @@ afterEach(() => {
     vi.mocked(CollapsibleNotice).mockClear();
 });
 
-function expectNoticeIntent(title: string, intent: 'info' | 'warning') {
-    const props = vi.mocked(CollapsibleNotice).mock.calls.findLast(([props]) => props.title === title)?.[0];
+function noticeIntent(title: string) {
+    screen.getByRole('group', { name: title });
 
-    expect(screen.getByRole('group', { name: title })).toBeVisible();
-    expect(props?.intent).toBe(intent);
+    return vi.mocked(CollapsibleNotice).mock.calls.findLast(([props]) => props.title === title)?.[0].intent;
 }
 
 function showCoverage(source: DerivedAdvisoriesResult['logSource'], overrides: Partial<DerivedAdvisoriesResult> = {}) {
@@ -686,7 +685,7 @@ describe('metric coverage and actionable findings', () => {
                 { metricSource: { available: false, failures: [{ rule: 'IdleContainer', reason }] } },
             );
             const notice = screen.getByRole('group', { name: 'Incomplete workload analysis' });
-            expectNoticeIntent('Incomplete workload analysis', 'info');
+            expect(noticeIntent('Incomplete workload analysis')).toBe('info');
             expect(notice.querySelector(`.${messageBarClassNames.icon}`)).toHaveAttribute('aria-hidden', 'true');
             expect(within(notice).getByRole('button', { name: 'Show Output' })).toHaveAccessibleName('Show Output');
         },
@@ -702,7 +701,7 @@ describe('metric coverage and actionable findings', () => {
                     diagnostics: [{ source, kind: 'transient', reason: 'noData' }],
                 },
             );
-            expectNoticeIntent('Incomplete workload analysis', 'warning');
+            expect(noticeIntent('Incomplete workload analysis')).toBe('warning');
         },
     );
 
@@ -714,7 +713,7 @@ describe('metric coverage and actionable findings', () => {
                 diagnostics: [{ source: 'metrics', kind, reason: 'rbac' }],
             },
         );
-        expectNoticeIntent('Incomplete workload analysis', 'warning');
+        expect(noticeIntent('Incomplete workload analysis')).toBe('warning');
     });
 
     it('retains a warning when empty data and denied checks are mixed', () => {
@@ -730,7 +729,7 @@ describe('metric coverage and actionable findings', () => {
                 },
             },
         );
-        expectNoticeIntent('Incomplete workload analysis', 'warning');
+        expect(noticeIntent('Incomplete workload analysis')).toBe('warning');
     });
 
     it('keeps empty metric data informational independently of Log Analytics failures', () => {
@@ -741,8 +740,8 @@ describe('metric coverage and actionable findings', () => {
                 diagnostics: [{ source: 'logs', kind: 'accessDenied', reason: 'rbac' }],
             },
         );
-        expectNoticeIntent('Incomplete workload analysis', 'info');
-        expectNoticeIntent('Partial coverage', 'warning');
+        expect(noticeIntent('Incomplete workload analysis')).toBe('info');
+        expect(noticeIntent('Partial coverage')).toBe('warning');
     });
 
     it('opens Output for incomplete metric analysis even when no request diagnostic was returned', async () => {

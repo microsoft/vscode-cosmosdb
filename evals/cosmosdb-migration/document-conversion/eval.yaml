@@ -47,6 +47,8 @@ stimuli:
       - type: completed
       - type: skill-invocation
         config: { required: [cosmosdb-migration, cosmosdb-best-practices] }
+      - type: diff-not-contains
+        config: { pattern: '(?m)^(?:diff --git (?!"?a/app/)|(?:rename|copy) to (?!"?app/))' }
       - type: source-migration-artifacts
         config: { scenario: document-conversion }
       - type: source-migration-judge

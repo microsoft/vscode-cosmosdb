@@ -8,10 +8,7 @@ import crypto from 'crypto';
 // Create a hoisted mutable mock for ext.context so each beforeEach can swap globalState
 // without hitting the write-once setter on the real ExtensionService.
 const mockContext = vi.hoisted(() => ({
-    globalState: { get: vi.fn(), update: vi.fn() } as {
-        get: ReturnType<typeof vi.fn>;
-        update: ReturnType<typeof vi.fn>;
-    },
+    globalState: { get: vi.fn(), update: vi.fn() },
     extension: { packageJSON: { version: '1.1.1' } },
 }));
 
@@ -39,7 +36,7 @@ vi.mock('vscode', () => ({
 import { env, workspace } from 'vscode';
 import { getIsSurveyCandidate, getSurveyConfig, getSurveyState, getSurveyStateKeys } from './survey';
 
-let globalState: { get: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
+let globalState: typeof mockContext.globalState;
 // Using type assertion here to tell TypeScript that we're confident getSurveyConfig() will not return undefined
 // in the test environment.
 const SurveyConfig = getSurveyConfig() as NonNullable<ReturnType<typeof getSurveyConfig>>;
@@ -54,12 +51,16 @@ const previousPatchExtensionVersion = '1.1.0';
 const previousMinorExtensionVersion = '1.0.0';
 const previousMajorExtensionVersion = '0.1.1';
 
+const telemetryProperties = vi.hoisted(() => [] as Record<string, string>[]);
+
 vi.mock('@microsoft/vscode-azext-utils', () => {
     return {
         // Only mock the callWithTelemetryAndErrorHandling function that we need
         callWithTelemetryAndErrorHandling: vi.fn(async (_eventName, callback: (context: any) => Promise<void>) => {
+            const properties: Record<string, string> = {};
+            telemetryProperties.push(properties);
             await callback({
-                telemetry: { properties: {}, measurements: {} },
+                telemetry: { properties, measurements: {} },
                 errorHandling: { issueProperties: {} },
                 ui: {
                     showWarningMessage: vi.fn(),
@@ -89,6 +90,7 @@ beforeAll(() => {
  */
 describe('Survey Initialization', () => {
     beforeEach(() => {
+        telemetryProperties.length = 0;
         globalState = {
             get: vi.fn(),
             update: vi.fn(),
@@ -448,6 +450,12 @@ describe('Survey Initialization', () => {
                 createHashDigestMock(hashInt);
 
                 expect(await getIsSurveyCandidate()).toBe(expected);
+                expect(telemetryProperties.at(-1)).toMatchObject({
+                    acceptedForABTest: String(expected),
+                    isCandidate: String(expected),
+                });
+                expect(telemetryProperties.at(-1)).not.toHaveProperty('normalizedValue');
+                expect(JSON.stringify(telemetryProperties)).not.toContain(machineId);
             },
         );
 
@@ -487,6 +495,11 @@ describe('Survey Initialization', () => {
 
             vi.spyOn(Math, 'random').mockReturnValue(randomValue);
             expect(await getIsSurveyCandidate()).toBe(expected);
+            expect(telemetryProperties.at(-1)).toMatchObject({
+                abTestError: 'hashCalculationFailed',
+                usedFallbackSelection: 'true',
+            });
+            expect(JSON.stringify(telemetryProperties)).not.toContain('hash failure');
         });
 
         test('should select approximately the target percentage of users with random machine IDs', async () => {

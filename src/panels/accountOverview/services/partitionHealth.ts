@@ -4,17 +4,21 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { type MonitorClient } from '@azure/arm-monitor';
+import { type MetricUnavailableReason } from '../metrics/contracts';
+import { HEALTH_POLICY, OVERVIEW_DEFAULTS } from './healthPolicy';
 import {
+    metricFailureReason,
+    containerFilter,
     classifyUnavailable,
-    DEFAULT_PARTITION_HEADROOM_PCT,
-    DEFAULT_PARTITION_SATURATION_PCT,
-    escapeODataLiteral,
     isHotPartition,
-    lastValue,
+    parseMonitorTimestamp,
+    pickPointValue,
     partitionSaturationStats,
     percentile,
     RANGE_CONFIG,
+    throughputOfferFilter,
     type PartitionSaturationStats,
+    type RangeConfig,
     type TimeRange,
     type UnavailableReason,
 } from './shared';
@@ -33,20 +37,10 @@ import {
 
 export type PartitionDistributionMode = 'ru' | 'storage';
 
-const GIB = 1024 ** 3;
-
 /**
- * Below this size a physical partition is immaterial and never flagged as storage-skewed — a balanced-but-tiny
- * split is not a concern. Mirrors the derived StorageSkewRisk rule's materiality gate so the heatmap and the
- * advisory agree on what counts as skewed storage.
- */
-const STORAGE_SKEW_MIN_BUSIEST_BYTES = 1 * GIB;
-
-/**
- * Partition-distribution thresholds. These mirror the derived-advisory engine so the heatmap's hot flags line up
- * with the HotPartitionRisk / StorageSkewRisk advisories: RU keys on the same p99-saturation signal as CODA DX-006
- * (busiest partition saturated while another has headroom), storage on the same balance ratio as StorageSkewRisk.
- * Sourced from `cosmosDB.accountOverview.advisories.*` (with `partition.topN` for the ranked-list length).
+ * User-configurable partition-distribution thresholds, independent of Derived Advisory policy.
+ * The three Health controls use `cosmosDB.accountOverview.health.*` keys;
+ * `partition.topN` controls only the ranked-list length.
  */
 export interface PartitionThresholds {
     /** RU: a physical partition's p99 (% of provisioned) at or above which it is saturated. */
@@ -62,13 +56,7 @@ export interface PartitionThresholds {
     topN: number;
 }
 
-export const DEFAULT_PARTITION_THRESHOLDS: PartitionThresholds = {
-    // Kept in sync with the derived-advisory saturation/headroom/skew defaults.
-    saturationPercent: DEFAULT_PARTITION_SATURATION_PCT,
-    headroomPercent: DEFAULT_PARTITION_HEADROOM_PCT,
-    skewBalanceRatio: 0.7,
-    topN: 5,
-};
+export const DEFAULT_PARTITION_THRESHOLDS: PartitionThresholds = OVERVIEW_DEFAULTS.partition;
 
 /** Intensity bucket for a heatmap tile; 5 is the hot/`--vscode-errorForeground` level. */
 export type PartitionIntensityLevel = 1 | 2 | 3 | 4 | 5;
@@ -87,11 +75,12 @@ export interface PartitionTile {
 export interface PartitionHealthResult {
     /** False when Azure Monitor exposes no per-partition series for this API/SKU. */
     available: boolean;
-    /** When `available` is false, why: `noData` | `unsupported` | `rbac`. */
-    reason?: UnavailableReason;
+    /** Missing observations, unsupported API, or the actual request failure. */
+    reason?: MetricUnavailableReason;
     mode: PartitionDistributionMode;
     databaseId: string;
-    containerId: string;
+    /** Absent when diagnostics evaluate a shared database offer. */
+    containerId?: string;
     /** All partitions, sorted by descending share/saturation; the ranked list slices `topN`. */
     tiles: PartitionTile[];
     /**
@@ -132,9 +121,10 @@ export function levelFromExcess(excess: number, hot: boolean): PartitionIntensit
 }
 
 /**
- * Folds latest per-partition storage bytes into ranked heatmap tiles with shares, intensity levels, and hot flags.
+ * Folds peak per-partition storage bytes over the chosen window into ranked heatmap tiles with shares, intensity
+ * levels, and hot flags.
  * A partition is flagged when it is materially larger than the coolest sibling (balance ratio below the configured
- * floor) — not on a raw share cutoff — matching the derived StorageSkewRisk rule. Pure.
+ * floor), not on a raw share cutoff. User overrides affect these tiles, not Derived Advisories. Pure.
  */
 export function deriveStorageTiles(
     weights: Map<string, number>,
@@ -150,9 +140,12 @@ export function deriveStorageTiles(
         const value = Math.max(0, weight);
         const sharePercent = total > 0 ? (value / total) * 100 : 0;
         const tileBalance = value > 0 ? coolest / value : 1;
-        const material = value >= STORAGE_SKEW_MIN_BUSIEST_BYTES;
+        const material = value >= HEALTH_POLICY.partition.minBusiestBytes;
         const hot =
-            count >= 2 && material && thresholds.skewBalanceRatio > 0 && tileBalance < thresholds.skewBalanceRatio;
+            count >= HEALTH_POLICY.partition.minPartitions &&
+            material &&
+            thresholds.skewBalanceRatio > 0 &&
+            tileBalance < thresholds.skewBalanceRatio;
         const excess =
             thresholds.skewBalanceRatio > 0 && thresholds.skewBalanceRatio < 1
                 ? (1 - tileBalance) / (1 - thresholds.skewBalanceRatio)
@@ -217,11 +210,11 @@ export function deriveSkewScore(matrix: Map<string, Map<number, number>>): numbe
     return worst * 100;
 }
 
-/** Computes each partition's p99 over the window from a `partitionId → (ts → value)` matrix. */
-function p99Matrix(matrix: Map<string, Map<number, number>>): Map<string, number> {
+/** Computes the requested percentile per partition over a `partitionId → (ts → value)` matrix. */
+function partitionPercentiles(matrix: Map<string, Map<number, number>>, percentileRank: number): Map<string, number> {
     const p99s = new Map<string, number>();
     for (const [partitionId, series] of matrix) {
-        const p99 = percentile([...series.values()], 99);
+        const p99 = percentile([...series.values()], percentileRank);
         if (p99 !== undefined) {
             p99s.set(partitionId, p99);
         }
@@ -233,6 +226,7 @@ function p99Matrix(matrix: Map<string, Map<number, number>>): Map<string, number
  * Fetches physical-partition RU or storage distribution for a single container
  * and folds it into heatmap tiles, a skew score, and hot-partition flags. Any
  * Monitor failure or empty dimension resolves to `available: false`.
+ * Diagnostic callers supply `config`; chart callers keep the time-range preset.
  */
 export async function getPartitionHealth(
     client: MonitorClient,
@@ -240,11 +234,12 @@ export async function getPartitionHealth(
     mode: PartitionDistributionMode,
     timeRange: TimeRange,
     databaseId: string,
-    containerId: string,
+    containerId: string | undefined,
     thresholds: PartitionThresholds,
+    config: RangeConfig = RANGE_CONFIG[timeRange],
+    percentileRank: number = HEALTH_POLICY.partition.percentile,
 ): Promise<PartitionHealthResult> {
     const generatedAt = Date.now();
-    const config = RANGE_CONFIG[timeRange];
     const timespan = `${new Date(generatedAt - config.windowMs).toISOString()}/${new Date(generatedAt).toISOString()}`;
 
     const empty: PartitionHealthResult = {
@@ -274,12 +269,15 @@ export async function getPartitionHealth(
                 containerId,
             );
         } catch (error) {
-            return { ...empty, reason: classifyUnavailable(error) };
+            return { ...empty, reason: metricFailureReason(error) };
         }
         if (matrix.size === 0) {
             return { ...empty, reason: 'noData' };
         }
-        const { tiles, stats, hotPartition } = deriveRuSaturationTiles(p99Matrix(matrix), thresholds);
+        const { tiles, stats, hotPartition } = deriveRuSaturationTiles(
+            partitionPercentiles(matrix, percentileRank),
+            thresholds,
+        );
         return {
             available: true,
             mode,
@@ -310,17 +308,16 @@ export async function getPartitionHealth(
             containerId,
         );
     } catch (error) {
-        return { ...empty, reason: classifyUnavailable(error) };
+        return { ...empty, reason: metricFailureReason(error) };
     }
     if (matrix.size === 0) {
         return { ...empty, reason: 'noData' };
     }
-    // Storage is effectively static across the window; rank by the latest reported size.
+    // Rank storage by each partition's peak reported size over the chosen window so the heatmap matches the detector.
     const weights = new Map<string, number>();
     for (const [partitionId, series] of matrix) {
-        const latest = lastValue(series);
-        if (latest !== undefined) {
-            weights.set(partitionId, latest);
+        if (series.size > 0) {
+            weights.set(partitionId, Math.max(...series.values()));
         }
     }
     if (weights.size === 0) {
@@ -377,6 +374,7 @@ export interface PartitionStorageResult {
  * derived-advisory engine can fit a growth trajectory per partition and gauge each
  * partition's proximity to the 50 GiB split ceiling. Any Monitor failure or empty
  * dimension resolves to `available: false`.
+ * Diagnostic callers supply `config`; chart callers keep the time-range preset.
  */
 export async function getPartitionStorageSeries(
     client: MonitorClient,
@@ -384,9 +382,9 @@ export async function getPartitionStorageSeries(
     timeRange: TimeRange,
     databaseId: string,
     containerId: string,
+    config: RangeConfig = RANGE_CONFIG[timeRange],
 ): Promise<PartitionStorageResult> {
     const generatedAt = Date.now();
-    const config = RANGE_CONFIG[timeRange];
     const timespan = `${new Date(generatedAt - config.windowMs).toISOString()}/${new Date(generatedAt).toISOString()}`;
 
     const empty: PartitionStorageResult = {
@@ -439,9 +437,13 @@ async function queryPartitionSplitSeries(
     timespan: string,
     interval: string,
     databaseId: string,
-    containerId: string,
+    containerId: string | undefined,
 ): Promise<Map<string, Map<number, number>>> {
-    const filter = `DatabaseName eq '${escapeODataLiteral(databaseId)}' and CollectionName eq '${escapeODataLiteral(containerId)}' and ${dimension} eq '*'`;
+    const scope =
+        metricName === 'NormalizedRUConsumption'
+            ? throughputOfferFilter(databaseId, containerId)
+            : containerFilter(databaseId, containerId);
+    const filter = `${scope} and ${dimension} eq '*'`;
     const response = await client.metrics.list(resourceUri, {
         metricnames: metricName,
         aggregation: 'Maximum',
@@ -453,6 +455,9 @@ async function queryPartitionSplitSeries(
     const dimensionKey = dimension.toLowerCase();
     const byPartition = new Map<string, Map<number, number>>();
     for (const metric of response.value ?? []) {
+        if (metric.errorCode && metric.errorCode !== 'Success') {
+            throw new Error(metric.errorMessage ?? metric.errorCode);
+        }
         for (const series of metric.timeseries ?? []) {
             const partitionId = series.metadatavalues?.find(
                 (m) => m.name?.value?.toLowerCase() === dimensionKey,
@@ -462,11 +467,16 @@ async function queryPartitionSplitSeries(
             }
             const buckets = byPartition.get(partitionId) ?? new Map<number, number>();
             for (const point of series.data ?? []) {
-                if (point.maximum === undefined) {
+                const value = pickPointValue(point, 'Maximum');
+                if (value === undefined) {
                     continue;
                 }
-                const ts = new Date(point.timeStamp).getTime();
-                buckets.set(ts, Math.max(buckets.get(ts) ?? 0, point.maximum));
+                const ts = parseMonitorTimestamp(point.timeStamp);
+                if (ts === undefined) {
+                    continue;
+                }
+                const prev = buckets.get(ts);
+                buckets.set(ts, prev === undefined ? value : Math.max(prev, value));
             }
             byPartition.set(partitionId, buckets);
         }

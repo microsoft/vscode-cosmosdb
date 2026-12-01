@@ -12,12 +12,20 @@
  * into the webview bundle.
  */
 
-export type { AccountOverviewAppRouter, DocumentAppRouter, QueryEditorAppRouter } from '../../panels/trpc/appRouter';
 export type {
+    AccountOverviewAppRouter,
+    DataModelingAppRouter,
+    DocumentAppRouter,
+    QueryEditorAppRouter,
+} from '../../panels/trpc/appRouter';
+export type {
+    AccountHealthResult,
     AccountHealthSignals,
     AlertItem,
+    AlertMonitorCondition,
     AlertSeverity,
     AlertsResult,
+    ActiveAlertSummary,
     AlertTimeRange,
     ContainerMetrics,
     DerivedAdvisoriesResult,
@@ -42,10 +50,27 @@ export type {
 } from '../../panels/accountOverview/services';
 export type {
     MetricAggregation,
+    MetricApplicability,
+    MetricInapplicabilityReason,
     MetricKey,
     MetricPoint,
     MetricSeriesResult,
     MetricUnit,
+    MetricUnavailableReason,
 } from '../../panels/accountOverview/metrics/contracts';
+export { type StorageMeasurement, type StorageObservation } from '../../panels/accountOverview/metrics/storage';
 export type { InventoryContainerRow, ThroughputMode } from '../../panels/trpc/routers/accountOverviewRouter';
+export type {
+    CandidateAssessment,
+    ContainerRecommendation,
+    DataModelingEvent,
+    DocumentIdStrategy,
+    HotPartitionRisk,
+    PartitionKeyRecommendation,
+    PkCandidate,
+    QueryRoute,
+    QueryRouting,
+} from '../../panels/trpc/routers/dataModelingEventsRouter';
 export type { QueryEditorEvent } from '../../panels/trpc/routers/queryEditorEventsRouter';
+export type { AccountOverviewNavigation, AccountOverviewTarget } from '../../panels/accountOverview/navigation';
+export type { AccountActionInput, AccountActionResult } from '../../panels/accountOverview/accountActions';

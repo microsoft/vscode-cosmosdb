@@ -16,11 +16,10 @@ import {
 } from '@azure/cosmos';
 import { callWithTelemetryAndErrorHandling, type IActionContext } from '@microsoft/vscode-azext-utils';
 import * as l10n from '@vscode/l10n';
-import * as crypto from 'crypto';
 import * as vscode from 'vscode';
 import { ext } from '../../extensionVariables';
 import { extractPartitionKey } from '../../utils/document';
-import { getCosmosDBKeyCredential } from '../CosmosDBCredential';
+import { maskConnectionTelemetry } from '../maskConnectionTelemetry';
 import { type NoSqlQueryConnection } from '../NoSqlQueryConnection';
 import { resolveEffectivePriorityLevel } from '../priorityLevel';
 import { type CosmosDBRecord, type CosmosDBRecordIdentifier } from '../types/queryResult';
@@ -89,6 +88,7 @@ export async function getPartitionKey(
     }
 
     return callWithTelemetryAndErrorHandling('cosmosDB.nosql.document.getPartitionKey', async (context) => {
+        maskConnectionTelemetry(context, connection);
         context.errorHandling.rethrow = true;
 
         const containerDef = await withContainer(connection, (c) => c.read());
@@ -146,15 +146,12 @@ export async function buildNewDocumentTemplate(
 // ─── Telemetry ──────────────────────────────────────────────────────────────
 
 /**
- * Set telemetry properties for masking and identification of document operations.
+ * Mask sensitive connection values for document operations; no file contents, paths, or names are emitted.
  */
 export function setDocumentTelemetryProperties(context: IActionContext, connection: NoSqlQueryConnection): void {
-    const masterKey = getCosmosDBKeyCredential(connection.credentials)?.key ?? '';
-    context.valuesToMask.push(masterKey, connection.endpoint, connection.databaseId, connection.containerId);
+    maskConnectionTelemetry(context, connection);
     context.errorHandling.suppressDisplay = true;
     context.errorHandling.suppressReportIssue = true;
-    context.telemetry.properties.databaseId = crypto.createHash('sha256').update(connection.databaseId).digest('hex');
-    context.telemetry.properties.containerId = crypto.createHash('sha256').update(connection.containerId).digest('hex');
 }
 
 // ─── Standalone utility functions for document operations ───────────────────
@@ -450,14 +447,11 @@ async function processBulkDeleteBatch(connection: NoSqlQueryConnection, ids: Doc
         const promises: Promise<Array<BulkOperationResult & { documentId: DocumentId }>>[] = [];
         while (ids.length > 0 && !abortSignal.aborted) {
             const chunk = ids.splice(0, BULK_DELETE_LIMIT);
-            const operations = chunk.map(
-                (d): DeleteOperationInput => ({
-                    id: d.id,
-                    partitionKey:
-                        Array.isArray(d.partitionKey) && d.partitionKey.length === 0 ? undefined : d.partitionKey,
-                    operationType: BulkOperationType.Delete,
-                }),
-            );
+            const operations = chunk.map((d): DeleteOperationInput => ({
+                id: d.id,
+                partitionKey: Array.isArray(d.partitionKey) && d.partitionKey.length === 0 ? undefined : d.partitionKey,
+                operationType: BulkOperationType.Delete,
+            }));
             promises.push(
                 container.items
                     .executeBulkOperations(operations, { abortSignal, priorityLevel })

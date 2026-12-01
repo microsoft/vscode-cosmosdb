@@ -3,16 +3,27 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { Link, makeStyles, Spinner, Text, tokens } from '@fluentui/react-components';
+import {
+    Badge,
+    type BadgeProps,
+    Card,
+    Link,
+    makeStyles,
+    Spinner,
+    Text,
+    tokens,
+    typographyStyles,
+} from '@fluentui/react-components';
+import { Open16Regular } from '@fluentui/react-icons';
 import * as l10n from '@vscode/l10n';
-import { type ReactNode } from 'react';
+import { type ReactNode, useId } from 'react';
 import { type RecommendationImpact, type RecommendationItem, type RecommendationsResult } from '../../api/types';
-import { EmptyState, Pill, type PillTone, useDashboardActions } from './DashboardChrome';
+import { EmptyState, useDashboardActions } from './DashboardChrome';
 
-const IMPACT_TONE: Record<RecommendationImpact, PillTone> = {
+const IMPACT_TONE: Record<RecommendationImpact, BadgeProps['color']> = {
     High: 'warning',
-    Medium: 'info',
-    Low: 'neutral',
+    Medium: 'informative',
+    Low: 'subtle',
 };
 
 const useStyles = makeStyles({
@@ -27,13 +38,9 @@ const useStyles = makeStyles({
         gap: tokens.spacingVerticalS,
     },
     item: {
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '2px',
-        padding: tokens.spacingHorizontalM,
-        borderRadius: tokens.borderRadiusMedium,
-        border: '1px solid var(--vscode-widget-border, var(--vscode-panel-border))',
-        backgroundColor: 'var(--vscode-editor-background)',
+        gap: tokens.spacingVerticalXXS,
+        minWidth: 0,
+        overflow: 'visible',
     },
     titleRow: {
         display: 'flex',
@@ -42,29 +49,35 @@ const useStyles = makeStyles({
         flexWrap: 'wrap',
     },
     category: {
-        fontSize: tokens.fontSizeBase100,
-        textTransform: 'uppercase',
-        letterSpacing: '0.04em',
-        color: 'var(--vscode-descriptionForeground)',
+        ...typographyStyles.caption1,
+        color: tokens.colorNeutralForeground2,
     },
     problem: {
-        fontWeight: tokens.fontWeightSemibold,
+        ...typographyStyles.body1Strong,
     },
     solution: {
-        fontSize: tokens.fontSizeBase200,
-        color: 'var(--vscode-foreground)',
+        ...typographyStyles.body1,
+        color: tokens.colorNeutralForeground1,
     },
     benefit: {
-        fontSize: tokens.fontSizeBase200,
-        color: 'var(--vscode-descriptionForeground)',
+        ...typographyStyles.body1,
+        color: tokens.colorNeutralForeground2,
     },
     link: {
-        fontSize: tokens.fontSizeBase200,
+        ...typographyStyles.body1,
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: tokens.spacingHorizontalXS,
+    },
+    actions: {
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: tokens.spacingHorizontalM,
     },
     emptyState: {
         padding: tokens.spacingVerticalL,
         textAlign: 'center',
-        color: 'var(--vscode-descriptionForeground)',
+        color: tokens.colorNeutralForeground2,
     },
     loading: {
         display: 'flex',
@@ -86,37 +99,65 @@ function impactLabel(impact: RecommendationImpact): string {
 
 const RecommendationRow = ({
     recommendation,
-    onLearnMore,
+    onOpenUrl,
 }: {
     recommendation: RecommendationItem;
-    onLearnMore: (recommendation: RecommendationItem) => void;
+    onOpenUrl: (url: string) => void;
 }) => {
     const styles = useStyles();
+    const problemId = useId();
+    const { reportEvent } = useDashboardActions();
+    const { portalUrl, learnMoreLink } = recommendation;
+    const handleLinkClick = () => {
+        reportEvent('recommendationClicked', { source: 'advisor', impact: recommendation.impact });
+    };
+
     return (
-        <div className={styles.item}>
+        <Card className={styles.item} appearance="outline" focusMode="off">
             <div className={styles.titleRow}>
-                <Pill tone={IMPACT_TONE[recommendation.impact]}>{impactLabel(recommendation.impact)}</Pill>
+                <Badge appearance="outline" shape="circular" color={IMPACT_TONE[recommendation.impact]}>
+                    {impactLabel(recommendation.impact)}
+                </Badge>
                 <Text className={styles.category}>{recommendation.category}</Text>
             </div>
-            <Text className={styles.problem}>{recommendation.problem}</Text>
+            <Text id={problemId} className={styles.problem}>
+                {recommendation.problem}
+            </Text>
             {recommendation.solution && <Text className={styles.solution}>{recommendation.solution}</Text>}
             {recommendation.potentialBenefit && (
                 <Text className={styles.benefit}>
                     {l10n.t('Potential benefit: {benefit}', { benefit: recommendation.potentialBenefit })}
                 </Text>
             )}
-            {recommendation.learnMoreLink && (
-                <Link
-                    className={styles.link}
-                    as="button"
-                    onClick={() => {
-                        onLearnMore(recommendation);
-                    }}
-                >
-                    {l10n.t('Learn more')}
-                </Link>
+            {(portalUrl || learnMoreLink) && (
+                <div className={styles.actions}>
+                    {portalUrl && (
+                        <Link
+                            className={styles.link}
+                            href={portalUrl}
+                            aria-describedby={problemId}
+                            onClick={handleLinkClick}
+                        >
+                            <Open16Regular aria-hidden />
+                            {l10n.t('View in Azure portal')}
+                        </Link>
+                    )}
+                    {learnMoreLink && (
+                        <Link
+                            className={styles.link}
+                            as="button"
+                            aria-describedby={problemId}
+                            onClick={() => {
+                                handleLinkClick();
+                                onOpenUrl(learnMoreLink);
+                            }}
+                        >
+                            {l10n.t('Learn more')}
+                        </Link>
+                    )}
+                </div>
             )}
-        </div>
+        </Card>
     );
 };
 
@@ -130,14 +171,6 @@ export const Recommendations = ({
     onOpenUrl: (url: string) => void;
 }) => {
     const styles = useStyles();
-    const { reportEvent } = useDashboardActions();
-
-    const handleLearnMore = (recommendation: RecommendationItem) => {
-        reportEvent('recommendationClicked', { source: 'advisor', impact: recommendation.impact });
-        if (recommendation.learnMoreLink) {
-            onOpenUrl(recommendation.learnMoreLink);
-        }
-    };
 
     let body: ReactNode;
     if (loading && !result) {
@@ -154,7 +187,7 @@ export const Recommendations = ({
         body = (
             <div className={styles.list}>
                 {result.recommendations.map((rec) => (
-                    <RecommendationRow key={rec.id} recommendation={rec} onLearnMore={handleLearnMore} />
+                    <RecommendationRow key={rec.id} recommendation={rec} onOpenUrl={onOpenUrl} />
                 ))}
             </div>
         );

@@ -2,8 +2,8 @@
 
 ## Overview
 
-The language service detects identifiers that look like misspelled SQL
-keywords and emits **warnings** (not errors). For example, `SELECT * FORM c`
+The language service detects identifiers that look like misspelled
+query keywords and emits **warnings** (not errors). For example, `SELECT * FORM c`
 produces a warning: _"Did you mean 'FROM'? 'FORM' looks like a typo."_
 
 This is implemented as a **post-lex token scan**, not an AST walk, because
@@ -61,7 +61,7 @@ LIMIT, OFFSET, HAVING, VALUE, BETWEEN, EXISTS
 ### Direct API
 
 ```typescript
-import { detectTypos } from '@cosmosdb/nosql-language-service';
+import { detectTypos } from '@azure/cosmosdb-nosql-language-service';
 
 const warnings = detectTypos('SELECT * FORM c');
 // [{ typed: 'FORM', suggestion: 'FROM', range: {...}, message: '...' }]

@@ -1,10 +1,17 @@
 # Webview e2e tests (Playwright + real VS Code)
 
 End-to-end tests that drive the React webviews under `src/webviews/` **inside
-a real, downloaded VS Code instance**. We do _not_ assert against the VS Code
-shell (tree view, status bar, settings UI) — that's the job of the
+a real, downloaded VS Code instance**. The localization regression also switches the workbench display language
+and verifies the locale after restarting its isolated profile. Other VS Code
+shell assertions (tree view, status bar, settings UI) belong to the
 Extension-Host integration tests next door under
 [`test/`](../) (run via `npm run test`).
+
+The suite also includes [proxy/TLS tests](specs/proxy.spec.ts), run locally and in the E2E CI workflow.
+They reuse the downloaded VS Code executable but launch isolated profiles through the
+[proxy launcher](../../scripts/test-proxy.mjs). See
+[Testing proxy routing locally](../../docs/test-configuration.md#testing-proxy-routing-locally) for prerequisites
+and standalone commands. Launcher output is attached to the Playwright report.
 
 The scaffold borrows heavily from the sibling `vs-code-postgresql` project's
 `test/e2e/` setup. We kept the patterns that pay off immediately and skipped
@@ -45,9 +52,68 @@ that worker. With per-test launch (the naive approach), a 10-test file would
 pay ~50 s of startup overhead; with worker scope it's ~5 s total.
 
 The consequence: tests **must reset editor state in their own `afterEach`**.
+The fixture-lifecycle spec intentionally exits VS Code before worker teardown and
+waits for the launched process's `exit` event, not ElectronApplication's `close`.
+It disables window-dependent automatic fixtures because no live window remains.
+Helpers can retain inherited stdio after exit; worker teardown releases those pipes
+before waiting for `close`. An exited process's PID is not used for process-tree cleanup.
+The child-process handle is captured after each Electron launch, including display-language
+restarts, because Playwright's process lookup may become unavailable before its `close` event arrives.
+Lifecycle regressions invalidate that lookup before teardown for both an exited application
+and a running application after a display-language restart.
 Use `closeAllEditorTabs(vscodeWindow)` from `fixtures/webviewHelpers.ts`.
+This helper focuses the workbench before opening the command palette, accepts the
+matching focused command with Enter rather than clicking a moving result, and waits
+for each editor to close. Cleanup failures fail the test rather than silently
+leaving a panel for the next test. Tests that resize the window must also restore
+the original viewport in `finally`.
+Use `resizeWindowViewport(vscodeApp, vscodeWindow, size)` for migration responsive
+checks: it resizes the native Electron window and waits for both the workbench
+and visible nested webview viewports to match their containing frames.
+Do not use `page.setViewportSize()` here; CDP device-metric overrides can leave
+the embedded webview and native window with mismatched input coordinates.
+
+Migration tests attach captured mock prompts and the webview accessibility tree
+before cleanup on failure. When simulating a fast agent, wait for the UI to
+observe the running state before writing completion: prompt capture happens
+before the launch-state update reaches the webview.
+`MigrationPage.completeSkillRun()` waits for both the running state and the
+completion update before the test can launch the next phase.
+Tests that finish by starting a run must also wait for its active control to render
+before teardown. Prompt capture alone can precede that render, causing count-based
+cleanup to miss the run. Reseeding the project on disk does not clear the workspace's
+in-memory run tracker, so the next test would inherit the active state.
+Focus-retention checks establish keyboard focus before activating a control, then
+assert that focus remains on it after the action.
+Diagnostic disclosure checks use keyboard activation so nested-webview scrolling
+during expansion cannot move the header away from a captured pointer location.
+
+During a test, use `closeEditorTab(vscodeWindow, name)` to close a specific tab rather than whichever editor has focus.
+This helper requires a unique matching tab and waits for that tab to disappear; failures are not swallowed.
+Query Editor flows use `QueryEditorPage.closeDocumentPanel(documentId)`, which also waits for the result table to be visible.
+Tests that close a document by ID must select that document explicitly rather than assume unordered query result positions.
+Tab-closing regressions should run with and without the emulator: connecting renames the Query Editor tab.
+
+The activation handshake waits for the contributed Azure activity-bar entry before opening it, then waits for
+the Cosmos DB Accounts tree item. It does not use the command palette during startup: before extension registration
+finishes, a search for `View: Show Azure` can offer unrelated commands instead.
+If the tree item never appears, the report includes an `activation-failure` screenshot.
+The handshake leaves an already selected, visible Azure sidebar open rather than toggling it closed.
+This matters after a display-language restart, when VS Code restores the previous sidebar.
+The activation regressions explicitly request a visible primary sidebar before each test,
+then cover both an already open sidebar and reopening a hidden one.
+
+Webview open helpers ignore hidden retained frames and wait for a mounted Fluent provider,
+not just a child under `#root` (which includes the static HTML loader).
+Migration open helpers also wait for the preflight section, which renders only after project hydration.
+Scroll-preservation assertions wait for keyboard scrolling's `scrollend` event before
+capturing a position, so an ongoing native animation cannot invalidate the comparison.
 
 ## Running
+
+CI preserves successful exit status when tests pass on retry, but lists flaky tests with their project,
+source location, and attempt count in the job summary and the existing E2E PR comment.
+The JSON report is uploaded alongside the HTML report and failure artifacts for diagnosis.
 
 ```bash
 # Run all e2e specs (auto-builds dist/ if stale, starts the emulator,
@@ -61,9 +127,26 @@ npm run e2e:coverage:query-editor
 # Author / debug
 npm run e2e:ui         # Playwright's UI mode — step through tests, time-travel
 npm run e2e:debug      # Playwright Inspector — pause + step + REPL at each action
+
+# Stress the complete offline migration suite without masking flakes with retries.
+# Keep the full file selected so cross-test state leaks remain observable.
+COSMOSDB_E2E_SKIP_EMULATOR=1 COSMOSDB_E2E_SCREENSHOT=trace-on-failure \
+  npm run e2e -- test/e2e/specs/migration.spec.ts --repeat-each=20 --retries=0 --workers=1
 ```
 
-> **Auto-build:** `globalSetup` compares mtimes of `package.json` + `src/`
+To verify the Data Modeler's native **Add container** input, including invalid Enter submissions, valid correction,
+and Escape cancellation, run the following in PowerShell (no emulator required):
+
+```powershell
+$env:COSMOSDB_E2E_SKIP_EMULATOR = '1'
+npm run e2e -- data-modeler-container-name.spec.ts
+```
+
+This regression drives the actual webview-to-host request and VS Code input box, rather than mocking input events.
+For manual verification, restart the Extension Development Host after rebuilding: `npm run build` only type-checks,
+and even a refreshed Vite bundle does not replace code already loaded by a running extension host.
+
+> **Auto-build:** `globalSetup` compares mtimes of the manifests, Vite configs, `src/`, and `l10n/`
 > against `dist/main.mjs` and `dist/package.json` and runs `npm run vite-prod`
 > automatically when they're out of sync. Set `COSMOSDB_E2E_SKIP_BUILD=1` to
 > bypass the check (useful when iterating on test code only).
@@ -79,8 +162,39 @@ npm run e2e:debug      # Playwright Inspector — pause + step + REPL at each ac
 
 The first run also downloads the `stable` VS Code build into `.vscode-test/`
 (via [`@vscode/test-electron`](https://github.com/microsoft/vscode-test)) and
-installs `ms-azuretools.vscode-azureresourcegroups` into a dedicated
+installs `ms-azuretools.vscode-azureresourcegroups` and the official German/Japanese language packs into a dedicated
 extensions directory at `.vscode-test/e2e-extensions/`. Both are cached.
+
+## Display-language regression
+
+`queryEditor-localization.spec.ts` runs in the `localization-de` and `localization-ja` projects.
+Every worker starts with `--locale=en`, regardless of the host system's language.
+The `default` project keeps that English UI for the other specs, except the lifecycle restart
+regression, which explicitly requests German.
+Each localized worker then selects **Configure Display Language**, chooses **Deutsch** or **日本語**,
+and confirms **Restart**. VS Code writes its own locale preference and exits; Playwright launches the replacement
+process with the same isolated profile and no `--locale` override.
+The restart waits for process exit and releases inherited stdio through the normal cleanup
+before waiting for Electron's `close` event and launching the replacement.
+The fixture reopens the command palette while waiting for **Configure Display Language** to be registered,
+so a palette opened during startup cannot remain stuck on stale search results.
+Only Electron's detached auto-relaunch is suppressed so Playwright can retain control of the new process.
+Neither VS Code's language preference nor the extension's translation bundles are injected or mocked.
+Before opening Query Editor, the localized specs resize the native Electron window to a 1920 × 1200 content area
+so Save/Open stay visible in the toolbar rather than moving into its overflow menu on narrow displays.
+
+The test verifies the restarted workbench's language, opens the real Query Editor webview, and checks
+the translated Run, Save, and Open controls, including Save's visible text and accessible name.
+It also rejects English fallback labels for those controls. No emulator or Azure sign-in is required.
+Profiles and workspaces are disposable; the developer's VS Code language and installed extensions are untouched.
+
+```powershell
+$env:COSMOSDB_E2E_SKIP_EMULATOR = '1'
+npm run e2e -- queryEditor-localization.spec.ts
+
+# Run just one language.
+npm run e2e -- queryEditor-localization.spec.ts --project=localization-ja
+```
 
 ## Layout
 
@@ -209,7 +323,10 @@ Conventions every Query Editor spec follows:
 - **`queryEditor-tree-open.spec.ts`** is the only tree-driven spec: it expands the
   attached emulator in the Cosmos DB Workspaces tree and invokes the production
   "Open Query Editor" container action. Keep tree navigation out of the other
-  specs (it is slower and more brittle than the command shortcut).
+  specs (it is slower and more brittle than the command shortcut). The test profile
+  uses `window.menuStyle: custom` so context menus are inspectable on macOS as well.
+- **selected-query execution** uses platform-specific Monaco navigation keys so
+  the requested query line is selected on macOS, Windows, and Linux.
 - **`queryEditor-crud.spec.ts`** is **self-contained**: it creates its OWN
   document with a unique id, queries for exactly that document, then deletes it —
   so it never mutates the shared seed data. Document content is set via the OS

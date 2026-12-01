@@ -3,12 +3,32 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { Button, Link, makeStyles, mergeClasses, Spinner, Text, tokens } from '@fluentui/react-components';
+import {
+    Badge,
+    type BadgeProps,
+    Card,
+    Link,
+    makeStyles,
+    Spinner,
+    Text,
+    tokens,
+    Toolbar,
+    ToolbarToggleButton,
+    typographyStyles,
+    useAnnounce,
+} from '@fluentui/react-components';
 import { Open16Regular } from '@fluentui/react-icons';
 import * as l10n from '@vscode/l10n';
-import { type ReactNode } from 'react';
-import { type AlertItem, type AlertSeverity, type AlertsResult, type AlertTimeRange } from '../../api/types';
-import { EmptyState, Pill, type PillTone, useDashboardActions } from './DashboardChrome';
+import { type ReactNode, useEffect, useRef } from 'react';
+import {
+    type ActiveAlertSummary,
+    type AlertItem,
+    type AlertMonitorCondition,
+    type AlertSeverity,
+    type AlertsResult,
+    type AlertTimeRange,
+} from '../../api/types';
+import { EmptyState, useDashboardActions } from './DashboardChrome';
 
 /**
  * Localized labels for each alert time-range. Keyed by {@link AlertTimeRange} so the
@@ -25,10 +45,16 @@ const TIME_RANGE_LABELS: Record<AlertTimeRange, string> = {
 /** Render order for the time-range filter buttons. */
 const TIME_RANGES = Object.keys(TIME_RANGE_LABELS) as AlertTimeRange[];
 
-const SEVERITY_TONE: Record<AlertSeverity, PillTone> = {
+const CONDITION_LABELS: Record<AlertMonitorCondition, string> = {
+    Fired: l10n.t('Active'),
+    Resolved: l10n.t('Resolved'),
+};
+const MONITOR_CONDITIONS = Object.keys(CONDITION_LABELS) as AlertMonitorCondition[];
+
+const SEVERITY_TONE: Record<AlertSeverity, BadgeProps['color']> = {
     Critical: 'danger',
     Warning: 'warning',
-    Informational: 'neutral',
+    Informational: 'subtle',
 };
 
 const useStyles = makeStyles({
@@ -38,8 +64,6 @@ const useStyles = makeStyles({
         gap: tokens.spacingVerticalM,
     },
     filters: {
-        display: 'flex',
-        gap: tokens.spacingHorizontalXS,
         flexWrap: 'wrap',
     },
     list: {
@@ -48,43 +72,37 @@ const useStyles = makeStyles({
         gap: tokens.spacingVerticalS,
     },
     item: {
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '2px',
-        padding: tokens.spacingHorizontalM,
-        borderRadius: tokens.borderRadiusMedium,
-        border: '1px solid var(--vscode-widget-border, var(--vscode-panel-border))',
-        backgroundColor: 'var(--vscode-editor-background)',
-    },
-    itemInformational: {
-        opacity: 0.75,
+        gap: tokens.spacingVerticalXXS,
+        minWidth: 0,
+        overflow: 'visible',
     },
     titleRow: {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
         gap: tokens.spacingHorizontalS,
+        flexWrap: 'wrap',
     },
     title: {
-        fontWeight: tokens.fontWeightSemibold,
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        whiteSpace: 'nowrap',
+        ...typographyStyles.body1Strong,
+        overflowWrap: 'anywhere',
+        minWidth: 0,
     },
     meta: {
-        fontSize: tokens.fontSizeBase200,
-        color: 'var(--vscode-descriptionForeground)',
+        ...typographyStyles.caption1,
+        color: tokens.colorNeutralForeground2,
+        overflowWrap: 'anywhere',
     },
     link: {
-        fontSize: tokens.fontSizeBase200,
+        ...typographyStyles.body1,
         display: 'inline-flex',
         alignItems: 'center',
-        gap: '4px',
+        gap: tokens.spacingHorizontalXS,
     },
     emptyState: {
         padding: tokens.spacingVerticalL,
         textAlign: 'center',
-        color: 'var(--vscode-descriptionForeground)',
+        color: tokens.colorNeutralForeground2,
     },
     loading: {
         display: 'flex',
@@ -123,12 +141,12 @@ const AlertRow = ({ alert, onOpenUrl }: { alert: AlertItem; onOpenUrl: (url: str
     const styles = useStyles();
     const started = formatStartedAt(alert.startedAt);
     return (
-        <div className={mergeClasses(styles.item, alert.severity === 'Informational' && styles.itemInformational)}>
+        <Card className={styles.item} appearance="outline" focusMode="off">
             <div className={styles.titleRow}>
-                <Text className={styles.title} title={alert.name}>
-                    {alert.name}
-                </Text>
-                <Pill tone={SEVERITY_TONE[alert.severity]}>{severityLabel(alert.severity)}</Pill>
+                <Text className={styles.title}>{alert.name}</Text>
+                <Badge appearance="outline" shape="circular" color={SEVERITY_TONE[alert.severity]}>
+                    {severityLabel(alert.severity)}
+                </Badge>
             </div>
             {(alert.alertRule || started) && (
                 <Text className={styles.meta}>{[alert.alertRule, started].filter(Boolean).join(' · ')}</Text>
@@ -137,30 +155,86 @@ const AlertRow = ({ alert, onOpenUrl }: { alert: AlertItem; onOpenUrl: (url: str
                 className={styles.link}
                 as="button"
                 onClick={() => onOpenUrl(alert.portalUrl)}
-                aria-label={l10n.t('View alert {name} in the Azure portal', { name: alert.name })}
+                aria-description={l10n.t('View alert {name} in the Azure portal', { name: alert.name })}
             >
-                <Open16Regular />
+                <Open16Regular aria-hidden />
                 {l10n.t('View in Azure portal')}
             </Link>
-        </div>
+        </Card>
     );
 };
 
 export const ActiveAlerts = ({
     result,
+    portalUrl,
+    activeSummary,
+    activeSummaryLoading = false,
+    activeSummaryUnavailable = false,
     loading,
     timeRange,
+    monitorCondition,
     onTimeRangeChange,
+    onMonitorConditionChange,
     onOpenUrl,
+    active = true,
 }: {
     result?: AlertsResult;
+    portalUrl?: string;
+    activeSummary?: ActiveAlertSummary;
+    activeSummaryLoading?: boolean;
+    activeSummaryUnavailable?: boolean;
     loading: boolean;
     timeRange: AlertTimeRange;
+    monitorCondition: AlertMonitorCondition;
     onTimeRangeChange: (range: AlertTimeRange) => void;
+    onMonitorConditionChange: (condition: AlertMonitorCondition) => void;
     onOpenUrl: (url: string) => void;
+    active?: boolean;
 }) => {
     const styles = useStyles();
     const { reportEvent } = useDashboardActions();
+    const { announce } = useAnnounce();
+    const pendingFilter = useRef<{ timeRange: AlertTimeRange; monitorCondition: AlertMonitorCondition } | undefined>(
+        undefined,
+    );
+    const periodCounts =
+        activeSummary?.available && !activeSummaryLoading && !activeSummaryUnavailable
+            ? activeSummary.periodCounts
+            : undefined;
+
+    useEffect(() => {
+        if (!active) {
+            pendingFilter.current = undefined;
+        }
+        if (
+            loading ||
+            activeSummaryLoading ||
+            !pendingFilter.current ||
+            result?.timeRange !== pendingFilter.current.timeRange ||
+            result?.monitorCondition !== pendingFilter.current.monitorCondition
+        ) {
+            return;
+        }
+        pendingFilter.current = undefined;
+        announce(
+            result.available
+                ? periodCounts
+                    ? result.monitorCondition === 'Fired'
+                        ? l10n.t('Active alerts in the selected window: {count}', {
+                              count: periodCounts[result.timeRange].Fired,
+                          })
+                        : l10n.t('Resolved alerts in the selected window: {count}', {
+                              count: periodCounts[result.timeRange].Resolved,
+                          })
+                    : result.monitorCondition === 'Fired'
+                      ? l10n.t('The active alert count is unavailable for the selected window.')
+                      : l10n.t('The resolved alert count is unavailable for the selected window.')
+                : result.monitorCondition === 'Fired'
+                  ? l10n.t('Active alerts could not be loaded for the selected window.')
+                  : l10n.t('Resolved alerts could not be loaded for the selected window.'),
+            { polite: true },
+        );
+    }, [active, loading, activeSummaryLoading, periodCounts, result, announce]);
 
     const openAlert = (url: string) => {
         reportEvent('deepLinkFollowed', { target: 'portal' });
@@ -168,32 +242,61 @@ export const ActiveAlerts = ({
     };
 
     const filters = (
-        <div className={styles.filters} role="toolbar" aria-label={l10n.t('Alert time range')}>
+        <Toolbar
+            className={styles.filters}
+            size="small"
+            aria-label={l10n.t('Alert time range')}
+            checkedValues={{ timeRange: [timeRange] }}
+        >
             {TIME_RANGES.map((range) => (
-                <Button
+                <ToolbarToggleButton
                     key={range}
-                    size="small"
-                    appearance={timeRange === range ? 'primary' : 'subtle'}
-                    aria-pressed={timeRange === range}
-                    onClick={() => onTimeRangeChange(range)}
+                    name="timeRange"
+                    value={range}
+                    disabled={loading}
+                    disabledFocusable={loading}
+                    aria-description={loading ? l10n.t('Alerts are still loading.') : undefined}
+                    onClick={
+                        loading
+                            ? undefined
+                            : () => {
+                                  if (range !== timeRange) {
+                                      pendingFilter.current = { timeRange: range, monitorCondition };
+                                      onTimeRangeChange(range);
+                                  }
+                              }
+                    }
                 >
-                    {TIME_RANGE_LABELS[range]}
-                </Button>
+                    {`${TIME_RANGE_LABELS[range]} (${periodCounts?.[range][monitorCondition].toLocaleString() ?? '—'})`}
+                </ToolbarToggleButton>
             ))}
-        </div>
+        </Toolbar>
     );
 
     let body: ReactNode;
-    if (loading && !result) {
+    if (loading) {
         body = (
             <div className={styles.loading}>
-                <Spinner size="small" label={l10n.t('Loading alerts…')} />
+                <Spinner
+                    size="small"
+                    label={
+                        monitorCondition === 'Fired'
+                            ? l10n.t('Loading active alerts…')
+                            : l10n.t('Loading resolved alerts…')
+                    }
+                />
             </div>
         );
     } else if (!result || !result.available) {
         body = <EmptyState reason={result?.reason ?? 'noData'} requiredRole={l10n.t('Monitoring Reader')} />;
     } else if (result.alerts.length === 0) {
-        body = <Text className={styles.emptyState}>{l10n.t('No active alerts in the selected window.')}</Text>;
+        body = (
+            <Text className={styles.emptyState}>
+                {monitorCondition === 'Fired'
+                    ? l10n.t('No active alerts in the selected window.')
+                    : l10n.t('No resolved alerts in the selected window.')}
+            </Text>
+        );
     } else {
         body = (
             <div className={styles.list}>
@@ -206,7 +309,76 @@ export const ActiveAlerts = ({
 
     return (
         <div className={styles.root}>
+            <output aria-live="polite" aria-atomic="true">
+                {activeSummaryLoading ? (
+                    <Text>{l10n.t('Checking all active alerts…')}</Text>
+                ) : activeSummaryUnavailable || !activeSummary?.available ? (
+                    <Text>
+                        {l10n.t(
+                            'The account-wide active alert check is unavailable. The filtered list is shown below.',
+                        )}
+                    </Text>
+                ) : (
+                    <Text>
+                        {l10n.t('Active alerts for this account: {total} ({critical} critical, {warning} warning).', {
+                            total: activeSummary.totalCount,
+                            critical: activeSummary.criticalCount,
+                            warning: activeSummary.warningCount,
+                        })}{' '}
+                        {l10n.t(
+                            'This count covers all Fired alerts retained in Azure Resource Graph, regardless of the filters below. Older active alerts may be outside the selected list period.',
+                        )}
+                    </Text>
+                )}
+            </output>
+            {portalUrl && (
+                <Link
+                    className={styles.link}
+                    href={portalUrl}
+                    aria-description={l10n.t(
+                        'Opens Azure Monitor alerts for this account. The portal has its own time and condition filters.',
+                    )}
+                    onClick={() => reportEvent('deepLinkFollowed', { target: 'portal' })}
+                >
+                    <Open16Regular aria-hidden />
+                    {l10n.t('Open alerts in Azure portal')}
+                </Link>
+            )}
+            <Toolbar
+                className={styles.filters}
+                size="small"
+                aria-label={l10n.t('Alert monitor condition')}
+                checkedValues={{ monitorCondition: [monitorCondition] }}
+            >
+                {MONITOR_CONDITIONS.map((condition) => (
+                    <ToolbarToggleButton
+                        key={condition}
+                        name="monitorCondition"
+                        value={condition}
+                        disabled={loading}
+                        disabledFocusable={loading}
+                        aria-description={loading ? l10n.t('Alerts are still loading.') : undefined}
+                        onClick={
+                            loading
+                                ? undefined
+                                : () => {
+                                      if (condition !== monitorCondition) {
+                                          pendingFilter.current = { timeRange, monitorCondition: condition };
+                                          onMonitorConditionChange(condition);
+                                      }
+                                  }
+                        }
+                    >
+                        {CONDITION_LABELS[condition]}
+                    </ToolbarToggleButton>
+                ))}
+            </Toolbar>
             {filters}
+            <Text>
+                {l10n.t(
+                    'Periods use the alert start time and current condition. Azure Monitor retains alert instances for 30 days.',
+                )}
+            </Text>
             {body}
         </div>
     );

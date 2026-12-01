@@ -1,9 +1,8 @@
 {
-  "name": "@cosmosdb/nosql-language-service",
-  "version": "0.1.0",
-  "private": true,
+  "name": "@azure/cosmosdb-nosql-language-service",
+  "version": "1.1.0",
   "type": "module",
-  "description": "CosmosDB NoSQL language service — parser, AST, autocomplete, hover docs, formatting, and editor providers",
+  "description": "Language service for the Cosmos DB query language — parser, AST, autocomplete, hover docs, formatting, and editor providers",
   "main": "dist/esm/index.js",
   "types": "dist/types/index.d.ts",
   "exports": {
@@ -45,7 +44,9 @@
     }
   },
   "files": [
-    "dist",
+    "CHANGELOG.md",
+    "dist/esm",
+    "dist/types",
     "syntaxes",
     "language-configuration.json"
   ],
@@ -55,32 +56,33 @@
     "prebuild": "node scripts/generate-docs-index.mjs",
     "build": "tsc",
     "clean": "rimraf dist tsconfig.tsbuildinfo",
+    "package": "npm pack",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "demo": "node scripts/demo.mjs"
   },
   "dependencies": {
-    "@cosmosdb/schema-analyzer": "*",
-    "chevrotain": "^12.0.0"
+    "@azure/cosmosdb-schema-analyzer": "~1.1.0",
+    "chevrotain": "~13.2.0"
   },
   "devDependencies": {
-    "@codemirror/autocomplete": "^6.18.0",
-    "@codemirror/language": "^6.10.0",
-    "@codemirror/lint": "^6.8.0",
-    "@codemirror/state": "^6.5.0",
-    "@codemirror/view": "^6.43.0",
-    "@types/vscode": "~1.109.0",
+    "@codemirror/autocomplete": "~6.20.0",
+    "@codemirror/language": "~6.13.1",
+    "@codemirror/lint": "~6.9.0",
+    "@codemirror/state": "~6.7.0",
+    "@codemirror/view": "~6.43.0",
+    "@types/vscode": "~1.125.0",
     "monaco-editor": "~0.52.2",
-    "vitest": "^4.1.0"
+    "vitest": "~5.1.0"
   },
   "peerDependencies": {
-    "@codemirror/autocomplete": "^6.0.0",
-    "@codemirror/language": "^6.0.0",
-    "@codemirror/lint": "^6.0.0",
-    "@codemirror/state": "^6.0.0",
-    "@codemirror/view": "^6.0.0",
-    "monaco-editor": ">=0.30.0"
+    "@codemirror/autocomplete": ">=6.0.0 <7.0.0",
+    "@codemirror/language": ">=6.0.0 <7.0.0",
+    "@codemirror/lint": ">=6.0.0 <7.0.0",
+    "@codemirror/state": ">=6.0.0 <7.0.0",
+    "@codemirror/view": ">=6.0.0 <7.0.0",
+    "monaco-editor": ">=0.30.0 <1.0.0"
   },
   "peerDependenciesMeta": {
     "@codemirror/autocomplete": {
@@ -103,7 +105,20 @@
     }
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=24.15"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "author": "Microsoft Corporation",
+  "homepage": "https://github.com/microsoft/vscode-cosmosdb/tree/main/packages/nosql-language-service#readme",
+  "bugs": {
+    "url": "https://github.com/microsoft/vscode-cosmosdb/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/microsoft/vscode-cosmosdb.git",
+    "directory": "packages/nosql-language-service"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
 }

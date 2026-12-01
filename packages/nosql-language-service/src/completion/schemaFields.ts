@@ -4,10 +4,10 @@
  *--------------------------------------------------------------------------------------------*/
 
 // ---------------------------------------------------------------------------
-// Schema field extraction for CosmosDB NoSQL SQL completion
+// Schema field extraction for Cosmos DB query language completion
 // ---------------------------------------------------------------------------
 
-import { type JSONSchema } from '@cosmosdb/schema-analyzer';
+import { type JSONSchema } from '@azure/cosmosdb-schema-analyzer';
 import { type CompletionItem } from './types.js';
 
 export function getFieldsFromSchema(schema: JSONSchema | undefined, path: string[]): CompletionItem[] {

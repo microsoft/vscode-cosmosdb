@@ -38,8 +38,9 @@
  * file should declare its own cleanup.
  */
 
-import { test as base, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
+import { test as base, _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -53,6 +54,11 @@ import { isCoverageEnabled, startCoverage, stopAndPersistCoverage } from './cove
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..', '..');
+const DISPLAY_LANGUAGES = {
+    de: { name: 'Deutsch', workspaceTreeNodeLabel: 'Cosmos\u00a0DB-Konten' },
+    ja: { name: '日本語', workspaceTreeNodeLabel: 'Cosmos DB アカウント' },
+};
+export type DisplayLanguage = keyof typeof DISPLAY_LANGUAGES;
 
 interface EmulatorConfig {
     endpoint: string;
@@ -75,7 +81,7 @@ interface E2eConfig {
     emulator?: EmulatorConfig;
 }
 
-function readE2eConfig(): E2eConfig {
+export function readE2eConfig(): E2eConfig {
     const configPath = path.resolve(repoRoot, '.vscode-test', 'e2e-config.json');
     return JSON.parse(readFileSync(configPath, 'utf-8')) as E2eConfig;
 }
@@ -86,11 +92,13 @@ function readE2eConfig(): E2eConfig {
  * project does; each setting is here for a specific flake we want to
  * pre-empt (see comments).
  */
-function seedUserSettings(userDataDir: string): void {
+function seedUserSettings(userDataDir: string, useCustomDialogs = false): void {
     const settings: Record<string, unknown> = {
         // VS Code 1.112+ overlays a "sticky" container on tree headers that
         // intercepts pointer events — breaks hover/click on tree items.
         'workbench.tree.enableStickyScroll': false,
+        // Native macOS context menus live outside the renderer and cannot be located by Playwright.
+        'window.menuStyle': 'custom',
         // Preview tabs reuse the same tab as you click around, which makes
         // "open multiple files" flows brittle. Force every editor to be
         // a real tab.
@@ -115,7 +123,7 @@ function seedUserSettings(userDataDir: string): void {
         // accounts; required for any e2e-vs-emulator scenario.
         'cosmosDB.enableEndpointDiscovery': false,
         // The dedicated e2e emulator binds to 8082 (not the default 8081);
-        // the migration provisioning step reads this to target the right port.
+        // migration connection testing reads this to target the right port.
         'cosmosDB.emulator.port': E2E_EMULATOR_PORT,
         // Suppress the Quick Start onboarding tour globally. On a fresh profile
         // the automatic tour opens a Popover overlay anchored to the Query
@@ -124,6 +132,7 @@ function seedUserSettings(userDataDir: string): void {
         // exercise Quick Start itself opt back in by re-enabling this setting.
         'cosmosDB.quickStart.enabled': false,
     };
+    if (useCustomDialogs) settings['window.dialogStyle'] = 'custom';
     const settingsPath = path.join(userDataDir, 'User', 'settings.json');
     mkdirSync(path.dirname(settingsPath), { recursive: true });
     writeFileSync(settingsPath, JSON.stringify(settings, null, 4), 'utf-8');
@@ -161,6 +170,8 @@ function removeDirQuietly(dir: string): void {
 interface VsCodeFixtures {
     vscodeApp: ElectronApplication;
     vscodeWindow: Page;
+    /** Switches language through the UI and restarts the isolated profile before exposing the app. */
+    displayLanguage: DisplayLanguage | undefined;
 }
 
 interface VsCodeTestFixtures {
@@ -200,8 +211,10 @@ interface VsCodeTestFixtures {
 }
 
 export const test = base.extend<VsCodeTestFixtures, VsCodeFixtures>({
+    displayLanguage: [undefined, { scope: 'worker', option: true }],
+
     vscodeApp: [
-        async ({}, use) => {
+        async ({ displayLanguage }, use) => {
             const cfg = readE2eConfig();
             const isolation = ensureE2eIsolationContext();
 
@@ -231,15 +244,13 @@ export const test = base.extend<VsCodeTestFixtures, VsCodeFixtures>({
                 mkdirSync(workspaceDir, { recursive: true });
             }
 
-            // Per-worker scratch dir the migration AI mock reads (control.json)
-            // and writes (capture.jsonl). Created up front so both the worker
-            // (setMockControl) and the extension can see the same location.
+            // Per-worker scratch directory for captured migration Skill dispatches.
             const migrationCaptureDir = path.join(workerDir, 'migration-capture');
             mkdirSync(migrationCaptureDir, { recursive: true });
 
             // Expose the per-worker workspace + capture dirs to this worker's
             // process.env. The migration fixtures (readGitignore, gitDirExists,
-            // provisioningArtifact*, setMockControl) read these from the worker,
+            // provisioningArtifact*) read these from the worker,
             // and the `...process.env` spread below forwards COSMOSDB_E2E_*
             // straight into the launched extension host (the AI mock reads the
             // capture dir there). Workers are isolated processes, so this never
@@ -247,9 +258,9 @@ export const test = base.extend<VsCodeTestFixtures, VsCodeFixtures>({
             process.env.COSMOSDB_E2E_WORKSPACE_DIR = workspaceDir;
             process.env.COSMOSDB_E2E_MIGRATION_CAPTURE_DIR = migrationCaptureDir;
 
-            seedUserSettings(userDataDir);
+            seedUserSettings(userDataDir, displayLanguage !== undefined);
 
-            const launchPromise = electron.launch({
+            const launchOptions = {
                 executablePath: cfg.vscodeExecutablePath,
                 args: [
                     // Disable Electron's internal sandbox so Playwright's CDP attach
@@ -289,10 +300,8 @@ export const test = base.extend<VsCodeTestFixtures, VsCodeFixtures>({
                     // Without this flag those commands are not registered at all,
                     // so production users running the extension never see them.
                     COSMOSDB_E2E_TEST: '1',
-                    // Replaces the migration assistant's Copilot calls with a
-                    // deterministic offline mock (see
-                    // `src/panels/migration/helpers/e2eMigrationAiMock.ts`) so the
-                    // full migration pipeline can run end-to-end without Copilot.
+                    // Captures migration Skill dispatches without opening Copilot Chat.
+                    // Fixtures simulate the agent by writing portable artifacts.
                     COSMOSDB_E2E_MIGRATION_AI_MOCK: '1',
                     // Source directory copied into `<workspace>/.cosmosdb-migration`
                     // by the `cosmosDB.e2e.openMigration` command so phase-flow
@@ -315,63 +324,126 @@ export const test = base.extend<VsCodeTestFixtures, VsCodeFixtures>({
                           }
                         : {}),
                 },
+            };
+            const launchPromise = electron.launch({
+                ...launchOptions,
+                args: [...launchOptions.args, '--locale=en'],
             });
 
             // `electron.launch` failures (startup crash, missing executable, …)
             // skip Playwright's fixture teardown, which would leak the POSIX
             // `userDataDir` under `/tmp` (it lives outside the run-scoped temp
             // root). Clean both dirs up on early failure before rethrowing.
-            const app = await launchPromise.catch((err: unknown) => {
+            let app = await launchPromise.catch((err: unknown) => {
                 removeDirQuietly(workerDir);
                 removeDirQuietly(userDataDir);
                 throw err;
             });
 
-            await disableNativeDialogs(app);
+            // Playwright's process lookup can become unavailable before the close event reaches this fixture.
+            let appProcess = app.process();
+            let appClosed = false;
+            app.once('close', () => {
+                appClosed = true;
+            });
+            const stopApplication = async (): Promise<void> => {
+                if (appClosed) return;
+                // Stop only the launched process tree; other VS Code instances may be running on this machine.
+                if (process.platform === 'win32') {
+                    await app.close().catch(() => {
+                        /* close races with Electron teardown are expected */
+                    });
+                } else {
+                    const closed = app.waitForEvent('close', { timeout: 10_000 });
+                    closed.catch(() => {
+                        /* Handle rejection if process cleanup throws before the normal await below. */
+                    });
+                    const rootPid = appProcess.pid;
+                    if (rootPid !== undefined && appProcess.exitCode === null && appProcess.signalCode === null) {
+                        const processes = execFileSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' })
+                            .trim()
+                            .split('\n')
+                            .map((line) => line.trim().split(/\s+/).map(Number));
+                        const pids = [rootPid];
+                        for (let index = 0; index < pids.length; index++) {
+                            for (const [pid, parentPid] of processes) {
+                                if (parentPid === pids[index]) pids.push(pid);
+                            }
+                        }
+                        for (const pid of pids.reverse()) {
+                            try {
+                                process.kill(pid, 'SIGKILL');
+                            } catch (error) {
+                                if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw error;
+                            }
+                        }
+                    }
+                    // Detached helpers can inherit these pipes and delay the child process's close event after exit.
+                    appProcess.stdin?.destroy();
+                    appProcess.stdout?.destroy();
+                    appProcess.stderr?.destroy();
+                    await closed;
+                }
+            };
+            try {
+                await disableNativeDialogs(app);
+                if (displayLanguage) {
+                    const page = await app.firstWindow();
+                    await waitForWorkbenchReady(app, page, isolation.resultsRootDir);
+                    await waitForExtensionsActivated(page);
+                    const input = page.locator('.quick-input-widget input').first();
+                    const rows = page.locator('.quick-input-list .monaco-list-row');
+                    // Reopen the palette while waiting for late-registered commands instead of keeping stale results.
+                    await expect(async () => {
+                        await page.keyboard.press('Escape');
+                        await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+P' : 'Control+Shift+P');
+                        await input.fill('>Configure Display Language');
+                        await expect(rows.filter({ hasText: 'Configure Display Language' })).toBeVisible({
+                            timeout: 1_000,
+                        });
+                    }).toPass({ timeout: 30_000 });
+                    await rows.filter({ hasText: 'Configure Display Language' }).click();
+                    await input.fill(DISPLAY_LANGUAGES[displayLanguage].name);
+                    await rows.filter({ hasText: DISPLAY_LANGUAGES[displayLanguage].name }).click();
+                    const restart = page.getByRole('dialog').getByRole('button', { name: 'Restart', exact: true });
+                    await restart.waitFor({ state: 'visible' });
 
-            await use(app);
-
-            // VS Code spawns helper processes (extension host, renderers,
-            // utility) that keep the app alive, so `app.close()` reliably hangs
-            // past the worker-teardown timeout. Every one of those processes
-            // carries this worker's unique `--user-data-dir` in its argv, so a
-            // targeted `pkill -f` tears the whole instance down without touching
-            // other workers. Windows uses named pipes and closes cleanly, so
-            // fall back to `app.close()` there.
-            if (process.platform === 'win32') {
-                await app.close().catch(() => {
-                    /* close races with Electron teardown are expected */
-                });
-            } else {
+                    // VS Code persists the locale and quits normally; Playwright must own the replacement process.
+                    await app.evaluate(({ app }) => {
+                        app.relaunch = () => undefined;
+                    });
+                    await Promise.all([
+                        once(appProcess, 'exit', { signal: AbortSignal.timeout(30_000) }),
+                        restart.click(),
+                    ]);
+                    await stopApplication();
+                    app = await electron.launch(launchOptions);
+                    appProcess = app.process();
+                    appClosed = false;
+                    app.once('close', () => {
+                        appClosed = true;
+                    });
+                    await disableNativeDialogs(app);
+                }
+                await use(app);
+            } finally {
                 try {
-                    execFileSync('pkill', ['-9', '-f', userDataDir]);
-                } catch {
-                    // `pkill` is missing or matched nothing. Fall back to killing
-                    // the launched process directly so teardown can't hang on
-                    // `app.close()` (VS Code keeps helper processes alive).
-                    try {
-                        app.process().kill('SIGKILL');
-                    } catch {
-                        /* already exited */
+                    await stopApplication();
+                } finally {
+                    // Best-effort cleanup; on Windows file handles can linger briefly.
+                    removeDirQuietly(workerDir);
+                    // The POSIX user-data dir lives outside workerDir (short-path workaround above).
+                    if (userDataDir !== path.join(workerDir, 'user-data')) {
+                        removeDirQuietly(userDataDir);
                     }
                 }
-                await app.close().catch(() => {
-                    /* connection already dropped once the processes were killed */
-                });
-            }
-            // Best-effort cleanup; on Windows file handles can linger briefly.
-            removeDirQuietly(workerDir);
-            // The POSIX user-data dir lives outside workerDir (short-path
-            // workaround above), so remove it separately.
-            if (userDataDir !== path.join(workerDir, 'user-data')) {
-                removeDirQuietly(userDataDir);
             }
         },
         { scope: 'worker' },
     ],
 
     vscodeWindow: [
-        async ({ vscodeApp }, use) => {
+        async ({ vscodeApp, displayLanguage }, use) => {
             const isolation = ensureE2eIsolationContext();
 
             // Race firstWindow() against an early "close" event so we get a
@@ -392,7 +464,10 @@ export const test = base.extend<VsCodeTestFixtures, VsCodeFixtures>({
             // per worker (worker-scoped fixture), so the ~2-5 s cost is paid
             // exactly once even with dozens of specs. See activation.ts for
             // the full rationale.
-            await waitForExtensionsActivated(page);
+            await waitForExtensionsActivated(
+                page,
+                displayLanguage ? DISPLAY_LANGUAGES[displayLanguage].workspaceTreeNodeLabel : undefined,
+            );
 
             await use(page);
         },

@@ -149,6 +149,10 @@ const useStyles = makeStyles({
     workloadTitle: {
         overflowWrap: 'anywhere',
     },
+    databaseSubtitle: {
+        color: tokens.colorNeutralForeground2,
+        overflowWrap: 'anywhere',
+    },
     recommendationNotice: {
         display: 'flex',
         alignItems: 'center',
@@ -255,24 +259,29 @@ export const DataModelingWizard = () => {
     );
     const persistence = useModelingAdvisorPersistence({ load, save });
     const loadMessage = l10n.t('Loading saved modeling advisor state…');
-    const loadError = l10n.t('Could not load the modeling advisor state. Retry before making changes.');
+    const loadError = l10n.t(
+        'Could not load the saved data model. Changes to this temporary model will not be saved. Retry loading to restore the saved model and discard temporary changes.',
+    );
     const saveError = l10n.t('Could not save the modeling advisor state. Keep this tab open and retry.');
 
-    if (persistence.loadStatus === 'loading' || persistence.loadStatus === 'error') {
+    if (persistence.loadStatus === 'loading') {
         return (
             <div>
                 <output aria-live="polite">
-                    <Text>{persistence.loadStatus === 'loading' ? loadMessage : loadError}</Text>
+                    <Text>{loadMessage}</Text>
                 </output>
-                {persistence.loadStatus === 'error' ? (
-                    <Button onClick={persistence.retryLoad}>{l10n.t('Retry loading')}</Button>
-                ) : null}
             </div>
         );
     }
 
     return (
         <div className={styles.viewport}>
+            {persistence.loadFailed ? (
+                <div className={styles.statusRow}>
+                    <Text role="alert">{loadError}</Text>
+                    <Button onClick={persistence.retryLoad}>{l10n.t('Retry loading')}</Button>
+                </div>
+            ) : null}
             <div role="alert" className={styles.statusRow}>
                 {persistence.saveFailed ? <Text>{saveError}</Text> : null}
             </div>
@@ -285,6 +294,7 @@ export const DataModelingWizard = () => {
                 snapshot={persistence.snapshot}
                 setSnapshot={persistence.setSnapshot}
                 flush={persistence.flush}
+                loadFailed={persistence.loadFailed}
             />
         </div>
     );
@@ -294,7 +304,8 @@ const HydratedDataModelingWizard = ({
     snapshot,
     setSnapshot: commitSnapshot,
     flush,
-}: Pick<ReturnType<typeof useModelingAdvisorPersistence>, 'snapshot' | 'setSnapshot' | 'flush'>) => {
+    loadFailed,
+}: Pick<ReturnType<typeof useModelingAdvisorPersistence>, 'snapshot' | 'setSnapshot' | 'flush' | 'loadFailed'>) => {
     const styles = useStyles();
     const [previewBadgeWidth, setPreviewBadgeWidth] = useState(0);
     const viewportStyles = useViewportStyles();
@@ -420,9 +431,11 @@ const HydratedDataModelingWizard = ({
     useEffect(() => {
         if (!addingContainer && restoreAddFocus.current) {
             restoreAddFocus.current = false;
-            const focusTarget = [addButtonRef.current, advanceButtonRef.current].find(
-                (button) => button && !button.disabled,
-            );
+            const addButton = addButtonRef.current;
+            if (!addButton) return;
+            const { activeElement, body } = addButton.ownerDocument;
+            if (activeElement !== body && activeElement !== addButton) return;
+            const focusTarget = [addButton, advanceButtonRef.current].find((button) => button && !button.disabled);
             focusTarget?.focus();
         }
     }, [addingContainer, addContainerError]);
@@ -452,12 +465,37 @@ const HydratedDataModelingWizard = ({
         },
         [recommendation],
     );
+    const [pendingDeploymentDatabase, setPendingDeploymentDatabase] = useState<{ databaseId: string }>();
+    useEffect(() => {
+        // A new launch may retarget an open tab, but must not change an in-flight deployment.
+        if (pendingDeploymentDatabase && !deploymentBusy) {
+            setSnapshot((previous) => ({
+                ...previous,
+                databaseId: pendingDeploymentDatabase.databaseId,
+            }));
+            setDeploymentDraft(undefined);
+            setPendingDeploymentDatabase(undefined);
+        }
+    }, [pendingDeploymentDatabase, deploymentBusy, setSnapshot]);
     const initialDeploymentDraft = useMemo(
-        () => createDeploymentDraft(recommendation?.containers ?? [], snapshot.deployment),
-        [recommendation, snapshot.deployment],
+        () => createDeploymentDraft(recommendation?.containers ?? [], snapshot.deployment, snapshot.databaseId),
+        [recommendation, snapshot.deployment, snapshot.databaseId],
     );
     const currentDeploymentDraft =
         deploymentDraft && deploymentDraft.owner === recommendation ? deploymentDraft.value : initialDeploymentDraft;
+    const selectedDatabaseName =
+        currentDeploymentDraft.databaseMode === 'existing'
+            ? currentDeploymentDraft.existingDatabaseName
+            : currentDeploymentDraft.newDatabaseName;
+    useEffect(() => {
+        if (currentDeploymentDraft.databaseMode === 'existing' && selectedDatabaseName) {
+            setSnapshot((previous) =>
+                previous.databaseId === selectedDatabaseName
+                    ? previous
+                    : { ...previous, databaseId: selectedDatabaseName },
+            );
+        }
+    }, [currentDeploymentDraft.databaseMode, selectedDatabaseName, setSnapshot]);
     const updateDeploymentDraft = useCallback(
         (update: SetStateAction<DeploymentDraft>) => {
             setSnapshot((previous) => (previous.deployment ? { ...previous, deployment: undefined } : previous));
@@ -486,7 +524,11 @@ const HydratedDataModelingWizard = ({
                 previous.recommendation.value !== recommendation ||
                 previous.deployment === deployment
                     ? previous
-                    : { ...previous, deployment },
+                    : {
+                          ...previous,
+                          deployment,
+                          databaseId: deployment?.input.databaseName ?? previous.databaseId,
+                      },
             ),
         [setSnapshot, recommendation],
     );
@@ -498,6 +540,10 @@ const HydratedDataModelingWizard = ({
     useEffect(() => {
         const subscription = trpcClient.dataModeling.events.subscribe(undefined, {
             onData: (event: DataModelingEvent) => {
+                if (event.type === 'deploymentDatabaseSelected') {
+                    setPendingDeploymentDatabase({ databaseId: event.databaseId });
+                    return;
+                }
                 const pending = requestPending.current;
                 if (!pending) return;
                 if (!event.requestId && requireCorrelatedResponse.current) {
@@ -724,6 +770,7 @@ const HydratedDataModelingWizard = ({
     const openAddDialog = async () => {
         if (containerNamePending.current || state.dataModel.containers.length >= MAX_CONTAINERS) return;
         containerNamePending.current = true;
+        restoreAddFocus.current = true;
         const request = ++containerNameRequest.current;
         setAddingContainer(true);
         setAddContainerError('');
@@ -952,13 +999,18 @@ const HydratedDataModelingWizard = ({
     }, [visible, isResult, recommendationStatus, recommendation, report]);
 
     const selectedScenario = pendingScenario ?? state.scenario;
-    const canAdvance = (!isWorkload || !!selectedScenario) && (!isReview || workloadErrors.length === 0);
+    const recommendationDisabledReason = loadFailed
+        ? l10n.t('Retry loading the saved data model before requesting a recommendation.')
+        : undefined;
+    const canAdvance =
+        (!isWorkload || !!selectedScenario) && (!isReview || (!loadFailed && workloadErrors.length === 0));
     const nextLabel = isWorkload ? l10n.t('Start') : isReview ? l10n.t('Get Recommendation') : l10n.t('Next');
 
     const resetModel = (nextSnapshot: typeof snapshot) => {
         abandonRecommendation();
         containerNameRequest.current += 1;
         containerNamePending.current = false;
+        restoreAddFocus.current = false;
         setAddingContainer(false);
         setAddContainerError('');
         cancelEditingContainerName();
@@ -966,7 +1018,7 @@ const HydratedDataModelingWizard = ({
         setDeploymentDraft(undefined);
         setContainerTab('data');
         setPendingScenario(undefined);
-        setSnapshot(nextSnapshot);
+        setSnapshot({ ...nextSnapshot, databaseId: snapshot.databaseId });
     };
 
     const advance = () => {
@@ -1200,6 +1252,7 @@ const HydratedDataModelingWizard = ({
                     appearance="primary"
                     icon={isReview ? <SparkleRegular aria-hidden="true" /> : undefined}
                     disabled={!canAdvance}
+                    aria-description={isReview ? recommendationDisabledReason : undefined}
                     onClick={() => {
                         report({
                             type: 'control',
@@ -1256,6 +1309,15 @@ const HydratedDataModelingWizard = ({
                                     {l10n.t('Workload: {name}', { name: scenarioLabel ?? l10n.t('Not selected') })}
                                 </span>
                             }
+                            subtitle={
+                                selectedDatabaseName ? (
+                                    <output aria-live="polite">
+                                        <Text size={200} className={styles.databaseSubtitle}>
+                                            {l10n.t('Database: {name}', { name: selectedDatabaseName })}
+                                        </Text>
+                                    </output>
+                                ) : undefined
+                            }
                         />
                     }
                     footer={
@@ -1272,7 +1334,6 @@ const HydratedDataModelingWizard = ({
                                             addingContainer || state.dataModel.containers.length >= MAX_CONTAINERS
                                         }
                                         onClick={() => {
-                                            restoreAddFocus.current = true;
                                             addButtonRef.current?.focus();
                                             void openAddDialog();
                                         }}
@@ -1428,6 +1489,7 @@ const HydratedDataModelingWizard = ({
                             onEditWorkload={() => goToStep(1)}
                             onEditContainer={goToContainer}
                         />
+                        {recommendationDisabledReason ? <Text>{recommendationDisabledReason}</Text> : null}
                     </WizardStep>
 
                     <WizardStep
@@ -1442,6 +1504,7 @@ const HydratedDataModelingWizard = ({
                             recommendation={recommendation}
                             recommendationError={recommendationError}
                             onRetryRecommendation={requestRecommendation}
+                            recommendationDisabledReason={recommendationDisabledReason}
                             onEditModel={() => onStepChange(REVIEW_STEP)}
                             onStopWaitingRecommendation={stopWaitingForRecommendation}
                             feedback={selectedFeedback}

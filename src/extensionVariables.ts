@@ -5,9 +5,12 @@
 
 import { type IAzExtLogOutputChannel, type TreeElementStateManager } from '@microsoft/vscode-azext-utils';
 import { type AzureResourcesExtensionApiWithActivity } from '@microsoft/vscode-azext-utils/activity';
+import { type IFabricExtensionServiceCollection } from '@microsoft/vscode-fabric-api';
 import type * as vscode from 'vscode';
 import { type DatabasesFileSystem } from './DatabasesFileSystem';
 import { type CosmosDBBranchDataProvider } from './tree/azure-resources-view/cosmosdb/CosmosDBBranchDataProvider';
+import { type FabricTreeNodeProvider } from './tree/fabric-resources-view/FabricTreeNodeProvider';
+import { type SharedWorkspaceResourceProvider } from './tree/workspace-api/SharedWorkspaceResourceProvider';
 import { type CosmosDBWorkspaceBranchDataProvider } from './tree/workspace-view/cosmosdb/CosmosDBWorkspaceBranchDataProvider';
 import { type CosmosDBWorkspaceItem } from './tree/workspace-view/cosmosdb/CosmosDBWorkspaceItem';
 import { type MigrationWorkspaceBranchDataProvider } from './tree/workspace-view/migration/MigrationWorkspaceBranchDataProvider';
@@ -35,6 +38,38 @@ function required<T>(name: string): { get: () => T; set: (v: T) => void } {
     };
 }
 
+function asyncRequired<T>(name: string): {
+    get: () => T;
+    set: (v: T) => void;
+    setUnavailable: () => void;
+    ready: Promise<T | undefined>;
+} {
+    let stored: T | undefined | typeof UNSET = UNSET;
+    let resolveReady: (value: T | undefined) => void;
+    const ready = new Promise<T | undefined>((resolve) => {
+        resolveReady = resolve;
+    });
+
+    return {
+        get: () => {
+            if (stored === UNSET) throw new Error(`[ext] '${name}' not initialized — call activate() first.`);
+            if (stored === undefined) throw new Error(`[ext] '${name}' unavailable.`);
+            return stored;
+        },
+        set: (value: T) => {
+            if (stored !== UNSET) throw new Error(`[ext] '${name}' already initialized.`);
+            stored = value;
+            resolveReady(value);
+        },
+        setUnavailable: () => {
+            if (stored !== UNSET) return;
+            stored = undefined;
+            resolveReady(undefined);
+        },
+        ready,
+    };
+}
+
 /**
  * Creates a write-once property descriptor pair for optional fields.
  * - The getter returns `undefined` until first set.
@@ -59,7 +94,7 @@ class ExtensionService {
     private readonly _outputChannel = required<IAzExtLogOutputChannel>('outputChannel');
     private readonly _secretStorage = required<vscode.SecretStorage>('secretStorage');
     private readonly _fileSystem = required<DatabasesFileSystem>('fileSystem');
-    private readonly _rgApiV2 = required<AzureResourcesExtensionApiWithActivity>('rgApiV2');
+    private readonly _rgApiV2 = asyncRequired<AzureResourcesExtensionApiWithActivity>('rgApiV2');
     private readonly _state = required<TreeElementStateManager>('state');
     private readonly _cosmosDBBranchDataProvider = required<CosmosDBBranchDataProvider>('cosmosDBBranchDataProvider');
     private readonly _cosmosDBWorkspaceBranchDataProvider = required<CosmosDBWorkspaceBranchDataProvider>(
@@ -68,6 +103,12 @@ class ExtensionService {
     private readonly _migrationWorkspaceBranchDataProvider = required<MigrationWorkspaceBranchDataProvider>(
         'migrationWorkspaceBranchDataProvider',
     );
+    private readonly _fabricNativeTreeNodeProvider = required<FabricTreeNodeProvider>('fabricNativeTreeNodeProvider');
+    private readonly _fabricMirroredTreeNodeProvider = required<FabricTreeNodeProvider>(
+        'fabricMirroredTreeNodeProvider',
+    );
+
+    // — Mutable fields — might be changed any time ———————————————————————————————
 
     /** Mutable — updated on every workspace tree refresh via onResourceItemRetrieved. */
     cosmosDBWorkspaceBranchDataResource: CosmosDBWorkspaceItem | undefined = undefined;
@@ -75,11 +116,15 @@ class ExtensionService {
     /** Mutable — updated on every workspace tree refresh via onResourceItemRetrieved. */
     migrationWorkspaceBranchDataResource: MigrationWorkspaceItem | undefined = undefined;
 
-    // — Optional fields — getter returns undefined before activate() —————————————
-    private readonly _isBundle = optional<boolean>('isBundle');
-
     /** Mutable — can change at runtime when Copilot is installed/uninstalled. */
     isAIFeaturesEnabled: boolean | undefined = undefined;
+
+    // — Optional fields — getter returns undefined before activate() —————————————
+    private readonly _isBundle = optional<boolean>('isBundle');
+    private readonly _fabricServices = optional<IFabricExtensionServiceCollection>('fabricServices');
+    private readonly _sharedWorkspaceResourceProvider = optional<SharedWorkspaceResourceProvider>(
+        'sharedWorkspaceResourceProvider',
+    );
 
     // — Getters / setters ————————————————————————————————————————————————————————
     get context() {
@@ -113,8 +158,14 @@ class ExtensionService {
     get rgApiV2() {
         return this._rgApiV2.get();
     }
+    get rgApiV2Ready() {
+        return this._rgApiV2.ready;
+    }
     set rgApiV2(v) {
         this._rgApiV2.set(v);
+    }
+    setRgApiV2Unavailable() {
+        this._rgApiV2.setUnavailable();
     }
 
     get state() {
@@ -145,6 +196,20 @@ class ExtensionService {
         this._migrationWorkspaceBranchDataProvider.set(v);
     }
 
+    get fabricNativeTreeNodeProvider() {
+        return this._fabricNativeTreeNodeProvider.get();
+    }
+    set fabricNativeTreeNodeProvider(v) {
+        this._fabricNativeTreeNodeProvider.set(v);
+    }
+
+    get fabricMirroredTreeNodeProvider() {
+        return this._fabricMirroredTreeNodeProvider.get();
+    }
+    set fabricMirroredTreeNodeProvider(v) {
+        this._fabricMirroredTreeNodeProvider.set(v);
+    }
+
     // cosmosDBWorkspaceBranchDataResource is a plain mutable field (declared above)
     // migrationWorkspaceBranchDataResource is a plain mutable field (declared above)
 
@@ -155,21 +220,32 @@ class ExtensionService {
         this._isBundle.set(v);
     }
 
+    get fabricServices() {
+        return this._fabricServices.get();
+    }
+    set fabricServices(v) {
+        this._fabricServices.set(v);
+    }
+
+    get sharedWorkspaceResourceProvider() {
+        return this._sharedWorkspaceResourceProvider.get();
+    }
+    set sharedWorkspaceResourceProvider(v) {
+        this._sharedWorkspaceResourceProvider.set(v);
+    }
+
     // isAIFeaturesEnabled is a plain mutable field (declared above)
 
     // — Constants (replaces nested settingsKeys namespace) ———————————————————————
     readonly settingsKeys = {
         documentLabelFields: 'cosmosDB.documentLabelFields',
+        connectionTimeout: 'cosmosDB.connectionTimeout',
         enableEndpointDiscovery: 'cosmosDB.enableEndpointDiscovery',
         batchSize: 'azureDatabases.batchSize',
         confirmationStyle: 'azureDatabases.confirmationStyle',
         showOperationSummaries: 'azureDatabases.showOperationSummaries',
         cosmosDbAuthentication: 'azureDatabases.cosmosDB.preferredAuthenticationMethod',
         authManagedIdentityClientId: 'azureDatabases.authentication.managedIdentity.clientID',
-
-        vsCode: {
-            proxyStrictSSL: 'http.proxyStrictSSL',
-        },
     } as const;
 }
 

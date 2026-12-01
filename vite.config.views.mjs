@@ -10,6 +10,7 @@
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { loadEnv } from 'vite';
 import { analyzer } from 'vite-bundle-analyzer';
 import { bundleReport } from './plugins/vite-plugin-bundle-report.mjs';
 import { monacoWorkers } from './plugins/vite-plugin-monaco-workers.mjs';
@@ -22,9 +23,26 @@ const __dirname = path.dirname(__filename);
 
 /** Opt-in HTML bundle report. @see [docs/webview-build.md#plugin-bundle-report](./docs/webview-build.md#plugin-bundle-report) */
 const analyze = !!process.env.BUNDLE_ANALYZE;
+// Coverage runs build the webview unminified + with source maps so e2e V8
+// coverage can be projected back onto component source lines. See
+// `test/e2e/fixtures/coverage.ts`.
+const enableCoverage = process.env.COSMOSDB_E2E_COVERAGE === '1';
 
 export default ({ mode }) => {
     const isDev = mode === 'development';
+    const env = isDev ? loadEnv(mode, __dirname, 'COSMOSDB_WEBVIEW_') : {};
+    const port = isDev ? Number(env.COSMOSDB_WEBVIEW_PORT) : undefined;
+    if (isDev && (!/^\d+$/.test(env.COSMOSDB_WEBVIEW_PORT) || !Number.isInteger(port) || port < 1 || port > 65535)) {
+        throw new Error('COSMOSDB_WEBVIEW_PORT must be an integer between 1 and 65535.');
+    }
+    if (
+        isDev &&
+        (!env.COSMOSDB_WEBVIEW_HOST ||
+            !URL.canParse(env.COSMOSDB_WEBVIEW_ORIGIN) ||
+            env.COSMOSDB_WEBVIEW_ORIGIN !== `http://${env.COSMOSDB_WEBVIEW_HOST}:${env.COSMOSDB_WEBVIEW_PORT}`)
+    ) {
+        throw new Error('COSMOSDB_WEBVIEW_ORIGIN must match the configured HTTP host and port.');
+    }
 
     return {
         /**
@@ -34,16 +52,17 @@ export default ({ mode }) => {
          */
         base: isDev ? '/' : './',
         /**
-         * Workers ship via `?worker&inline`.
-         * @see [docs/webview-build.md#worker-format](./docs/webview-build.md#worker-format)
+         * Monaco workers: `?worker&inline` in prod (build), same-origin Blob
+         * trampoline over `?worker&url` in dev (serve) — see the monacoWorkers
+         * plugin and docs/webview-build.md#monaco-workers.
          */
         worker: { format: 'es' },
         build: {
             target: 'esnext',
             outDir: 'dist',
             emptyOutDir: false, // Extension build also writes to dist.
-            sourcemap: isDev,
-            minify: !isDev,
+            sourcemap: isDev || enableCoverage,
+            minify: !isDev && !enableCoverage,
             rollupOptions: {
                 input: path.resolve(__dirname, 'src/webviews/index.tsx'),
                 /**
@@ -141,21 +160,36 @@ export default ({ mode }) => {
                 '@emotion/hash',
                 '@fluentui/react-components',
                 '@fluentui/react-icons',
+                // CommonJS package. Listing it here keeps the CJS→ESM interop
+                // shim ready at server start instead of triggering a
+                // re-optimize + full page reload on the first webview open.
+                '@microsoft/vscode-ext-webview',
+                '@microsoft/vscode-ext-webview/react',
+                '@microsoft/vscode-ext-webview/webview',
             ],
         },
         resolve: {
             mainFields: ['browser', 'module', 'main'],
             conditions: ['browser', 'import', 'default'],
             alias: {
-                '@cosmosdb/nosql-language-service/monaco': path.resolve(
+                '@azure/cosmosdb-schema-analyzer/json': path.resolve(
+                    __dirname,
+                    'packages/schema-analyzer/src/json/index.ts',
+                ),
+                '@azure/cosmosdb-schema-analyzer/bson': path.resolve(
+                    __dirname,
+                    'packages/schema-analyzer/src/bson/index.ts',
+                ),
+                '@azure/cosmosdb-schema-analyzer': path.resolve(__dirname, 'packages/schema-analyzer/src/index.ts'),
+                '@azure/cosmosdb-nosql-language-service/monaco': path.resolve(
                     __dirname,
                     'packages/nosql-language-service/src/providers/monaco/index.ts',
                 ),
-                '@cosmosdb/nosql-language-service/services': path.resolve(
+                '@azure/cosmosdb-nosql-language-service/services': path.resolve(
                     __dirname,
                     'packages/nosql-language-service/src/services/index.ts',
                 ),
-                '@cosmosdb/nosql-language-service': path.resolve(
+                '@azure/cosmosdb-nosql-language-service': path.resolve(
                     __dirname,
                     'packages/nosql-language-service/src/index.ts',
                 ),
@@ -203,13 +237,14 @@ export default ({ mode }) => {
                 }),
         ].filter(Boolean),
         server: {
-            port: 18080,
-            host: '127.0.0.1',
+            port,
+            strictPort: true,
+            host: env.COSMOSDB_WEBVIEW_HOST,
             /**
              * Absolute URLs against the dev server.
              * @see [docs/webview-build.md#server-origin](./docs/webview-build.md#server-origin)
              */
-            origin: 'http://localhost:18080',
+            origin: env.COSMOSDB_WEBVIEW_ORIGIN,
             /**
              * Wildcard CORS so the `vscode-webview://` origin can fetch.
              * @see [docs/webview-build.md#server-cors](./docs/webview-build.md#server-cors)

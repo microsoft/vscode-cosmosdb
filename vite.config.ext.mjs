@@ -6,9 +6,10 @@
 import { builtinModules } from 'module';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { loadEnv } from 'vite';
 import { analyzer } from 'vite-bundle-analyzer';
-import { viteStaticCopy } from 'vite-plugin-static-copy';
 import { bundleReport } from './plugins/vite-plugin-bundle-report.mjs';
+import { copyStaticAssets } from './plugins/vite-plugin-copy-static-assets.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -19,8 +20,9 @@ const analyze = !!process.env.BUNDLE_ANALYZE;
 /** Node built-ins that must stay external (available natively in Node.js runtime) */
 const NODE_EXTERNALS = new Set([...builtinModules, ...builtinModules.map((m) => `node:${m}`)]);
 
-const excludeRegion = /<!-- region exclude-from-marketplace -->.*?<!-- endregion exclude-from-marketplace -->/gis;
-const supportedLanguages = [
+const marketplaceExcludedRegion =
+    /<!-- region exclude-from-marketplace -->.*?<!-- endregion exclude-from-marketplace -->/gis;
+const shippedLocales = [
     'cs',
     'de',
     'es',
@@ -35,10 +37,14 @@ const supportedLanguages = [
     'zh-Hans',
     'zh-Hant',
     'qps-ploc',
-]; // From VSCode L10n
+];
 
 export default ({ mode }) => {
     const isDev = mode === 'development';
+    const env = isDev ? loadEnv(mode, __dirname, 'COSMOSDB_WEBVIEW_') : {};
+    if (isDev && !env.COSMOSDB_WEBVIEW_ORIGIN) {
+        throw new Error('COSMOSDB_WEBVIEW_ORIGIN must be set in the development environment.');
+    }
 
     return {
         build: {
@@ -173,72 +179,66 @@ export default ({ mode }) => {
                 // CJS-interop path entirely; the helpers come through as
                 // plain named ESM exports.
                 tslib: path.resolve(__dirname, 'node_modules/tslib/tslib.es6.mjs'),
-                '@cosmosdb/nosql-language-service/vscode': path.resolve(
+                '@azure/cosmosdb-nosql-language-service/vscode': path.resolve(
                     __dirname,
                     'packages/nosql-language-service/src/providers/vscode/index.ts',
                 ),
-                '@cosmosdb/nosql-language-service/services': path.resolve(
+                '@azure/cosmosdb-nosql-language-service/services': path.resolve(
                     __dirname,
                     'packages/nosql-language-service/src/services/index.ts',
                 ),
-                '@cosmosdb/nosql-language-service': path.resolve(
+                '@azure/cosmosdb-nosql-language-service': path.resolve(
                     __dirname,
                     'packages/nosql-language-service/src/index.ts',
                 ),
-                '@cosmosdb/schema-analyzer/json': path.resolve(__dirname, 'packages/schema-analyzer/src/json/index.ts'),
-                '@cosmosdb/schema-analyzer/bson': path.resolve(__dirname, 'packages/schema-analyzer/src/bson/index.ts'),
-                '@cosmosdb/schema-analyzer': path.resolve(__dirname, 'packages/schema-analyzer/src/index.ts'),
+                '@azure/cosmosdb-schema-analyzer/json': path.resolve(
+                    __dirname,
+                    'packages/schema-analyzer/src/json/index.ts',
+                ),
+                '@azure/cosmosdb-schema-analyzer/bson': path.resolve(
+                    __dirname,
+                    'packages/schema-analyzer/src/bson/index.ts',
+                ),
+                '@azure/cosmosdb-schema-analyzer': path.resolve(__dirname, 'packages/schema-analyzer/src/index.ts'),
             },
         },
         define: {
             'process.env.NODE_ENV': JSON.stringify(mode ?? 'development'),
             'process.env.IS_BUNDLE': JSON.stringify('true'),
             'process.env.DEVSERVER': JSON.stringify(isDev ? 'true' : ''),
+            'process.env.COSMOSDB_WEBVIEW_ORIGIN': JSON.stringify(isDev ? env.COSMOSDB_WEBVIEW_ORIGIN : ''),
         },
         plugins: [
-            viteStaticCopy({
+            copyStaticAssets({
                 targets: [
-                    {
-                        src: `l10n/bundle.l10n.{${supportedLanguages.join(',')}}.json`,
-                        dest: 'l10n',
-                    },
-                    { src: 'resources', dest: '.' },
+                    // Track the shipped files explicitly instead of recursively watching the root (which contains dist).
+                    ...shippedLocales.flatMap((locale) => [
+                        { src: `l10n/bundle.l10n.${locale}.json`, dest: 'l10n' },
+                        { src: `package.nls.${locale}.json` },
+                    ]),
+                    { src: 'package.nls.json' },
+                    { src: 'resources' },
+                    { src: 'skills' },
+                    { src: 'CHANGELOG.md' },
+                    { src: 'LICENSE.md' },
+                    { src: 'NOTICE.html' },
+                    { src: 'SECURITY.md' },
+                    { src: 'SUPPORT.md' },
+                    { src: '.vscodeignore' },
+                    { src: 'packages/nosql-language-service/syntaxes/nosql.tmLanguage.json', dest: 'syntaxes' },
+                    { src: 'packages/nosql-language-service/language-configuration.json' },
                     {
                         src: 'package.json',
-                        dest: '.',
                         transform: (content) => {
-                            const pkg = JSON.parse(content);
-                            pkg.main = './main.mjs';
-                            return JSON.stringify(pkg, null, 2);
+                            const manifest = JSON.parse(content);
+                            manifest.main = './main.mjs';
+                            return JSON.stringify(manifest, null, 2);
                         },
                     },
-                    { src: 'package.nls.json', dest: '.' },
-                    {
-                        src: `package.nls.{${supportedLanguages.join(',')}}.json`,
-                        dest: '.',
-                    },
-                    { src: 'CHANGELOG.md', dest: '.' },
-                    { src: 'LICENSE.md', dest: '.' },
-                    { src: 'NOTICE.html', dest: '.' },
                     {
                         src: 'README.md',
-                        dest: '.',
-                        transform: isDev ? undefined : (content) => content.toString().replace(excludeRegion, ''),
+                        transform: isDev ? undefined : (content) => content.replace(marketplaceExcludedRegion, ''),
                     },
-                    { src: 'skills', dest: '.' },
-                    {
-                        src: 'packages/nosql-language-service/syntaxes/nosql.tmLanguage.json',
-                        dest: './syntaxes',
-                        rename: { stripBase: true },
-                    },
-                    {
-                        src: 'packages/nosql-language-service/language-configuration.json',
-                        dest: '.',
-                        rename: { stripBase: true },
-                    },
-                    { src: 'SECURITY.md', dest: '.' },
-                    { src: 'SUPPORT.md', dest: '.' },
-                    { src: '.vscodeignore', dest: '.' },
                 ],
             }),
             !isDev && !analyze && bundleReport({ outFile: 'bundle-analysis/extension-report-vite.json' }),

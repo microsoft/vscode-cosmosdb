@@ -4,12 +4,43 @@ This guide explains how to add a new webview panel that communicates with the ex
 
 ## Architecture Overview
 
+### Data Modeler telemetry boundary
+
+Data Modeler operations deliberately retain `telemetry.suppressAll`: wizard state, AI responses, persistence errors,
+and generated deployment code must not enter generic request/error telemetry. The separate host-only
+`src/dataModeling/ModelingTelemetry.ts` tracker emits static `cosmosDB.dataModeler.*` events using best-effort
+wrappers that suppress display and rethrow. Webviews may send only the strict, bounded
+`ModelingTelemetryEventSchema` union through `dataModeling.recordTelemetry`.
+
+The tracker retains the current usage aggregates and autosave success/failure/recovery counters without emitting an
+event per edit or save. Closing the panel produces one summary containing visited steps, the last step, optional
+feedback, recommendation attempt counts, and visible time measured from host panel visibility transitions.
+No persisted model identifiers, entity names, property names, queries, code, prompts, or raw exceptions are emitted.
+
+Creation prompts report `cosmosDB.dataModeler.entryPointSelected` with only the bounded `entryPoint` value
+(`createDatabase` or `createContainer`), before opening the modeler; the selected deployment database is never included.
+
+Data Modeler snapshots optionally persist `databaseId` before deployment. Container launches retain the existing
+continue/start-new prompt for the same database or a legacy model with no known database. A different database requires
+OK/Cancel confirmation to replace only the local model, never Azure resources; Cancel leaves the saved and open model
+unchanged. This also applies to already-open wizards. Replacement retires the old RPC context so late autosaves cannot
+overwrite the new model. Legacy successful deployments supply the database association when `databaseId` is absent.
+
+Each recommendation request can carry an ephemeral UUID `requestId`, which is forwarded in the prompt, report-tool
+input, and recommendation event but is never persisted. Only the latest matching attempt is delivered; duplicate
+identified responses and stale responses are ignored. Request-to-result and result-to-display durations require
+that ID. Legacy no-ID report callers still work, but their delivery and restored result displays remain uncorrelated
+and do not count as a fresh correlated success. After a confirmed **Stop waiting**, no-ID responses are also ignored
+for the remainder of the open tab because they cannot be distinguished from abandoned results. Pending attempts end
+explicitly on supersession, start-over, close, or local stop (`stoppedWaiting`, not a detected Chat cancellation);
+the tracker does not invent AI timeouts. The local-stop action is recorded as `stopWaiting`.
+
 ```
 ┌───────────────┐   postMessage   ┌───────────────────┐
 │   Webview     │ ◄─────────────► │  Extension Host   │
 │  (React app)  │   vscodeLink    │   (tRPC server)   │
 │               │                 │                   │
-│  tRPC Client  │                 │  setupTrpc()      │
+│  tRPC Client  │                 │  attachTrpc()     │
 │  (vscodeLink) │                 │  ↓                │
 │               │                 │  appRouter        │
 │               │                 │   ├─ common       │
@@ -148,8 +179,8 @@ export const appRouter = router({
 In your panel class:
 
 ```typescript
-import { TypedEventSink } from '../utils/TypedEventSink';
-import { setupTrpc } from '../webviews/api/extension-server/setupTrpc';
+import { TypedEventSink } from '@microsoft/vscode-ext-webview';
+import { attachTrpc } from '@microsoft/vscode-ext-webview/host';
 
 class MyPanel extends BaseTab {
     constructor(...) {
@@ -162,7 +193,7 @@ class MyPanel extends BaseTab {
             eventSink,
         };
 
-        const { disposable } = setupTrpc(this.panel, context);
+        const { disposable } = attachTrpc(this.panel, context, myPanelAppRouter, myPanelCallerFactory);
         this.disposables.push(disposable);
     }
 }
@@ -206,3 +237,11 @@ export class MyPanelContextProvider extends BaseContextProvider {
 | **Zod schema casting**     | Use `as unknown as z.ZodType<T>` when `z.infer` must produce an exact external type.                                                     |
 | **No `z.nativeEnum`**      | Deprecated in Zod v4. Use `z.enum()` or `z.union()` of `z.literal()` values.                                                             |
 | **Output schemas**         | Use `.output()` on mutations when the return type is complex — provides runtime validation and helps avoid TS2589 deep inference errors. |
+
+### External links
+
+When an external URL is available at render time, use `<Link href={url}>` and let VS Code open it.
+An `onClick` handler may record telemetry, but must not also invoke a host link-opening procedure.
+VS Code handles bubbled anchor clicks even when `preventDefault()` has been called, so combining both paths opens two tabs.
+
+When the URL must be obtained at click time, use `<Link as="button">` without `href` and open it once through the host.

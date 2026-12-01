@@ -20,10 +20,10 @@ export interface FunctionMeta {
 }
 
 /**
- * Registry of all built-in CosmosDB NoSQL functions.
+ * Registry of all built-in Cosmos DB query language functions.
  * Key = uppercase function name.
  */
-export const FUNCTION_SIGNATURES: Record<string, FunctionMeta> = {
+const functionSignatures: Record<string, FunctionMeta> = {
     // ─── Aggregate ─────────────────────────────────────────
     COUNT: {
         category: 'Aggregate',
@@ -183,6 +183,23 @@ export const FUNCTION_SIGNATURES: Record<string, FunctionMeta> = {
             {
                 label: 'ENDSWITH(string, suffix [, ignoreCase])',
                 parameters: [{ label: 'string' }, { label: 'suffix' }, { label: 'ignoreCase' }],
+            },
+        ],
+    },
+    STRINGEQUALS: {
+        category: 'String',
+        description: 'Returns a Boolean indicating whether two strings are equal.',
+        signatures: [
+            {
+                label: 'STRINGEQUALS(string1, string2 [, ignoreCase])',
+                parameters: [
+                    { label: 'string1', documentation: 'The first string.' },
+                    { label: 'string2', documentation: 'The second string.' },
+                    {
+                        label: 'ignoreCase',
+                        documentation: 'Optional Boolean. true ignores case; false (default) matches case.',
+                    },
+                ],
             },
         ],
     },
@@ -474,12 +491,20 @@ export const FUNCTION_SIGNATURES: Record<string, FunctionMeta> = {
         description: 'Returns the similarity score between two vectors.',
         signatures: [
             {
-                label: 'VECTORDISTANCE(vector1, vector2 [, brute_force] [, distanceFunction])',
+                label: 'VECTORDISTANCE(vector1, vector2 [, brute_force [, options]])',
                 parameters: [
                     { label: 'vector1' },
                     { label: 'vector2' },
-                    { label: 'brute_force', documentation: 'Optional Boolean to force brute-force search.' },
-                    { label: 'distanceFunction', documentation: 'Optional: "cosine", "euclidean", or "dotproduct".' },
+                    {
+                        label: 'brute_force',
+                        documentation:
+                            'Optional Boolean. true forces brute-force search; false (default) uses a vector index if one exists.',
+                    },
+                    {
+                        label: 'options',
+                        documentation:
+                            'Optional JSON object, for example { distanceFunction: "Cosine", dataType: "Float32" }.',
+                    },
                 ],
             },
         ],
@@ -498,9 +523,25 @@ export const FUNCTION_SIGNATURES: Record<string, FunctionMeta> = {
     },
 };
 
+type DeepReadonly<T> = T extends object ? { readonly [K in keyof T]: DeepReadonly<T[K]> } : T;
+
+for (const meta of Object.values(functionSignatures)) {
+    for (const signature of meta.signatures) {
+        signature.parameters.forEach(Object.freeze);
+        Object.freeze(signature.parameters);
+        Object.freeze(signature);
+    }
+    Object.freeze(meta.signatures);
+    Object.freeze(meta);
+}
+
+/** Deeply frozen built-in metadata. Use getFunctionMeta() for an independently mutable copy. */
+export const FUNCTION_SIGNATURES: DeepReadonly<Record<string, FunctionMeta>> = Object.freeze(functionSignatures);
+
 /**
- * Look up function metadata by name (case-insensitive).
+ * Return an independently mutable snapshot of function metadata (case-insensitive).
  */
 export function getFunctionMeta(name: string): FunctionMeta | undefined {
-    return FUNCTION_SIGNATURES[name.toUpperCase()];
+    const key = name.toUpperCase();
+    return Object.hasOwn(functionSignatures, key) ? structuredClone(functionSignatures[key]) : undefined;
 }

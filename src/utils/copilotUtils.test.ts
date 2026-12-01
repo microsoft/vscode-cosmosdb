@@ -3,27 +3,32 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { readFileSync } from 'node:fs';
 import { type Mock } from 'vitest';
 import * as vscode from 'vscode';
 import {
     areAIFeaturesEnabled,
     areCopilotModelsAvailable,
+    AI_FEATURES_ENABLED_CONTEXT_KEY,
+    ensureAIFeaturesEnabled,
     isAIFeaturesDisabledBySetting,
     isCopilotChatExtensionInstalled,
+    onCopilotAvailabilityChanged,
 } from './copilotUtils';
 
 // Mock the vscode module
 vi.mock('vscode', () => ({
     extensions: {
         getExtension: vi.fn(),
-        onDidChange: vi.fn(),
+        onDidChange: vi.fn(() => ({ dispose: vi.fn() })),
     },
     lm: {
         selectChatModels: vi.fn(),
+        onDidChangeChatModels: vi.fn(() => ({ dispose: vi.fn() })),
     },
     workspace: {
         getConfiguration: vi.fn(),
-        onDidChangeConfiguration: vi.fn(),
+        onDidChangeConfiguration: vi.fn(() => ({ dispose: vi.fn() })),
     },
     Disposable: {
         from: vi.fn((..._disposables) => ({ dispose: vi.fn() })),
@@ -143,6 +148,110 @@ describe('copilotUtils', () => {
             (vscode.lm.selectChatModels as Mock).mockResolvedValue([]);
 
             await expect(areAIFeaturesEnabled()).resolves.toBe(false);
+        });
+    });
+
+    describe('AI feature entry points', () => {
+        it('hides and disables the Data Modeler command with the shared context key', () => {
+            const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+            expect(
+                manifest.contributes.commands.find(
+                    (command: { command: string }) => command.command === 'cosmosDB.dataModeling.open',
+                ).enablement,
+            ).toBe(`${AI_FEATURES_ENABLED_CONTEXT_KEY} && config.cosmosDB.experimental.dataModeler.enabled`);
+            expect(manifest.contributes.menus.commandPalette).toContainEqual({
+                command: 'cosmosDB.dataModeling.open',
+                when: `${AI_FEATURES_ENABLED_CONTEXT_KEY} && config.cosmosDB.experimental.dataModeler.enabled`,
+            });
+            const configuration = manifest.contributes.configuration;
+            const sections = Array.isArray(configuration) ? configuration : [configuration];
+            expect(
+                sections.find((section: { properties: Record<string, unknown> }) =>
+                    Object.hasOwn(section.properties, 'cosmosDB.experimental.dataModeler.enabled'),
+                ).properties['cosmosDB.experimental.dataModeler.enabled'],
+            ).toMatchObject({ type: 'boolean', default: true });
+        });
+
+        it.each([
+            { disabled: true, models: [{ id: 'copilot' }] },
+            { disabled: false, models: [] },
+        ])('rejects requests when disabled=$disabled and models=$models', async ({ disabled, models }) => {
+            mockConfigGet.mockReturnValue(disabled);
+            (vscode.lm.selectChatModels as Mock).mockResolvedValue(models);
+            await expect(ensureAIFeaturesEnabled()).rejects.toThrow('AI features require GitHub Copilot');
+            expect(vscode.lm.selectChatModels).toHaveBeenCalledTimes(disabled ? 0 : 1);
+        });
+
+        it('allows requests with available models even if the Copilot extension is not detectable', async () => {
+            mockConfigGet.mockReturnValue(false);
+            (vscode.extensions.getExtension as Mock).mockReturnValue(undefined);
+            (vscode.lm.selectChatModels as Mock).mockResolvedValue([{ id: 'copilot' }]);
+            await expect(ensureAIFeaturesEnabled()).resolves.toBeUndefined();
+        });
+    });
+
+    describe('onCopilotAvailabilityChanged', () => {
+        it('registers extension, configuration and model listeners and returns a disposable', () => {
+            (vscode.extensions.getExtension as Mock).mockReturnValue(undefined);
+
+            const disposable = onCopilotAvailabilityChanged(vi.fn());
+
+            expect(vscode.extensions.onDidChange).toHaveBeenCalled();
+            expect(vscode.workspace.onDidChangeConfiguration).toHaveBeenCalled();
+            expect(vscode.lm.onDidChangeChatModels).toHaveBeenCalled();
+            expect(vscode.Disposable.from).toHaveBeenCalled();
+            expect(typeof disposable.dispose).toBe('function');
+        });
+
+        it('invokes the callback with true when the configuration change makes models available', async () => {
+            mockConfigGet.mockReturnValue(false); // not disabled
+            (vscode.lm.selectChatModels as Mock).mockResolvedValue([{ id: 'model1' }]);
+
+            const callback = vi.fn();
+            onCopilotAvailabilityChanged(callback);
+
+            // Grab the configuration listener registered inside onCopilotAvailabilityChanged.
+            const configListener = (vscode.workspace.onDidChangeConfiguration as Mock).mock.calls[0][0] as (e: {
+                affectsConfiguration: (s: string) => boolean;
+            }) => void;
+            configListener({ affectsConfiguration: () => true });
+
+            // Allow the async availability check to settle.
+            await vi.waitFor(() => expect(callback).toHaveBeenCalledWith(true));
+        });
+
+        it('ignores configuration changes that do not affect chat.disableAIFeatures', () => {
+            const callback = vi.fn();
+            onCopilotAvailabilityChanged(callback);
+
+            const configListener = (vscode.workspace.onDidChangeConfiguration as Mock).mock.calls[0][0] as (e: {
+                affectsConfiguration: (s: string) => boolean;
+            }) => void;
+            configListener({ affectsConfiguration: () => false });
+
+            expect(callback).not.toHaveBeenCalled();
+        });
+
+        it('retries when enabling but models are not yet available, then succeeds', async () => {
+            vi.useFakeTimers();
+            try {
+                mockConfigGet.mockReturnValue(false); // not disabled → enabling scenario
+                // First check: no models; subsequent checks: available.
+                (vscode.lm.selectChatModels as Mock).mockResolvedValueOnce([]).mockResolvedValue([{ id: 'model1' }]);
+
+                const callback = vi.fn();
+                onCopilotAvailabilityChanged(callback);
+
+                const modelListener = (vscode.lm.onDidChangeChatModels as Mock).mock.calls[0][0] as () => void;
+                modelListener();
+
+                // Drain the first (failing) availability check, then the scheduled retry.
+                await vi.runAllTimersAsync();
+
+                expect(callback).toHaveBeenCalledWith(true);
+            } finally {
+                vi.useRealTimers();
+            }
         });
     });
 });

@@ -1,4 +1,4 @@
-# NoSQL SELECT Query Catalogue
+# Cosmos DB SELECT Query Catalogue
 
 All queries planned for the test suite, grouped by feature.
 Containers: **Products** (flat), **Orders** (nested + arrays), **Events** (sparse, time-series).
@@ -253,9 +253,11 @@ Containers: **Products** (flat), **Orders** (nested + arrays), **Events** (spars
 | ID    | Query                                                                                                    |
 | ----- | -------------------------------------------------------------------------------------------------------- |
 | SQ-01 | `SELECT c.id, ARRAY(SELECT VALUE i.name FROM i IN c.items) AS itemNames FROM c`                          |
-| SQ-02 | `SELECT c.id, FIRST(SELECT VALUE i FROM i IN c.items ORDER BY i.unitPrice DESC) AS mostExpensive FROM c` |
+| SQ-02 | `SELECT c.id, FIRST(SELECT VALUE i FROM i IN c.items) AS firstItem FROM c`                               |
 | SQ-03 | `SELECT c.id, LAST(SELECT VALUE i FROM i IN c.items) AS lastItem FROM c`                                 |
 | SQ-04 | `SELECT c.id, (SELECT VALUE COUNT(1) FROM i IN c.items) AS itemCount FROM c`                             |
+| SQ-05 | `SELECT c.id, FIRST(SELECT VALUE i FROM i IN c.items ORDER BY i.unitPrice DESC) AS mostExpensive FROM c` |
+| SQ-06 | `SELECT c.id, LAST(SELECT VALUE i FROM i IN c.items ORDER BY i.unitPrice DESC) AS cheapest FROM c`       |
 
 ---
 
@@ -416,7 +418,7 @@ Criteria: **maximum feature diversity**, **simple → complex**, independently m
 - **W-10** — compound WHERE covers `AND`, two comparisons, and `>` / `<`.
 - **S-04 + O-03** — `DISTINCT` flag + `OrderByClause` both present in the same AST.
 - **B-08** — `BetweenScalarExpression` + `InScalarExpression` inside a compound `AND`. Parentheses around BETWEEN are mandatory.
-- **J-03** — `JoinCollectionExpression` (array iterator) with a `WHERE` that references the iterator variable — the most common NoSQL "flatten" pattern.
+- **J-03** — `JoinCollectionExpression` (array iterator) with a `WHERE` that references the iterator variable — the most common array-flattening pattern in Cosmos DB queries.
 - **G-03** — `GroupByClause` + `FunctionCallScalarExpression` (AVG) as a SELECT item.
 - **E-01** — `ExistsScalarExpression` wrapping a full nested `SqlQuery` — deepest nesting in the AST for most queries.
 - **SQ-01** — `ArraySubqueryScalarExpression` in the SELECT projection — orthogonal to WHERE-based tests.

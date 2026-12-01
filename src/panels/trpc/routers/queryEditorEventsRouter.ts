@@ -3,8 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { type TypedEventSink } from '@microsoft/vscode-ext-webview';
 import { z } from 'zod';
-import { type TypedEventSink } from '../../../utils/TypedEventSink';
 import { queryEditorProcedure, queryEditorRouter } from '../trpc';
 
 // ─── Query Editor Event Discriminated Union ─────────────────────────────────
@@ -13,10 +13,6 @@ import { queryEditorProcedure, queryEditorRouter } from '../trpc';
 // be returned as mutation/query responses.
 
 export const QueryEditorEventSchema = z.discriminatedUnion('type', [
-    z.object({
-        type: z.literal('confirmToolInvocation'),
-        message: z.string(),
-    }),
     z.object({
         type: z.literal('aiFeaturesEnabledChanged'),
         isEnabled: z.boolean(),
@@ -35,7 +31,21 @@ export const QueryEditorEventSchema = z.discriminatedUnion('type', [
     }),
     z.object({
         type: z.literal('schemaUpdated'),
+        connectionVersion: z.number(),
         containerSchema: z.record(z.string(), z.unknown()).nullable(),
+    }),
+    z.object({
+        type: z.literal('throughputBucketsRefreshRequested'),
+    }),
+    z.object({
+        type: z.literal('runActiveQueryRequested'),
+        query: z.string(),
+        requestId: z.string(),
+        connection: z.object({
+            endpoint: z.string(),
+            databaseId: z.string(),
+            containerId: z.string(),
+        }),
     }),
 ]);
 

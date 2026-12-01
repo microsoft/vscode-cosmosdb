@@ -4,21 +4,13 @@
  *--------------------------------------------------------------------------------------------*/
 
 import {
-    callWithTelemetryAndErrorHandling,
     type IActionContext,
     registerCommand,
     registerCommandWithTreeNodeUnwrapping,
 } from '@microsoft/vscode-azext-utils';
-import * as l10n from '@vscode/l10n';
-import * as vscode from 'vscode';
-import { CosmosDbChatParticipant } from '../chat';
+import type * as vscode from 'vscode';
 import { doubleClickDebounceDelay } from '../constants';
-import {
-    deployLLMInstructionsFiles,
-    removeLLMInstructionsFiles,
-} from '../cosmosdb/commands/deployLLMInstructionsFiles';
 import { ext } from '../extensionVariables';
-import { QueryEditorTab } from '../panels/QueryEditorTab';
 import { copyConnectionString } from './copyConnectionString/copyConnectionString';
 import { cosmosDBCreateContainer } from './createContainer/createContainer';
 import { cosmosDBCreateDatabase } from './createDatabase/createDatabase';
@@ -26,6 +18,9 @@ import { cosmosDBCreateDocument } from './createDocument/createDocument';
 import { createServer } from './createServer/createServer';
 import { cosmosDBCreateStoredProcedure } from './createStoredProcedure/createStoredProcedure';
 import { cosmosDBCreateTrigger } from './createTrigger/createTrigger';
+import { deleteAllDataModelerData } from './dataModeling/deleteAllDataModelerData';
+import { openDataModelingWizard } from './dataModeling/openDataModelingWizard';
+import { type DataModelerAccountSource } from './dataModeling/resolveDataModelerAccount';
 import { deleteAllSavedSchemas } from './deleteAllSavedSchemas/deleteAllSavedSchemas';
 import { cosmosDBDeleteContainer } from './deleteContainer/deleteContainer';
 import { cosmosDBDeleteDatabase } from './deleteDatabase/deleteDatabase';
@@ -42,11 +37,17 @@ import { openMigrationAssistant } from './migration/openMigrationAssistant';
 import { removeMigration } from './migration/removeMigration';
 import { newConnection } from './newConnection/newConnection';
 import { newEmulatorConnection } from './newEmulatorConnection/newEmulatorConnection';
+import {
+    openAccountOverview,
+    registerAccountOverviewNavigationCommands,
+} from './openAccountOverview/openAccountOverview';
 import { cosmosDBOpenItem } from './openDocument/openDocument';
+import { openInDatabaseHub } from './openInDatabaseHub/openInDatabaseHub';
 import { openNoSqlQueryEditor } from './openNoSqlQueryEditor/openNoSqlQueryEditor';
 import { cosmosDBOpenStoredProcedure } from './openStoredProcedure/openStoredProcedure';
 import { cosmosDBOpenTrigger } from './openTrigger/openTrigger';
 import { openUnsupportedAccount } from './openUnsupportedAccount/openUnsupportedAccount';
+import { resetQuickStart } from './quickStart/resetQuickStart';
 import { refreshTreeElement } from './refreshTreeElement/refreshTreeElement';
 import { cosmosDBRemoveConnection } from './removeConnection/removeConnection';
 import { sortTreeItems } from './sortTreeItems/sortTreeItems';
@@ -82,9 +83,10 @@ export function registerCommands(): void {
     registerCommandWithTreeNodeUnwrapping('azureDatabases.filterTreeItems', filterTreeItems);
     registerCommandWithTreeNodeUnwrapping('azureDatabases.sortTreeItems', sortTreeItems);
 
-    registerLLMAssetsCommands();
-    registerChatButtonCommands();
     registerMigrationCommands();
+
+    registerCommand('cosmosDB.quickStart.reset', resetQuickStart);
+    registerCommand('cosmosDB.dataModeling.deleteAllData', deleteAllDataModelerData);
 }
 
 export function registerAccountCommands() {
@@ -95,6 +97,9 @@ export function registerAccountCommands() {
     registerCommandWithTreeNodeUnwrapping('cosmosDB.removeConnection', cosmosDBRemoveConnection);
     registerCommandWithTreeNodeUnwrapping('cosmosDB.copyConnectionString', copyConnectionString);
     registerCommandWithTreeNodeUnwrapping('cosmosDB.openUnsupportedAccount', openUnsupportedAccount);
+    registerCommandWithTreeNodeUnwrapping('cosmosDB.openAccountOverview', openAccountOverview);
+    registerCommandWithTreeNodeUnwrapping('cosmosDB.openInDatabaseHub', openInDatabaseHub);
+    registerAccountOverviewNavigationCommands();
 }
 
 export function registerDatabaseCommands() {
@@ -133,85 +138,9 @@ export function registerTriggerCommands() {
     registerCommandWithTreeNodeUnwrapping('cosmosDB.createTrigger', cosmosDBCreateTrigger);
     registerCommandWithTreeNodeUnwrapping('cosmosDB.openTrigger', cosmosDBOpenTrigger, doubleClickDebounceDelay);
     registerCommandWithTreeNodeUnwrapping('cosmosDB.deleteTrigger', cosmosDBDeleteTrigger);
-}
 
-export function registerLLMAssetsCommands() {
-    registerCommand('cosmosDB.ai.deployInstructionFiles', deployLLMInstructionsFiles);
-    registerCommand('cosmosDB.ai.removeInstructionFiles', removeLLMInstructionsFiles);
-}
-
-export function registerChatButtonCommands() {
-    // Command to apply the suggested query (update current editor)
-    // Note: Chat buttons pass arguments directly, so we use vscode.commands.registerCommand
-    // to avoid the IActionContext injection from registerCommand.
-    // The button argument is a lightweight result ID that maps into
-    // CosmosDbChatParticipant.pendingResults to avoid serializing large
-    // objects (connection credentials, query text) into the chat response.
-    ext.context.subscriptions.push(
-        vscode.commands.registerCommand('cosmosDB.applyQuerySuggestion', (resultId: number) => {
-            void callWithTelemetryAndErrorHandling('cosmosDB.chatParticipant.applyQuery', (ctx) => {
-                ctx.errorHandling.suppressDisplay = true;
-
-                console.log('[CosmosDB Chat] applyQuerySuggestion called', { resultId });
-
-                const pending = CosmosDbChatParticipant.pendingResults.get(resultId);
-                if (!pending) {
-                    void vscode.window.showErrorMessage(
-                        l10n.t('The suggested query has expired. Please generate a new suggestion.'),
-                    );
-                    return;
-                }
-
-                const { connection, suggestedQuery } = pending;
-
-                // Find the active query editor tab and update its query
-                const activeQueryEditors = Array.from(QueryEditorTab.openTabs);
-                const activeTab = activeQueryEditors.find((tab) => {
-                    const tabConnection = tab.getConnection();
-                    return (
-                        tabConnection?.endpoint === connection.endpoint &&
-                        tabConnection?.databaseId === connection.databaseId &&
-                        tabConnection?.containerId === connection.containerId
-                    );
-                });
-
-                if (activeTab && 'updateQuery' in activeTab) {
-                    // Update the query in the existing webview
-                    activeTab.updateQuery(suggestedQuery);
-                    void vscode.window.showInformationMessage(l10n.t('✅ Query updated successfully!'));
-                } else {
-                    // Fallback: create a new tab if no matching tab is found
-                    QueryEditorTab.render(connection, vscode.ViewColumn.Active, false, suggestedQuery);
-                    void vscode.window.showInformationMessage(l10n.t('✅ Query opened in new tab!'));
-                }
-            });
-        }),
-    );
-
-    // Command to open query side-by-side
-    ext.context.subscriptions.push(
-        vscode.commands.registerCommand('cosmosDB.openQuerySideBySide', (resultId: number) => {
-            void callWithTelemetryAndErrorHandling('cosmosDB.chatParticipant.openSideBySide', (ctx) => {
-                ctx.errorHandling.suppressDisplay = true;
-
-                console.log('[CosmosDB Chat] openQuerySideBySide called', { resultId });
-
-                const pending = CosmosDbChatParticipant.pendingResults.get(resultId);
-                if (!pending) {
-                    void vscode.window.showErrorMessage(
-                        l10n.t('The suggested query has expired. Please generate a new suggestion.'),
-                    );
-                    return;
-                }
-
-                const { connection, suggestedQuery } = pending;
-
-                QueryEditorTab.render(connection, vscode.ViewColumn.Two, false, suggestedQuery);
-                void vscode.window.showInformationMessage(
-                    l10n.t('🔍 Suggested query opened side-by-side for comparison.'),
-                );
-            });
-        }),
+    registerCommandWithTreeNodeUnwrapping('cosmosDB.dataModeling.open', (context, source?: DataModelerAccountSource) =>
+        openDataModelingWizard(context, source),
     );
 }
 

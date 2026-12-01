@@ -15,8 +15,8 @@
  *   1. Triggers the right VS Code command (production for Migration, the
  *      `cosmosDB.e2e.*` test-only commands for Document/QueryEditor — see
  *      `src/commands/e2eTestCommands/registerE2eTestCommands.ts` for why).
- *   2. Waits for the webview iframe to mount and for the React tree to render
- *      its first child into `#root`.
+ *   2. Waits for a visible webview iframe with a mounted React provider.
+ *      Migration also waits for project hydration before returning controls.
  *   3. Returns the inner content `Frame` so the test can drive the UI.
  *
  * Why not always use the production command IDs?
@@ -33,13 +33,15 @@ import { type Frame, type Page } from '@playwright/test';
 import { getWebviewByPredicate, runCommand } from './webviewHelpers';
 
 /**
- * Predicate that matches any webview frame whose `<div id="root">` has at
- * least one child element. Selecting the frame by this condition both
- * disambiguates from VS Code's own internal frames AND waits for the React
- * tree to mount — no separate "wait for render" step needed.
+ * The static HTML already contains an initial loader under `#root`.
+ * The Fluent provider only appears after React mounts.
  */
 const REACT_ROOT_RENDERED = async (frame: Frame): Promise<boolean> => {
-    return (await frame.locator('#root > *').count()) > 0;
+    return frame.locator('#root .fui-FluentProvider').isVisible();
+};
+
+const MIGRATION_READY = async (frame: Frame): Promise<boolean> => {
+    return frame.getByTestId('migration-phase-preflight').isVisible();
 };
 
 /**
@@ -52,7 +54,30 @@ export async function openMigrationAssistant(page: Page): Promise<Frame> {
     // package.nls.json. Category prefix is "Cosmos DB:" (from the command's
     // `category` field).
     await runCommand(page, 'Cosmos DB: New Migration');
-    return getWebviewByPredicate(page, REACT_ROOT_RENDERED);
+    return getWebviewByPredicate(page, MIGRATION_READY);
+}
+
+/**
+ * Opens the Migration Assistant against a deterministic, pre-seeded project
+ * via the `cosmosDB.e2e.openMigration` test-only command. The seed (consent
+ * granted, application analysis populated, schema files present) lets phase-flow
+ * specs drive Discovery → Assessment → Conversion without the native file pickers.
+ * Skill dispatches are captured by `e2eMigrationAiMock.ts`; tests explicitly simulate
+ * agent execution with `runMockSkillAgent`.
+ */
+export async function openMigrationSeeded(page: Page): Promise<Frame> {
+    await runCommand(page, 'Cosmos DB: [E2E Test] Open Seeded Migration Assistant');
+    return getWebviewByPredicate(page, MIGRATION_READY);
+}
+
+/**
+ * Opens the Migration Assistant against a fresh, empty project via the
+ * `cosmosDB.e2e.openMigrationFresh` test-only command. Use to assert the
+ * initial disabled-control state (no consent, no analysis).
+ */
+export async function openMigrationFresh(page: Page): Promise<Frame> {
+    await runCommand(page, 'Cosmos DB: [E2E Test] Open Empty Migration Assistant');
+    return getWebviewByPredicate(page, MIGRATION_READY);
 }
 
 /**
@@ -104,5 +129,31 @@ export async function attachEmulator(page: Page): Promise<void> {
     await runCommand(page, 'Cosmos DB: [E2E Test] Attach Emulator to Workspace');
     // No webview to wait for; the command resolves synchronously and writes
     // to globalState + secretStorage. Give VS Code a beat to flush.
+    await page.waitForTimeout(250);
+}
+
+/**
+ * Forces the extension's AI-features flag on via the
+ * `cosmosDB.e2e.setAIFeaturesEnabled` test-only command. The AI button in the
+ * Query Editor toolbar only renders when AI features are enabled (i.e. Copilot
+ * is available), which isn't the case in a fresh test VS Code. Call this
+ * BEFORE `openQueryEditor` so the panel's initial state reports AI as enabled.
+ */
+export async function setAIFeaturesEnabled(page: Page): Promise<void> {
+    await runCommand(page, 'Cosmos DB: [E2E Test] Enable AI Features');
+    // The command resolves synchronously; give VS Code a beat to apply it.
+    await page.waitForTimeout(250);
+}
+
+/**
+ * Forces the survey-candidate flag on via the `cosmosDB.e2e.setSurveyCandidate`
+ * test-only command so the thumbs up/down feedback buttons in the Generate
+ * Query input render regardless of the test VS Code's
+ * `telemetry.feedback.enabled` setting. Call this AFTER opening the Query
+ * Editor (it broadcasts to already-open tabs).
+ */
+export async function setSurveyCandidate(page: Page): Promise<void> {
+    await runCommand(page, 'Cosmos DB: [E2E Test] Set Survey Candidate');
+    // The command resolves synchronously; give VS Code a beat to apply it.
     await page.waitForTimeout(250);
 }

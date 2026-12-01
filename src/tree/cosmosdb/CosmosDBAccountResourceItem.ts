@@ -3,8 +3,9 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Environment } from '@azure/ms-rest-azure-env';
 import type * as vscode from 'vscode';
-import { type Experience } from '../../AzureDBExperiences';
+import { API, type Experience } from '../../AzureDBExperiences';
 import { getThemeAgnosticIconURI } from '../../constants';
 import { AuthenticationMethod } from '../../cosmosdb/AuthenticationMethod';
 import { getControlPlane } from '../../cosmosdb/controlPlane';
@@ -12,26 +13,46 @@ import { getCosmosDBEntraIdCredential } from '../../cosmosdb/CosmosDBCredential'
 import { getSignedInPrincipalIdForAccountEndpoint } from '../../cosmosdb/utils/azureSessionHelper';
 import { ensureRbacPermissionV2, isRbacException, showRbacPermissionError } from '../../cosmosdb/utils/rbacUtils';
 import { ext } from '../../extensionVariables';
+import { compareResourceIds } from '../../utils/strings';
 import { CosmosDBAccountResourceItemBase } from '../azure-resources-view/cosmosdb/CosmosDBAccountResourceItemBase';
 import { type TreeElement } from '../TreeElement';
+import { TreeElementWithContextValue } from '../TreeElementWithContextValue';
 import { getAccountInfo, type AccountInfo } from './AccountInfo';
 import { type CosmosDBAccountModel } from './models/CosmosDBAccountModel';
 import { type DatabaseResource } from './models/CosmosDBTypes';
 
 export abstract class CosmosDBAccountResourceItem extends CosmosDBAccountResourceItemBase {
     declare public readonly account: CosmosDBAccountModel;
+    declare public readonly contextValue: string;
 
     // To prevent the RBAC notification from showing up multiple times
     protected hasShownRbacNotification: boolean = false;
 
     protected constructor(account: CosmosDBAccountModel, experience: Experience) {
         super(account, experience);
+
+        // Marks accounts backed by real Azure ARM metadata (as opposed to workspace/attached
+        // accounts, which share the same base contextValue but have no ARM subscription/resource
+        // group). Menu items that require `AzureResourceMetadata` (e.g. Account Overview) should
+        // gate on this marker instead of the generic `treeItem.account` contextValue.
+        const contextValues = [this.contextValue, 'hasArmMetadata'];
+        if (this.supportsDatabaseHub) {
+            contextValues.push('supportsDatabaseHub');
+        }
+        this.contextValue = TreeElementWithContextValue.createContextValue(contextValues);
+    }
+
+    public get supportsDatabaseHub(): boolean {
+        return (
+            this.experience.api === API.Core &&
+            this.account.subscription.environment.name === Environment.AzureCloud.name
+        );
     }
 
     public async getChildren(): Promise<TreeElement[]> {
         const accountInfo = await getAccountInfo(this.account);
         const databases = await this.getDatabases(accountInfo);
-        const sortedDatabases = databases.sort((a, b) => a.id.localeCompare(b.id));
+        const sortedDatabases = databases.sort((a, b) => compareResourceIds(a.id, b.id));
 
         return this.getChildrenImpl(accountInfo, sortedDatabases);
     }

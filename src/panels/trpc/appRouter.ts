@@ -13,21 +13,37 @@
 
 import { type PartitionKeyDefinition } from '@azure/cosmos';
 import { callWithTelemetryAndErrorHandling, type IActionContext } from '@microsoft/vscode-azext-utils';
+import { type BaseRouterContext, type TypedEventSink } from '@microsoft/vscode-ext-webview';
 import * as vscode from 'vscode';
 import { z } from 'zod';
+import { type AzureResourceMetadata } from '../../cosmosdb/AzureResourceMetadata';
 import { type NoSqlQueryConnection } from '../../cosmosdb/NoSqlQueryConnection';
+import { type DocumentWriteResult } from '../../cosmosdb/session/DocumentSession';
 import { type QuerySession } from '../../cosmosdb/session/QuerySession';
 import { type CosmosDBRecordIdentifier } from '../../cosmosdb/types/queryResult';
+import { type ModelingTelemetry } from '../../dataModeling/ModelingTelemetry';
+import { type DataModelerAccount, type DataModelerProjectService } from '../../services/DataModelerProjectService';
 import { type TelemetryContext } from '../../Telemetry';
 import { openSurvey, promptAfterActionEventually } from '../../utils/survey';
 import { ExperienceKind, UsageImpact } from '../../utils/surveyTypes';
-import { type TypedEventSink } from '../../utils/TypedEventSink';
+import { type AccountOverviewNavigation } from '../accountOverview/navigation';
+import { accountOverviewRouterDef } from './routers/accountOverviewRouter';
+import { type DataModelingEvent, dataModelingEventsRouterDef } from './routers/dataModelingEventsRouter';
+import { dataModelingRouterDef } from './routers/dataModelingRouter';
 import { documentRouterDef } from './routers/documentRouter';
 import { migrationEventsRouterDef, type MigrationEvent } from './routers/migrationEventsRouter';
 import { migrationRouterDef } from './routers/migrationRouter';
 import { queryEditorEventsRouterDef, type QueryEditorEvent } from './routers/queryEditorEventsRouter';
 import { queryEditorRouterDef } from './routers/queryEditorRouter';
+import { quickStartRouterDef } from './routers/quickStartRouter';
 import {
+    accountOverviewCallerFactory,
+    accountOverviewProcedure,
+    accountOverviewRouter,
+    dataModelingCallerFactory,
+    dataModelingMergeRouters,
+    dataModelingProcedure,
+    dataModelingRouter,
     documentCallerFactory,
     documentProcedure,
     documentRouter,
@@ -43,29 +59,68 @@ import {
 
 // ─── Context Types ──────────────────────────────────────────────────────────
 
-export type BaseRouterContext = {
+/**
+ * Cosmosdb-specific extension of the framework-level
+ * {@link BaseRouterContext}. Carries everything our procedures expect
+ * beyond what the transport layer provides:
+ *
+ *  - `webviewName` — the panel/webview identifier. Used by common procedures
+ *    in {@link buildCommonRouter} to build telemetry event ids
+ *    (`cosmosDB.NoSQL.webview.event.${webviewName}.${eventName}`).
+ *
+ *  - `actionContext` — the full `IActionContext` from
+ *    `@microsoft/vscode-azext-utils`, populated by `telemetryMiddlewareImpl`
+ *    in `trpc.ts`. Use this when you need azext-utils features beyond
+ *    plain telemetry — for example, `actionContext.errorHandling
+ *    .suppressDisplay`, `.telemetry.suppressIfSuccessful`, or to thread
+ *    the context into another `callWithTelemetryAndErrorHandling`-aware
+ *    helper. For just setting telemetry `properties`/`measurements`, you
+ *    can also read the inherited base-level `ctx.telemetry` once a
+ *    middleware populates it.
+ *
+ * `IActionContext.telemetry` structurally satisfies the base
+ * {@link import('./baseRouterContext').TelemetryContext} shape, but we
+ * intentionally do not alias the field — keeping `actionContext` as a
+ * separate, richer field makes the dependency on azext-utils explicit
+ * at the read site.
+ */
+export interface CosmosDBRouterContext extends BaseRouterContext {
     webviewName: string;
-    signal?: AbortSignal;
-    /**
-     * Telemetry action context injected by the telemetry middleware.
-     * Available in all procedures — use it to set custom telemetry properties
-     * instead of wrapping handlers in `callWithTelemetryAndErrorHandling`.
-     */
     actionContext?: IActionContext;
-};
+}
 
 export type QueryEditorMutableState = {
     connection?: NoSqlQueryConnection;
+    connectionVersion: number;
+    isChangingConnection: boolean;
     query?: string;
     selectedQuery?: string;
     isLastQueryAIGenerated: boolean;
     lastAIGeneratedQuery?: string;
-    lastGenerationFailed: boolean;
-    generateQueryCancellation?: vscode.CancellationTokenSource;
-    pendingConfirmResolve?: (confirmed: boolean) => void;
+    /**
+     * The natural-language prompt captured by the in-editor "Generate query" flow. Stored so the
+     * `cosmosdb_applyQueryToEditor` tool can cite the original request in the query comments even
+     * when the agent does not pass it explicitly.
+     */
+    lastGeneratePrompt?: string;
+    /**
+     * Resolvers for the promises the `cosmosdb_executeCurrentQuery` tool awaits while the webview runs an
+     * active query, keyed by the `requestId` of each run. The `reportActiveQueryExecuted` procedure looks
+     * up the resolver for its `requestId` and calls it once that execution finishes, passing the
+     * executionId that actually ran (or `undefined` when the run was cancelled or never started). Keying
+     * by `requestId` keeps concurrent invocations isolated so a completing run only ever resolves its own
+     * caller and can never hand its executionId to a different, still-pending invocation.
+     */
+    pendingRuns: Map<
+        string,
+        {
+            resolve(executionId?: string): void;
+            executionId?: string;
+        }
+    >;
 };
 
-export type QueryEditorRouterContext = BaseRouterContext & {
+export type QueryEditorRouterContext = CosmosDBRouterContext & {
     sessions: Map<string, QuerySession>;
     telemetryContext: TelemetryContext;
     panel: vscode.WebviewPanel;
@@ -76,11 +131,18 @@ export type QueryEditorRouterContext = BaseRouterContext & {
 export type DocumentMutableState = {
     mode: 'add' | 'edit' | 'view';
     documentId: CosmosDBRecordIdentifier | undefined;
+    documentEtag?: string;
     isDirty: boolean;
     partitionKeyDefinition?: PartitionKeyDefinition;
+    pendingPartitionKeyCleanup?: {
+        sourceIdentifier: CosmosDBRecordIdentifier;
+        sourceEtag?: string;
+        destination: DocumentWriteResult;
+        message?: string;
+    };
 };
 
-export type DocumentRouterContext = BaseRouterContext & {
+export type DocumentRouterContext = CosmosDBRouterContext & {
     connection: NoSqlQueryConnection;
     telemetryContext: TelemetryContext;
     panel: vscode.WebviewPanel;
@@ -96,11 +158,30 @@ export type DocumentRouterContext = BaseRouterContext & {
  */
 export type MigrationCommandDispatcher = (commandName: string, params: unknown[]) => Promise<unknown>;
 
-export type MigrationRouterContext = BaseRouterContext & {
+export type MigrationRouterContext = CosmosDBRouterContext & {
     telemetryContext: TelemetryContext;
     panel: vscode.WebviewPanel;
     eventSink: TypedEventSink<MigrationEvent>;
     dispatchCommand: MigrationCommandDispatcher;
+};
+
+export type AccountOverviewRouterContext = CosmosDBRouterContext & {
+    metadata: AzureResourceMetadata;
+    getInitialization: () => AccountOverviewNavigation;
+    onNavigation: vscode.Event<AccountOverviewNavigation>;
+};
+
+export type DataModelingRouterContext = CosmosDBRouterContext & {
+    getDeploymentDatabaseId?: () => string | undefined;
+    setDeploymentDatabaseId?: (databaseId: string | undefined) => void;
+    isModelActive?: () => boolean;
+    modelingTelemetry?: ModelingTelemetry;
+    project: DataModelerProjectService;
+    account: DataModelerAccount;
+    panel: vscode.WebviewPanel;
+    eventSink: TypedEventSink<DataModelingEvent>;
+    /** Stable ID of the wizard that initiated this request. Never sent to telemetry. */
+    wizardTabId: string;
 };
 
 // ─── Common Procedures (per-instance) ───────────────────────────────────────
@@ -110,8 +191,9 @@ export type MigrationRouterContext = BaseRouterContext & {
  * This is called once per tRPC instance so the procedures share the
  * instance's context type (QueryEditorRouterContext or DocumentRouterContext).
  *
- * Common procedures only access `ctx.webviewName` which is on BaseRouterContext,
- * so they work with any context that extends it.
+ * Common procedures only access `ctx.webviewName`, which lives on
+ * {@link CosmosDBRouterContext}, so they work with any context that
+ * extends it.
  *
  * Telemetry middleware is already baked into each procedure, so individual
  * `.use(trpcToTelemetry)` calls are not needed here.
@@ -138,7 +220,7 @@ function buildCommonRouter(procedure: any, routerFn: any) {
                         properties?: Record<string, string>;
                         measurements?: Record<string, number>;
                     };
-                    ctx: BaseRouterContext;
+                    ctx: CosmosDBRouterContext;
                 }) => {
                     void callWithTelemetryAndErrorHandling<void>(
                         `cosmosDB.NoSQL.webview.event.${ctx.webviewName}.${input.eventName}`,
@@ -172,7 +254,7 @@ function buildCommonRouter(procedure: any, routerFn: any) {
                         componentStack?: string;
                         properties?: Record<string, string>;
                     };
-                    ctx: BaseRouterContext;
+                    ctx: CosmosDBRouterContext;
                 }) => {
                     void callWithTelemetryAndErrorHandling<void>(
                         `cosmosDB.NoSQL.webview.error.${ctx.webviewName}`,
@@ -232,8 +314,8 @@ function buildCommonRouter(procedure: any, routerFn: any) {
                     triggerAction: z.string(),
                 }),
             )
-            .mutation(({ input }: { input: { experienceKind: ExperienceKind; triggerAction: string } }) => {
-                openSurvey(input.experienceKind, input.triggerAction);
+            .mutation(async ({ input }: { input: { experienceKind: ExperienceKind; triggerAction: string } }) => {
+                await openSurvey(input.experienceKind, input.triggerAction);
             }),
 
         showInformationMessage: procedure
@@ -267,6 +349,7 @@ export const queryEditorAppRouter = queryEditorRouter({
     // oxlint-disable-next-line typescript/no-unsafe-assignment
     common: buildCommonRouter(queryEditorProcedure, queryEditorRouter),
     queryEditor: queryEditorMergeRouters(queryEditorRouterDef, queryEditorEventsRouterDef),
+    quickStart: quickStartRouterDef,
 });
 
 export type QueryEditorAppRouter = typeof queryEditorAppRouter;
@@ -293,3 +376,25 @@ export const migrationAppRouter = migrationRouter({
 
 export type MigrationAppRouter = typeof migrationAppRouter;
 export { migrationCallerFactory };
+
+// ─── Account Overview App Router ────────────────────────────────────────────
+
+export const accountOverviewAppRouter = accountOverviewRouter({
+    // oxlint-disable-next-line typescript/no-unsafe-assignment
+    common: buildCommonRouter(accountOverviewProcedure, accountOverviewRouter),
+    accountOverview: accountOverviewRouterDef,
+});
+
+export type AccountOverviewAppRouter = typeof accountOverviewAppRouter;
+export { accountOverviewCallerFactory };
+
+// ─── Data Modeling App Router ───────────────────────────────────────────────
+
+export const dataModelingAppRouter = dataModelingRouter({
+    // oxlint-disable-next-line typescript/no-unsafe-assignment
+    common: buildCommonRouter(dataModelingProcedure, dataModelingRouter),
+    dataModeling: dataModelingMergeRouters(dataModelingRouterDef, dataModelingEventsRouterDef),
+});
+
+export type DataModelingAppRouter = typeof dataModelingAppRouter;
+export { dataModelingCallerFactory };

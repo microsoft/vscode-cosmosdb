@@ -8,19 +8,22 @@ import { ArrowDownloadRegular } from '@fluentui/react-icons';
 import * as l10n from '@vscode/l10n';
 import { useCallback, useMemo } from 'react';
 import { queryMetricsToJSON, queryResultToJSON } from '../../../../utils/convertors';
-import { HotkeyCommandService, useCommandHotkey } from '../../../common/hotkeys';
+import { getShortcutDisplay, useCommandHotkey } from '../../../common/hotkeys';
 import { type ToolbarOverflowItemProps } from '../../../common/ToolbarOverflow/ToolbarOverflowItem';
-import { type QueryEditorHotkeyCommand, type QueryEditorHotkeyScope } from '../QueryEditorHotkeys';
+import { type QueryEditorHotkeyCommand, type QueryEditorHotkeyScope, ResultPanelHotkeys } from '../QueryEditorHotkeys';
 import { useQueryEditorDispatcher, useQueryEditorState } from '../state/QueryEditorContext';
 
 export const ExportButton = (props: ToolbarOverflowItemProps<HTMLButtonElement> & { selectedTab: string }) => {
     const state = useQueryEditorState();
     const dispatcher = useQueryEditorDispatcher();
     const { selectedTab, ref } = props;
-    const hasSelection = state.selectedRows.length > 1; // If one document selected, it's not a selection
-    const tooltipExportContent = hasSelection
-        ? l10n.t('Export selected items')
-        : l10n.t('Export all results from the current page');
+    const hasSelection = state.selectedRows.length > 0;
+    const tooltipExportContent =
+        selectedTab === 'stats__tab'
+            ? l10n.t('Export query metrics')
+            : hasSelection
+              ? l10n.t('Export selected items')
+              : l10n.t('Export all results from the current page');
 
     const onSaveAsCSV = useCallback(async () => {
         const filename = `${state.dbName}_${state.containerName}_${state.currentQueryResult?.activityId ?? 'query'}`;
@@ -53,10 +56,7 @@ export const ExportButton = (props: ToolbarOverflowItemProps<HTMLButtonElement> 
     }, [dispatcher, state, selectedTab, hasSelection]);
 
     const [exportHotkeyTooltip, exportHotkeyMenu] = useMemo(() => {
-        const title = HotkeyCommandService.getInstance<
-            QueryEditorHotkeyScope,
-            QueryEditorHotkeyCommand
-        >().getShortcutDisplay('resultPanel', 'SaveToDisk');
+        const title = getShortcutDisplay(ResultPanelHotkeys, 'SaveToDisk');
         return [title ? ` (${title})` : '', title ?? ''];
     }, []);
 
@@ -76,14 +76,15 @@ export const ExportButton = (props: ToolbarOverflowItemProps<HTMLButtonElement> 
                     >
                         <ToolbarButton
                             ref={ref}
-                            aria-label={l10n.t('Export')}
+                            data-quickstart="export-results"
+                            aria-label={tooltipExportContent}
                             icon={<ArrowDownloadRegular />}
                             disabled={!state.isConnected}
                         />
                     </Tooltip>
                 ) : (
                     <MenuItem
-                        aria-label="Export"
+                        aria-label={l10n.t('Export')}
                         secondaryContent={exportHotkeyMenu}
                         icon={<ArrowDownloadRegular />}
                         disabled={!state.isConnected}

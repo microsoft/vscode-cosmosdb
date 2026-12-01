@@ -13,6 +13,7 @@ import * as l10n from '@vscode/l10n';
 import * as vscode from 'vscode';
 import { API, getExperienceFromApi } from './AzureDBExperiences';
 import { openNoSqlQueryEditor } from './commands/openNoSqlQueryEditor/openNoSqlQueryEditor';
+import { azureResourcesExtensionId } from './constants';
 import {
     parseCosmosDBConnectionString,
     type ParsedCosmosDBConnectionString,
@@ -32,6 +33,7 @@ const supportedProviders = [
     // 'Microsoft.DocumentDB/mongoClusters', // discontinued API, uncomment if we add support for MongoDB Clusters
     // 'Microsoft.DBforPostgreSQL/serverGroupsv2', // uncomment once we support Cosmos DB for PostgreSQL
 ];
+const fabricEndpointDomain = 'cosmos.fabric.microsoft.com';
 
 /**
  * Global URI handler for processing external URIs related to Azure Cosmos DB.
@@ -50,6 +52,19 @@ const supportedProviders = [
 export async function globalUriHandler(uri: vscode.Uri): Promise<void> {
     await callWithTelemetryAndErrorHandling('handleExternalUri', async (context: IActionContext) => {
         try {
+            const rgApiV2 = await ext.rgApiV2Ready;
+            if (!rgApiV2) {
+                context.errorHandling.buttons = [
+                    {
+                        title: l10n.t('Install Azure Resources extension'),
+                        callback: async () => {
+                            await vscode.commands.executeCommand('extension.open', azureResourcesExtensionId);
+                        },
+                    },
+                ];
+                throw new Error(l10n.t('Azure Resources is unavailable.'));
+            }
+
             // Extract and validate parameters
             const params = extractAndValidateParams(context, uri.query);
 
@@ -110,7 +125,7 @@ async function handleResourceIdRequest(
     // reveal the account first, this will open the Azure Resource Groups view,
     // select the resource in the tree and expand it, forcing it to load the children
     const resource = await revealAzureResourceInExplorer(context, resourceId, params.database, params.container);
-    if (params.database && params.container) {
+    if (params.database && params.container && resource) {
         await openAppropriateEditorForAzure(resource);
     }
 }
@@ -161,10 +176,14 @@ async function handleConnectionStringRequest(
         const resourceId = createAzureResourceId(params.subscriptionId, params.resourceGroup, accountName);
         context.telemetry.properties.resourceId = new vscode.TelemetryTrustedValue(resourceId.rawId);
         const resource = await revealAzureResourceInExplorer(context, resourceId, params.database, params.container);
-        if (params.database && params.container) {
+        if (params.database && params.container && resource) {
             await openAppropriateEditorForAzure(resource);
         }
     } else {
+        const hostName = parsedConnection.connectionString.hostName;
+        if (hostName !== fabricEndpointDomain && !hostName.endsWith(`.${fabricEndpointDomain}`)) {
+            throw new Error(l10n.t('The endpoint specified in this link is not supported.'));
+        }
         // Create storage item for the connection
         if (parsedConnection.api === API.Core) {
             const isEmulator = getIsEmulatorConnection(parsedConnection.connectionString);
@@ -217,10 +236,13 @@ function createAzureResourceId(
 /**
  * Reveals an Azure resource in the Azure Resource Groups explorer.
  *
- * @param context
+ * @param context - Action context for telemetry; pass `undefined` when calling from a
+ * context that doesn't have one readily available (e.g. a tRPC procedure) — telemetry
+ * property assignment is simply skipped in that case.
  * @param resourceId - The ID of the Azure resource to reveal.
  * @param database - Optional. The name of the database associated with the resource.
  * @param container - Optional. The name of the container associated with the database.
+ * @param options
  * @returns A promise that resolves when the resource is revealed in the explorer.
  *
  * @remarks
@@ -229,22 +251,56 @@ function createAzureResourceId(
  * 2. Focuses the Azure Resource Groups view in the explorer.
  * 3. Reveals the specified Azure resource in the explorer with selection, focus, and expansion.
  */
-async function revealAzureResourceInExplorer(
-    context: IActionContext,
+export async function revealAzureResourceInExplorer(
+    context: IActionContext | undefined,
     resourceId: ParsedAzureResourceId,
     database?: string,
     container?: string,
-): Promise<TreeElement> {
+    options?: { verifyAndResolve?: boolean },
+): Promise<TreeElement | undefined> {
+    // `verifyAndResolve` drives the heavy path used by the `vscode://` URI handler: it re-reveals the
+    // account, then resolves and verifies the target node via `findNodeById` (extra `getChildren` walks,
+    // i.e. extra network round-trips) because the caller needs the resolved `TreeElement` to open an editor.
+    // In-extension callers that only want to focus the tree (e.g. the Account Overview "Reveal in tree"
+    // action) pass `false` to skip both the redundant reveal and the verification walk.
+    const verifyAndResolve = options?.verifyAndResolve ?? true;
+
+    let fullId = resourceId.rawId;
+    if (database && container) {
+        fullId = `${resourceId.rawId}/${database}/${container}`;
+    }
+
+    // The error paths below embed the resource id, database, and container names into thrown error
+    // messages. Those values can reach telemetry/error reporting, so mask them up front when a context
+    // is available (database and container names are user data / EUII).
+    if (context) {
+        for (const value of [resourceId.rawId, database, container]) {
+            if (value) {
+                context.valuesToMask.push(value);
+            }
+        }
+    }
+
     await vscode.commands.executeCommand('azureResourceGroups.focus');
+
+    if (!verifyAndResolve) {
+        // Fast path: reveal the deepest target directly. VS Code expands the ancestor chain as part of the
+        // reveal, so a separate account-level reveal and the post-reveal verification are unnecessary here.
+        await ext.rgApiV2.resources.revealAzureResource(fullId, {
+            select: true,
+            focus: true,
+            expand: true,
+        });
+        return undefined;
+    }
+
     await ext.rgApiV2.resources.revealAzureResource(resourceId.rawId, {
         select: true,
         focus: true,
         expand: true,
     });
 
-    let fullId = resourceId.rawId;
     if (database && container) {
-        fullId = `${resourceId.rawId}${database ? `/${database}${container ? `/${container}` : ''}` : ''}`;
         await ext.rgApiV2.resources.revealAzureResource(fullId, {
             select: true,
             focus: true,
@@ -263,9 +319,11 @@ async function revealAzureResourceInExplorer(
         );
     }
 
-    context.telemetry.properties.experience = isTreeElementWithExperience(resource)
-        ? resource.experience.api
-        : 'unknown';
+    if (context) {
+        context.telemetry.properties.experience = isTreeElementWithExperience(resource)
+            ? resource.experience.api
+            : 'unknown';
+    }
 
     // Check if the selected resource is a container if database and container were provided
     if (database && container && !resource.id.endsWith(`/${container}`)) {
@@ -390,7 +448,7 @@ async function createAttachedForConnection(
 
 /**
  * Reveals an attached account in the Azure Workspace Explorer.
- * First focuses on the Azure Workspace view, then reveals the specified resource in the tree.
+ * First expands the account, then reveals the requested database or container within it.
  *
  * @param accountId - The ID of the account to reveal
  * @param database - Optional database name to reveal within the account
@@ -402,12 +460,20 @@ async function revealAttachedInWorkspaceExplorer(
     database?: string,
     container?: string,
 ): Promise<void> {
-    const fullResourceId = `${accountId}${database ? `/${database}${container ? `/${container}` : ''}` : ''}`;
-    await ext.rgApiV2.resources.revealWorkspaceResource(fullResourceId, {
+    await ext.rgApiV2.resources.revealWorkspaceResource(accountId, {
         select: true,
         focus: true,
         expand: true,
     });
+
+    if (database) {
+        const fullResourceId = `${accountId}/${database}${container ? `/${container}` : ''}`;
+        await ext.rgApiV2.resources.revealWorkspaceResource(fullResourceId, {
+            select: true,
+            focus: true,
+            expand: true,
+        });
+    }
 }
 
 /**

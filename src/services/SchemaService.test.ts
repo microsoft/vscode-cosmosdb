@@ -3,8 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { type JSONSchema } from '@cosmosdb/schema-analyzer';
-import { getSchemaFromDocuments } from '@cosmosdb/schema-analyzer/json';
+import { type JSONSchema } from '@azure/cosmosdb-schema-analyzer';
+import { getSchemaFromDocuments } from '@azure/cosmosdb-schema-analyzer/json';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -16,6 +16,7 @@ import { type NoSqlQueryConnection } from '../cosmosdb/NoSqlQueryConnection';
 import { type SchemaMetadata } from './SchemaFileStorage';
 import type * as SchemaFileStorageModule from './SchemaFileStorage';
 import { type SchemaWriteOptions } from './SchemaService';
+import { collectSchemaKeys, findConfidentialStatKeys } from './schemaStatisticsTestUtils';
 
 // ─── Mocks ──────────────────────────────────────────────────────────────────
 
@@ -105,6 +106,7 @@ vi.mock('./SchemaFileStorage', async () => {
 const {
     SchemaService,
     aggressivelySimplify,
+    stripSchemaStatistics,
     composeMetadata,
     SCHEMA_SIZE_LIMIT_BYTES,
     DEFAULT_SIMPLIFIED_TARGET_BYTES,
@@ -154,7 +156,7 @@ beforeEach(() => {
         has: vi.fn(),
         inspect: vi.fn(),
         update: vi.fn(),
-    } as unknown as vscode.WorkspaceConfiguration);
+    });
 });
 
 afterEach(() => {
@@ -342,8 +344,7 @@ describe('SchemaService.deleteSchema', () => {
         const showWarning = vi
             .spyOn(vscode.window, 'showWarningMessage')
             .mockImplementation(
-                (async (_message: string, _options: unknown, ...items: vscode.MessageItem[]) =>
-                    items[0]) as unknown as typeof vscode.window.showWarningMessage,
+                async (_message: string, _options: unknown, ...items: vscode.MessageItem[]) => items[0],
             );
 
         const ok = await service.deleteSchema(connection, { source: 'manualDelete' });
@@ -357,8 +358,8 @@ describe('SchemaService.deleteSchema', () => {
         const id = seedSchema();
         const service = new SchemaService();
         vi.spyOn(vscode.window, 'showWarningMessage').mockImplementation(
-            (async (_message: string, _options: unknown, _confirm: vscode.MessageItem, cancel: vscode.MessageItem) =>
-                cancel) as unknown as typeof vscode.window.showWarningMessage,
+            async (_message: string, _options: unknown, _confirm: vscode.MessageItem, cancel: vscode.MessageItem) =>
+                cancel,
         );
 
         const ok = await service.deleteSchema(connection, { source: 'manualDelete' });
@@ -613,7 +614,7 @@ describe('aggressivelySimplify (pure helper)', () => {
             'x-minProperties': 1,
             'x-maxProperties': 99,
             properties: { name: { type: 'string', 'x-occurrence': 10, 'x-minLength': 2 } },
-        } as unknown as JSONSchema;
+        };
 
         const result = aggressivelySimplify(schema, {
             targetSizeBytes: 10 * 1024,
@@ -648,7 +649,7 @@ describe('aggressivelySimplify (pure helper)', () => {
                     },
                 },
             },
-        } as unknown as JSONSchema;
+        };
 
         const result = aggressivelySimplify(schema, {
             targetSizeBytes: 120,
@@ -674,14 +675,14 @@ describe('aggressivelySimplify (pure helper)', () => {
         // `rootKeepTopN = 5`, the simplified root keeps exactly the 3 stable
         // fields plus 2 of the rare ones (chosen by stable insertion order).
         const properties: Record<string, JSONSchema> = {
-            id: { type: 'string', 'x-occurrence': 1000 } as JSONSchema,
-            _partitionKey: { type: 'string', 'x-occurrence': 1000 } as JSONSchema,
-            status: { type: 'string', 'x-occurrence': 1000 } as JSONSchema,
+            id: { type: 'string', 'x-occurrence': 1000 },
+            _partitionKey: { type: 'string', 'x-occurrence': 1000 },
+            status: { type: 'string', 'x-occurrence': 1000 },
         };
         for (let i = 0; i < 47; i++) {
-            properties[`rare_${String(i).padStart(3, '0')}`] = { type: 'string', 'x-occurrence': 1 } as JSONSchema;
+            properties[`rare_${String(i).padStart(3, '0')}`] = { type: 'string', 'x-occurrence': 1 };
         }
-        const schema: JSONSchema = { type: 'object', properties } as unknown as JSONSchema;
+        const schema: JSONSchema = { type: 'object', properties };
 
         const result = aggressivelySimplify(schema, {
             // Force the popularity loop to need a root trim by setting a tiny
@@ -694,7 +695,7 @@ describe('aggressivelySimplify (pure helper)', () => {
             popularityKey: 'x-occurrence',
         });
 
-        const kept = Object.keys((result.schema.properties ?? {}) as Record<string, JSONSchema>).sort();
+        const kept = Object.keys(result.schema.properties ?? {}).sort();
         expect(result.popularityKeyHit).toBe(true);
         expect(result.wasSimplified).toBe(true);
         expect(kept).toHaveLength(5);
@@ -703,6 +704,89 @@ describe('aggressivelySimplify (pure helper)', () => {
         // The other 2 slots are filled by *some* rare fields (stable sort
         // picks them by insertion order — `rare_000` and `rare_001`).
         expect(kept.filter((k) => k.startsWith('rare_'))).toEqual(['rare_000', 'rare_001']);
+    });
+});
+
+describe('stripSchemaStatistics (confidentiality boundary)', () => {
+    it('removes every value-derived statistic that getSchemaFromDocuments records', () => {
+        // Sensitive documents: a salary (numeric), a national ID (string) and a flag (boolean).
+        const documents = [
+            { id: '1', salary: 987654, nationalId: 'AB-123456789', active: true },
+            { id: '2', salary: 42, nationalId: 'CD-9', active: false },
+        ];
+        const raw = getSchemaFromDocuments(documents);
+
+        // Precondition: the raw schema DOES leak the value-derived extremes — this is the bug
+        // the stripping guards against, so assert it is present before stripping.
+        const rawKeys = collectSchemaKeys(raw);
+        expect(rawKeys.has('x-minValue')).toBe(true);
+        expect(rawKeys.has('x-maxValue')).toBe(true);
+        expect(JSON.stringify(raw)).toContain('987654');
+
+        const stripped = stripSchemaStatistics(raw);
+        expect(findConfidentialStatKeys(stripped)).toEqual([]);
+        // The actual sensitive numeric value must not survive anywhere in the payload.
+        expect(JSON.stringify(stripped)).not.toContain('987654');
+    });
+
+    it('preserves structural information the model needs (property names, types, popularity)', () => {
+        const schema: JSONSchema = {
+            type: 'object',
+            'x-occurrence': 5,
+            properties: {
+                salary: { type: 'number', 'x-occurrence': 5, 'x-minValue': 42, 'x-maxValue': 987654 },
+                name: { type: 'string', 'x-occurrence': 5, 'x-minLength': 1, 'x-maxLength': 40 },
+            },
+        };
+
+        const stripped = stripSchemaStatistics(schema) as unknown as Record<string, unknown>;
+        const props = stripped.properties as Record<string, Record<string, unknown>>;
+
+        expect(Object.keys(props).sort()).toEqual(['name', 'salary']);
+        expect(props.salary.type).toBe('number');
+        expect(props.name.type).toBe('string');
+        // Popularity counters are intentionally kept — they drive later simplification.
+        expect(stripped['x-occurrence']).toBe(5);
+        expect(props.salary['x-occurrence']).toBe(5);
+        // Value-derived extremes are gone.
+        expect(findConfidentialStatKeys(stripped)).toEqual([]);
+    });
+
+    it('strips statistics nested inside anyOf branches and array items', () => {
+        const schema: JSONSchema = {
+            type: 'object',
+            properties: {
+                tags: {
+                    type: 'array',
+                    items: { type: 'string', 'x-minLength': 3, 'x-maxLength': 20 },
+                    'x-minItems': 0,
+                    'x-maxItems': 9,
+                },
+                mixed: {
+                    anyOf: [
+                        { type: 'number', 'x-minValue': -5, 'x-maxValue': 100 },
+                        { type: 'string', 'x-minLength': 2, 'x-maxLength': 6 },
+                    ],
+                },
+            },
+        };
+
+        expect(findConfidentialStatKeys(stripSchemaStatistics(schema))).toEqual([]);
+    });
+
+    it('does not mutate the input schema (returns a clone)', () => {
+        const schema: JSONSchema = {
+            type: 'object',
+            properties: { salary: { type: 'number', 'x-minValue': 1, 'x-maxValue': 2 } },
+        };
+
+        const stripped = stripSchemaStatistics(schema);
+        const original = (schema.properties as Record<string, Record<string, unknown>>).salary;
+
+        expect(stripped).not.toBe(schema);
+        // Original still carries its statistics — stripping happened on the clone only.
+        expect(original['x-minValue']).toBe(1);
+        expect(original['x-maxValue']).toBe(2);
     });
 });
 
@@ -1281,9 +1365,7 @@ describe('SchemaService.mergeDocumentsIntoSchema — over-limit messaging', () =
         { timeout: 60_000 },
         async () => {
             const service = new SchemaService();
-            const showInfo = vi
-                .spyOn(vscode.window, 'showInformationMessage')
-                .mockResolvedValue(undefined as unknown as vscode.MessageItem);
+            const showInfo = vi.spyOn(vscode.window, 'showInformationMessage').mockResolvedValue(undefined);
             showInfo.mockClear();
 
             await service.mergeDocumentsIntoSchema(connection, buildOversizedDocuments(), {
@@ -1313,9 +1395,7 @@ describe('SchemaService.mergeDocumentsIntoSchema — over-limit messaging', () =
         { timeout: 60_000 },
         async () => {
             const service = new SchemaService();
-            const showInfo = vi
-                .spyOn(vscode.window, 'showInformationMessage')
-                .mockResolvedValue(undefined as unknown as vscode.MessageItem);
+            const showInfo = vi.spyOn(vscode.window, 'showInformationMessage').mockResolvedValue(undefined);
             showInfo.mockClear();
 
             await service.mergeDocumentsIntoSchema(connection, buildOversizedDocuments(), {

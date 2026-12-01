@@ -4,17 +4,19 @@
  *--------------------------------------------------------------------------------------------*/
 
 /**
- * Shared VS Code Language Model utilities used by both the Cosmos DB chat participant
- * and the migration assistant. This module imports `vscode` and is only safe to use
+ * Shared VS Code Language Model utilities used by the Query Editor and migration assistant.
+ * This module imports `vscode` and is only safe to use
  * from extension-side code (not webviews). For vscode-free model utilities (types,
  * formatters, global-state keys), see `./modelUtils.ts`.
  */
 
 import { callWithTelemetryAndErrorHandling } from '@microsoft/vscode-azext-utils';
 import * as l10n from '@vscode/l10n';
+import { isEqual } from 'es-toolkit';
 import * as vscode from 'vscode';
 import { ext } from '../extensionVariables';
-import { SELECTED_MODEL_KEY } from './modelUtils';
+import { createMockLanguageModel, type CreateMockLanguageModelOptions } from './languageModelMockUtils';
+import { isAutoModel, MIGRATION_SELECTED_MODEL_KEY, SELECTED_MODEL_KEY, type ModelInfo } from './modelUtils';
 
 /**
  * Master switch to control whether third-party (non-Copilot) language models are allowed.
@@ -25,6 +27,89 @@ const allow3pModels = false;
 
 /** Selector used by all model lookups; gated by {@link allow3pModels}. */
 const modelSelector: vscode.LanguageModelChatSelector = allow3pModels ? {} : { vendor: 'copilot' };
+
+// ─── Test-only model override (e2e) ─────────────────────────────────
+
+/**
+ * Test-only override for the Copilot model list. Installed via
+ * {@link setE2eModelOverride} (e2e-only; only wired up when `COSMOSDB_E2E_TEST=1`).
+ *
+ * When defined, {@link getAvailableModelsInfo} and {@link getSelectedModel}
+ * return these fixtures instead of calling `vscode.lm.selectChatModels`, so
+ * Playwright specs can exercise model selection without a real Copilot
+ * installation in the test VS Code. It stays `undefined` (and therefore inert)
+ * in production because the setter is never wired up outside e2e mode.
+ */
+let e2eModelOverride: readonly AvailableModelDescriptor[] | undefined;
+
+/**
+ * Installs (or, with `undefined`, clears) the {@link e2eModelOverride}.
+ * Intended for e2e test commands only. Clearing drops the cached mock model
+ * instances; the installed resolver is left in place (it is inert without both
+ * an override and its own control input, so it can't leak into a later run).
+ */
+export function setE2eModelOverride(models: readonly AvailableModelDescriptor[] | undefined): void {
+    e2eModelOverride = models;
+    if (!models) {
+        e2eMockModelCache.clear();
+    }
+}
+
+// ─── Test-only mock model resolver (e2e) ────────────────────────────
+//
+// Shared plumbing only. A single persistent mock `LanguageModelChat` (per
+// descriptor id) streams back whatever the installed resolver returns. The
+// concrete responses live with the feature they exercise, wired up through the
+// installed resolver (see {@link setE2eMockResponseResolver}), so this module
+// stays feature-agnostic and reusable by the migration assistant.
+
+/**
+ * Produces what the e2e mock model streams back for a request. Mirrors
+ * `createMockLanguageModel`'s `resolveResponse`, so it receives the request
+ * messages, options, and cancellation token.
+ */
+export type E2eMockResponseResolver = CreateMockLanguageModelOptions['resolveResponse'];
+
+/** Inert default: streams nothing until a feature installs its own resolver. */
+const INERT_MOCK_RESOLVER: E2eMockResponseResolver = () => '';
+
+/** Resolver the mock model delegates to; installed by the e2e AI-mock engine. */
+let e2eMockResponseResolver: E2eMockResponseResolver = INERT_MOCK_RESOLVER;
+
+/**
+ * Persistent mock model instances keyed by descriptor id. Caching keeps a stable
+ * instance across the `getSelectedModel({ modelId })` re-resolution inside a
+ * service, so any per-instance state the resolver relies on survives.
+ */
+const e2eMockModelCache = new Map<string, vscode.LanguageModelChat>();
+
+/**
+ * Installs the resolver the e2e mock model delegates to, or resets it to the
+ * inert default with `undefined`. E2e-only.
+ */
+export function setE2eMockResponseResolver(resolver: E2eMockResponseResolver | undefined): void {
+    e2eMockResponseResolver = resolver ?? INERT_MOCK_RESOLVER;
+}
+
+/**
+ * Returns the cached mock model for a descriptor, creating it on first use.
+ */
+function getOrCreateE2eMockModel(descriptor: AvailableModelDescriptor): vscode.LanguageModelChat {
+    const cached = e2eMockModelCache.get(descriptor.id);
+    if (cached) {
+        return cached;
+    }
+    const model = createMockLanguageModel({
+        id: descriptor.id,
+        name: descriptor.name,
+        vendor: descriptor.vendor,
+        family: descriptor.family,
+        maxInputTokens: descriptor.maxInputTokens,
+        resolveResponse: (args) => e2eMockResponseResolver(args),
+    });
+    e2eMockModelCache.set(descriptor.id, model);
+    return model;
+}
 
 // ─── Model selection ────────────────────────────────────────────────
 
@@ -43,6 +128,7 @@ export interface GetSelectedModelOptions {
      * Defaults to {@link SELECTED_MODEL_KEY}.
      */
     stateKey?: string;
+    excludeAuto?: boolean;
 }
 
 /**
@@ -56,7 +142,24 @@ export interface GetSelectedModelOptions {
  * @throws If no Copilot models are available.
  */
 export async function getSelectedModel(options?: GetSelectedModelOptions): Promise<vscode.LanguageModelChat> {
-    const models = await vscode.lm.selectChatModels(modelSelector);
+    if (e2eModelOverride) {
+        const models = e2eModelOverride.filter((model) => !options?.excludeAuto || !isAutoModel(model));
+        if (models.length === 0) {
+            throw new Error(l10n.t('No language models available. Please ensure you have access to Copilot.'));
+        }
+        const explicitMock = options?.modelId ? models.find((m) => m.id === options.modelId) : undefined;
+        const savedMockId = ext.context.globalState.get<string>(options?.stateKey ?? SELECTED_MODEL_KEY);
+        const chosen =
+            explicitMock ?? (savedMockId ? models.find((m) => m.id === savedMockId) : undefined) ?? models[0];
+        // Return the shared mock for the chosen descriptor so the returned model
+        // honors `countTokens` / `sendRequest` and streams back whatever the
+        // installed resolver produces (see `setE2eMockResponseResolver`).
+        return getOrCreateE2eMockModel(chosen);
+    }
+
+    const models = (await vscode.lm.selectChatModels(modelSelector)).filter(
+        (model) => !options?.excludeAuto || !isAutoModel(model),
+    );
     if (models.length === 0) {
         throw new Error(l10n.t('No language models available. Please ensure you have access to Copilot.'));
     }
@@ -71,39 +174,102 @@ export async function getSelectedModel(options?: GetSelectedModelOptions): Promi
 }
 
 /** Minimal descriptor for an available Copilot model, suitable for passing to webviews. */
-export interface AvailableModelDescriptor {
-    id: string;
-    name: string;
-    family: string;
-    vendor: string;
-    maxInputTokens: number;
+export type AvailableModelDescriptor = ModelInfo;
+
+function getComparableModelMetadata(model: vscode.LanguageModelChat): Record<string, unknown> | undefined {
+    try {
+        if (!model.version) return undefined;
+        return Object.fromEntries(
+            Object.entries(model).filter(
+                ([key, value]) => key !== 'id' && key !== 'family' && typeof value !== 'function',
+            ),
+        );
+    } catch {
+        return undefined;
+    }
+}
+
+function tryReadModelMetadata<Value>(read: () => Value): Value | undefined {
+    try {
+        return read();
+    } catch {
+        return undefined;
+    }
+}
+
+function getOptionalModelMetadata(
+    model: vscode.LanguageModelChat,
+): Pick<ModelInfo, 'category' | 'supportsToolCalling'> {
+    const category = tryReadModelMetadata(() => model.category);
+    const supportsToolCalling = tryReadModelMetadata(() => model.capabilities?.supportsToolCalling);
+    return {
+        ...(typeof category === 'string' ? { category } : {}),
+        ...(typeof supportsToolCalling === 'boolean' ? { supportsToolCalling } : {}),
+    };
 }
 
 /**
- * Returns the list of available Copilot models filtered to those usable for
- * `sendRequest`/`countTokens` calls. The "Auto" virtual model is excluded because
- * it does not support those APIs, and is therefore unsuitable for the chat
- * participant and migration assistant flows.
+ * Returns available Copilot models, excluding Auto by default for direct model requests.
+ * Chat handoff callers can explicitly include Auto without changing the default for other consumers.
  *
  * @returns `{ models, savedModelId }` where `savedModelId` is the currently saved
  *   preference (or `null` if none). Returns empty list on error.
  */
 export async function getAvailableModelsInfo(
     stateKey: string = SELECTED_MODEL_KEY,
+    options?: { includeAuto?: boolean },
 ): Promise<{ models: AvailableModelDescriptor[]; savedModelId: string | null }> {
+    if (e2eModelOverride) {
+        const savedModelId = ext.context.globalState.get<string>(stateKey) ?? null;
+        return {
+            models: e2eModelOverride.filter((model) => options?.includeAuto || !isAutoModel(model)),
+            savedModelId,
+        };
+    }
+
+    // In e2e migration AI mock mode, advertise a single deterministic fake
+    // model so the webview model dropdown is populated. Gated on the master
+    // e2e flag so it can never affect a normal session.
+    if (process.env.COSMOSDB_E2E_TEST === '1' && process.env.COSMOSDB_E2E_MIGRATION_AI_MOCK === '1') {
+        const id = 'e2e-mock-migration-model';
+        return {
+            models: [
+                { id, name: 'E2E Mock Model', family: 'e2e-mock', vendor: 'copilot', maxInputTokens: 128_000 },
+                ...(options?.includeAuto
+                    ? [{ id: 'auto', name: 'Auto', family: 'auto', vendor: 'copilot', maxInputTokens: 0 }]
+                    : []),
+            ],
+            savedModelId: ext.context.globalState.get<string>(stateKey) ?? id,
+        };
+    }
     try {
         const allModels = await vscode.lm.selectChatModels(modelSelector);
-        const savedModelId = ext.context.globalState.get<string>(stateKey) ?? null;
+        let savedModelId = ext.context.globalState.get<string>(stateKey) ?? null;
+        const uniqueModels: { id: string; metadata: Record<string, unknown> }[] = [];
 
-        // Filter out the "Auto" virtual model — it doesn't support countTokens or sendRequest.
         const models = allModels
-            .filter((m) => m.id !== 'auto' && m.name.toLowerCase() !== 'auto')
+            .filter((model) => options?.includeAuto || !isAutoModel(model))
+            .filter((model) => {
+                if (stateKey !== MIGRATION_SELECTED_MODEL_KEY) return true;
+                const metadata = getComparableModelMetadata(model);
+                if (!metadata) return true;
+                const duplicate = uniqueModels.find(
+                    (entry) => tryReadModelMetadata(() => isEqual(entry.metadata, metadata)) === true,
+                );
+                if (duplicate) {
+                    if (savedModelId === model.id) savedModelId = duplicate.id;
+                    return false;
+                }
+                uniqueModels.push({ id: model.id, metadata });
+                return true;
+            })
             .map((m) => ({
                 id: m.id,
                 name: m.name,
                 family: m.family,
                 vendor: m.vendor,
                 maxInputTokens: m.maxInputTokens,
+                ...getOptionalModelMetadata(m),
             }));
 
         return { models, savedModelId };

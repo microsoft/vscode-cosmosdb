@@ -14,7 +14,8 @@ import { getSignedInPrincipalIdForAccountEndpoint } from '../../cosmosdb/utils/a
 import { isRbacException, showRbacPermissionError } from '../../cosmosdb/utils/rbacUtils';
 import { withClaimsChallengeHandling } from '../../cosmosdb/withClaimsChallengeHandling';
 import { ext } from '../../extensionVariables';
-import { rejectOnTimeout } from '../../utils/timeout';
+import { compareResourceIds } from '../../utils/strings';
+import { rejectOnTimeout, TimeoutError } from '../../utils/timeout';
 import { CosmosDBAccountResourceItemBase } from '../azure-resources-view/cosmosdb/CosmosDBAccountResourceItemBase';
 import { type TreeElement } from '../TreeElement';
 import { type TreeElementWithStorageId } from '../TreeElementWithStorageId';
@@ -60,7 +61,9 @@ export abstract class CosmosDBAccountAttachedResourceItem
             ];
         }
 
-        return this.getChildrenImpl(accountInfo, databases);
+        const sortedDatabases = databases.sort((a, b) => compareResourceIds(a.id, b.id));
+
+        return this.getChildrenImpl(accountInfo, sortedDatabases);
     }
 
     public getTreeItem(): vscode.TreeItem {
@@ -130,6 +133,25 @@ export abstract class CosmosDBAccountAttachedResourceItem
             }
         } catch (e) {
             if (e instanceof Error) {
+                if (e instanceof TimeoutError) {
+                    ext.outputChannel.error(e);
+                    if (!this.account.isEmulator) {
+                        const openTimeoutSetting = l10n.t('Open Timeout Setting');
+                        void vscode.window
+                            .showErrorMessage(e.message, openTimeoutSetting)
+                            .then(async (item) => {
+                                if (item === openTimeoutSetting) {
+                                    await vscode.commands.executeCommand(
+                                        'workbench.action.openSettings',
+                                        `@id:${ext.settingsKeys.connectionTimeout}`,
+                                    );
+                                }
+                            })
+                            .then(undefined, (error: unknown) => {
+                                ext.outputChannel.error(error instanceof Error ? error : new Error(String(error)));
+                            });
+                    }
+                }
                 if (isRbacException(e) && !this.hasShownRbacNotification) {
                     this.hasShownRbacNotification = true;
                     const tenantId = getCosmosDBEntraIdCredential(accountInfo.credentials)?.tenantId;
@@ -141,16 +163,25 @@ export abstract class CosmosDBAccountAttachedResourceItem
                         ext.outputChannel.show();
                     }
                 }
-                if (this.account.isEmulator && e instanceof RestError && e.code === 'DEPTH_ZERO_SELF_SIGNED_CERT') {
+                if (
+                    this.account.isEmulator &&
+                    e instanceof RestError &&
+                    [
+                        'DEPTH_ZERO_SELF_SIGNED_CERT',
+                        'SELF_SIGNED_CERT_IN_CHAIN',
+                        'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+                        'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+                    ].includes(e.code ?? '')
+                ) {
                     const message = l10n.t(
-                        "The Cosmos DB emulator is using a self-signed certificate. To connect to the emulator, you must import the emulator's TLS/SSL certificate.", // or disable the 'http.proxyStrictSSL' setting but we don't recommend this for security reasons.
+                        "Unable to verify a TLS certificate while connecting to the Cosmos DB emulator. Trust the emulator's certificate and, if using a proxy, its certificate authority in the environment where VS Code's extension host runs.",
                     );
                     const readMoreItem = l10n.t('Learn more');
                     void vscode.window.showErrorMessage(message, readMoreItem).then((item) => {
                         if (item === readMoreItem) {
                             void vscode.env.openExternal(
                                 vscode.Uri.parse(
-                                    'https://learn.microsoft.com/en-us/azure/cosmos-db/how-to-develop-emulator?tabs=docker-linux%2Ccsharp&pivots=api-nosql#import-the-emulators-tlsssl-certificate',
+                                    'https://learn.microsoft.com/azure/cosmos-db/how-to-develop-emulator?tabs=docker-linux%2Ccsharp&pivots=api-nosql#import-the-emulators-tlsssl-certificate',
                                 ),
                             );
                         }

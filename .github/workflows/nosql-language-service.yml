@@ -1,13 +1,13 @@
 # Workflow scope: `packages/nosql-language-service` integration tests.
 #
-# This is NOT the extension-host integration suite under `test/` — that one runs inside `main.yml` ("Build, lint &
-# test"). This workflow covers the **NoSQL language service package** (`packages/nosql-language-service`), which talks
+# This is NOT the extension-host integration suite under `test/` — that one runs inside `integration-tests.yml`.
+# This workflow covers the **NoSQL language service package** (`packages/nosql-language-service`), which talks
 # to a real Cosmos DB Emulator over the wire to validate that its query fixtures behave the same against a live
 # backend as they do in the unit tests.
 #
 # Why a separate workflow:
-#   - It needs Docker (Cosmos emulator) — `main.yml` does not.
-#   - It only matters when `packages/**` or the seed script changes, so the path filter below keeps the run off the
+#   - It needs Docker (Cosmos emulator) — `build.yml` / `integration-tests.yml` do not.
+#   - It only matters when `packages/**`, the emulator configuration, or the seed script changes, keeping it off the
 #     vast majority of commits.
 #
 # Emulator state: the container always starts fresh — no caching, no volumes. The seed dataset is tiny (~100-200
@@ -20,33 +20,52 @@ permissions:
   pull-requests: write
 
 on:
+  workflow_dispatch:
+
   push:
-    branches: [main]
+    branches:
+      - main
+      - rel/*
     paths:
       - 'packages/**'
       - 'scripts/import-seed.mjs'
+      - 'docker-compose.yml'
       - '.github/workflows/nosql-language-service.yml'
+
   pull_request:
+    types: [opened, reopened, synchronize]
     paths:
       - 'packages/**'
       - 'scripts/import-seed.mjs'
+      - 'docker-compose.yml'
       - '.github/workflows/nosql-language-service.yml'
+
+# Push and PR runs share a head repository + branch group, so PR runs cancel overlapping push builds. Main and
+# rel/* pushes remain unique, and fork PRs remain isolated by their head repository.
+concurrency:
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: >-
+    nosql-${{ github.workflow }}-${{
+    github.ref == 'refs/heads/main' && github.run_id ||
+    startsWith(github.ref, 'refs/heads/rel/') && github.run_id ||
+    github.event_name == 'pull_request' &&
+    format('{0}-{1}', github.event.pull_request.head.repo.full_name, github.head_ref) ||
+    format('{0}-{1}', github.repository, github.ref_name) }}
 
 jobs:
   integration:
-    name: 🧪 NoSQL language-service integration
+    name: NoSQL language-service integration
     runs-on: ubuntu-latest
 
     env:
       COSMOS_ENDPOINT: https://localhost:8081
-      NODE_TLS_REJECT_UNAUTHORIZED: '0'
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: 'npm'
@@ -101,7 +120,9 @@ jobs:
         #   external dashboards / dorny/test-reporter ingest test-level results.
         # `--outputFile.junit=…` selects which reporter receives the path (needed when
         #   multiple reporters are configured; the unsuffixed `--outputFile` is ambiguous).
-        run: npx vitest run --reporter=verbose --reporter=junit --outputFile.junit=junit.xml src/test-fixtures/integration.test.ts
+        run: >-
+          npx vitest run --reporter=verbose --reporter=junit
+          --outputFile.junit=junit.xml src/test-fixtures/integration.test.ts
         working-directory: packages/nosql-language-service
 
       - name: 📤 Upload JUnit report
@@ -109,7 +130,7 @@ jobs:
         # most useful for triage. `if-no-files-found: warn` keeps the run green if vitest
         # crashed before writing the file (very rare).
         if: ${{ !cancelled() && steps.nosql-tests.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nosql-junit-report-${{ github.run_attempt }}
           path: packages/nosql-language-service/junit.xml
@@ -133,10 +154,8 @@ jobs:
           REPO: ${{ github.repository }}
           GITHUB_RUN_ID: ${{ github.run_id }}
           NOSQL_RESULT: ${{ steps.nosql-tests.outcome }}
-          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          BRANCH_NAME: ${{ github.head_ref || github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
         shell: bash
         run: |
           result_icon() {
@@ -156,7 +175,7 @@ jobs:
                   else                     { printf "%.2f GB", b/1073741824 }
               }'
           }
-          # See main.yml for the rationale — duplicated because GitHub Actions has no
+          # See build.yml for the rationale — duplicated because GitHub Actions has no
           # first-class way to share inline shell across workflows.
           list_run_artifacts() {
               local run_id=$1
@@ -183,9 +202,17 @@ jobs:
               local pr=$1
               local marker=$2
               local body_file=$3
+              # When "false", this run produced no real results (every tracked check was skipped, e.g. a
+              # follow-up commit that didn't actually run these checks). In that case we must NOT clobber an
+              # existing comment holding a real success/failure — that would lose the previous state.
+              local meaningful=${4:-true}
               local existing_id
               existing_id=$(gh api --paginate "repos/${REPO}/issues/${pr}/comments" \
                   --jq ".[] | select(.body | contains(\"${marker}\")) | .id" 2>/dev/null | head -1)
+              if [ "$meaningful" != "true" ] && [ -n "$existing_id" ]; then
+                  echo "ℹ️ All checks skipped — keeping existing PR #${pr} comment ${existing_id} unchanged"
+                  return 0
+              fi
               if [ -n "$existing_id" ]; then
                   if gh api --method PATCH "repos/${REPO}/issues/comments/${existing_id}" \
                           --field body=@"${body_file}" >/dev/null 2>&1; then
@@ -202,32 +229,13 @@ jobs:
               return 0
           }
 
-          short_sha="${SHA:0:7}"
-          commit_link="[${short_sha}](${SERVER_URL}/${REPO}/commit/${SHA})"
           nosql_icon=$(result_icon "$NOSQL_RESULT")
           artifacts=$(list_run_artifacts "${GITHUB_RUN_ID}")
-
-          if [ -z "${PR_NUMBER:-}" ] && [ -n "${BRANCH_NAME:-}" ]; then
-              pr_info=$(gh pr view "${BRANCH_NAME}" --repo "${REPO}" \
-                  --json number,title 2>/dev/null) || true
-              if [ -n "$pr_info" ]; then
-                  PR_NUMBER=$(echo "$pr_info" | jq -r '.number // empty')
-                  PR_TITLE=$(echo "$pr_info"  | jq -r '.title  // empty')
-              fi
-          fi
-
-          source_section="**Commit:** ${commit_link}"
-          if [ -n "${PR_NUMBER:-}" ]; then
-              source_section="${source_section}
-          **Pull Request:** [#${PR_NUMBER} ${PR_TITLE}](${SERVER_URL}/${REPO}/pull/${PR_NUMBER})"
-          fi
 
           MARKER="<!-- ci-summary:nosql -->"
           cat >> "$GITHUB_STEP_SUMMARY" << SUMMARY_EOF
           ${MARKER}
           # 🔬 NoSQL language-service integration
-
-          ${source_section}
 
           ## 🧪 Result
           - **NoSQL integration tests:** ${nosql_icon} ${NOSQL_RESULT}
@@ -238,7 +246,12 @@ jobs:
 
           echo "✅ Job summary written to: ${GITHUB_STEP_SUMMARY}"
 
-          if [ -n "${PR_NUMBER:-}" ]; then
-              post_or_update_comment "${PR_NUMBER}" "${MARKER}" "${GITHUB_STEP_SUMMARY}"
-          fi
+          # Don't overwrite a prior real result with an all-skipped run.
+          comment_meaningful=false
+          case "$NOSQL_RESULT" in
+              success|failure) comment_meaningful=true ;;
+          esac
 
+          if [ "${EVENT_NAME}" = "pull_request" ] && [ -n "${PR_NUMBER:-}" ]; then
+              post_or_update_comment "${PR_NUMBER}" "${MARKER}" "${GITHUB_STEP_SUMMARY}" "${comment_meaningful}"
+          fi

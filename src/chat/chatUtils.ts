@@ -8,6 +8,8 @@ import { type NoSqlQueryConnection } from '../cosmosdb/NoSqlQueryConnection';
 import { type QueryEditorTab } from '../panels/QueryEditorTab';
 import { logLlmTokenUsage } from '../utils/aiUtils';
 
+export { USER_DATA_END, USER_DATA_START, wrapUserDataForAgent } from './agentPromptUtils';
+
 /**
  * Sends a chat request to the language model with proper message ordering.
  *

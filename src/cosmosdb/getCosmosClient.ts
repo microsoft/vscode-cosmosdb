@@ -14,11 +14,13 @@ import { ext } from '../extensionVariables';
 import { type AccountInfo } from '../tree/cosmosdb/AccountInfo';
 import { AuthenticationMethod, getPreferredAuthenticationMethod } from './AuthenticationMethod';
 import { getCosmosDBKeyCredential, type CosmosDBCredential } from './CosmosDBCredential';
+import { createCosmosHttpClient } from './createCosmosHttpClient';
 import { isNoSqlQueryConnection, type NoSqlQueryConnection } from './NoSqlQueryConnection';
 import { getAccessTokenForVSCode } from './utils/azureSessionHelper';
 
 export type GetCosmosClientOptions = Partial<CosmosClientOptions> & {
     wwwAuthenticate?: string; // Optional challenge for EntraID authentication
+    isLlmTool?: boolean;
 };
 
 export function getCosmosClient(connection: NoSqlQueryConnection, options?: GetCosmosClientOptions): CosmosClient;
@@ -61,9 +63,6 @@ export function getCosmosClient(
         options = arg2 as GetCosmosClientOptions;
     }
 
-    const vscodeStrictSSL: boolean | undefined = vscode.workspace
-        .getConfiguration()
-        .get<boolean>(ext.settingsKeys.vsCode.proxyStrictSSL);
     const enableEndpointDiscovery: boolean | undefined = vscode.workspace
         .getConfiguration()
         .get<boolean>(ext.settingsKeys.enableEndpointDiscovery);
@@ -73,13 +72,19 @@ export function getCosmosClient(
 
     const keyCred = getCosmosDBKeyCredential(credentials);
 
-    const agent = endpoint.startsWith('https:')
-        ? new https.Agent({ rejectUnauthorized: isEmulator ? !isEmulator : vscodeStrictSSL })
-        : undefined;
+    const { isLlmTool = false, ...clientOptions } = options ?? {};
+    const agent =
+        clientOptions.agent ??
+        (isEmulator && endpoint.startsWith('https:') ? new https.Agent({ rejectUnauthorized: false }) : undefined);
     const commonProperties: CosmosClientOptions = {
         endpoint,
-        userAgentSuffix: appendExtensionUserAgent(),
+        userAgentSuffix: `${appendExtensionUserAgent()}${isLlmTool ? '/llm-tool' : ''}`,
         agent: agent,
+        httpClient:
+            clientOptions.httpClient ??
+            (agent
+                ? undefined
+                : createCosmosHttpClient(vscode.workspace.getConfiguration('http').get('proxyStrictSSL') !== false)),
         connectionPolicy,
     };
 
@@ -189,7 +194,7 @@ export function getCosmosClient(
         throw Error(l10n.t('No credential available to create CosmosClient.'));
     }
 
-    return new CosmosClient(merge(options ?? {}, commonProperties));
+    return new CosmosClient(merge(clientOptions, commonProperties));
 }
 
 function normalizeCosmosScopes(scopes: string | string[]): string[] {

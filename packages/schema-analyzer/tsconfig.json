@@ -15,7 +15,10 @@
     "lib": ["ES2024"],
 
     // Other
+    // Embed TypeScript in JS maps so standalone consumers can debug without a separate src/ directory.
+    // Declaration maps retain source paths, but TypeScript does not embed source text in them.
     "sourceMap": true,
+    "inlineSources": true,
     "resolveJsonModule": true,
 
     // Output
@@ -28,5 +31,5 @@
     "types": ["node"]
   },
   "include": ["src"],
-  "exclude": ["node_modules", "dist", "tests", "**/*.test.ts"]
+  "exclude": ["node_modules", "dist", "tests", "**/*.test.ts", "**/fixtures.ts"]
 }

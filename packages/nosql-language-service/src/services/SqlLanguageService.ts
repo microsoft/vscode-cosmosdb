@@ -12,9 +12,12 @@
 // ---------------------------------------------------------------------------
 
 import { type IToken, type TokenType } from 'chevrotain';
+import { type SqlProgram, SqlSortOrder } from '../ast/nodes.js';
 import { getCompletions, type CompletionItem, type JSONSchema } from '../completion/SqlCompletion.js';
 import { detectBetweenAmbiguity } from '../diagnostics/betweenAmbiguity.js';
+import { detectOrderByInSubquery } from '../diagnostics/orderByInSubquery.js';
 import { detectTypos } from '../diagnostics/typoDetection.js';
+import { offsetToPosition as offsetToLineCol } from '../errors/sourcePositions.js';
 import { parse, type ParseResult } from '../index.js';
 import { SqlLexer } from '../lexer/SqlLexer.js';
 import * as T from '../lexer/tokens.js';
@@ -24,6 +27,7 @@ import { getFunctionMeta } from './functionSignatures.js';
 import { parseMultiQueryDocument, type MultiQueryDocument, type QueryRegion } from './MultiQueryDocument.js';
 import {
     DiagnosticSeverity,
+    type ActiveBlockRange,
     type Diagnostic,
     type FoldableRegion,
     type HoverInfo,
@@ -37,7 +41,7 @@ import {
 // ========================== Language service ==================================
 
 /**
- * High-level, IDE-agnostic language service for CosmosDB NoSQL SQL.
+ * High-level, IDE-agnostic language service for the Cosmos DB query language.
  *
  * Aggregates parsing, completion, diagnostics, hover, signature help,
  * and formatting behind a single stateless API. Each method takes a
@@ -47,7 +51,7 @@ import {
  *
  * @example
  * ```typescript
- * import { SqlLanguageService } from "@cosmosdb/nosql-language-service";
+ * import { SqlLanguageService } from "@azure/cosmosdb-nosql-language-service";
  *
  * const service = new SqlLanguageService({
  *   getSchema: () => myCollectionSchema,
@@ -93,7 +97,7 @@ export class SqlLanguageService {
 
     /**
      * Strip line comments (`--`) and block comments (`/* … *\/`) from a
-     * query string, returning only the executable SQL text.
+     * query string, returning only the executable query text.
      *
      * Delegates to the standalone {@link stripComments} function.
      */
@@ -148,6 +152,45 @@ export class SqlLanguageService {
         return result;
     }
 
+    /**
+     * Resolve the content range of the active query block for the given
+     * cursor offset, with leading/trailing whitespace stripped.
+     *
+     * Editors use this to highlight the block under the cursor. The
+     * whitespace trim matters because a region's `startOffset` sits
+     * immediately after the previous `;` (on the previous query's line) —
+     * without trimming, the highlight would bleed onto that line and mark
+     * two queries as active.
+     *
+     * Returns `null` when:
+     * - the document has one or zero non-empty regions (nothing to
+     *   distinguish), or
+     * - the cursor is not inside a non-empty region, or
+     * - the active region is whitespace-only.
+     */
+    getActiveBlockOffsets(query: string, cursorOffset: number): ActiveBlockRange | null {
+        const doc = parseMultiQueryDocument(query);
+
+        // Only highlight when there is more than one non-empty region.
+        const nonEmpty = doc.regions.filter((r) => r.text.trim().length > 0);
+        if (nonEmpty.length <= 1) return null;
+
+        const region = doc.regionAtOffset(cursorOffset);
+        if (!region || region.text.trim().length === 0) return null;
+
+        const regionText = region.text;
+        let leading = 0;
+        while (leading < regionText.length && /\s/.test(regionText[leading])) leading++;
+        let trailing = regionText.length;
+        while (trailing > leading && /\s/.test(regionText[trailing - 1])) trailing--;
+
+        const startOffset = region.startOffset + leading;
+        const endOffset = region.startOffset + trailing;
+        if (endOffset <= startOffset) return null;
+
+        return { startOffset, endOffset };
+    }
+
     // ─── Diagnostics ────────────────────────────────────────
 
     /**
@@ -185,8 +228,33 @@ export class SqlLanguageService {
         );
     }
 
+    private getRankedOrderByDiagnostics(ast: SqlProgram | undefined): Diagnostic[] {
+        const orderBy = ast?.query.orderBy;
+        if (!orderBy?.isRank || !orderBy.range || !orderBy.items.some((item) => item.sortOrder !== SqlSortOrder.None)) {
+            return [];
+        }
+
+        const { start, end } = orderBy.range;
+        return [
+            {
+                range: {
+                    startOffset: start.offset,
+                    endOffset: end.offset,
+                    startLine: start.line,
+                    startColumn: start.col,
+                    endLine: end.line,
+                    endColumn: end.col,
+                },
+                message: 'Specifying a sort order (ASC or DESC) in the ORDER BY RANK clause is not allowed.',
+                severity: DiagnosticSeverity.Error,
+                code: 'RANKED_ORDER_BY_SORT_ORDER',
+                source: 'cosmosdb-sql',
+            },
+        ];
+    }
+
     private getSingleQueryDiagnostics(query: string): Diagnostic[] {
-        const { errors } = parse(query);
+        const { ast, errors } = parse(query);
         const diagnostics: Diagnostic[] = errors.map((e) => ({
             range: {
                 startOffset: e.range.start.offset,
@@ -238,6 +306,25 @@ export class SqlLanguageService {
             });
         }
 
+        // Append ORDER BY-in-subquery errors (semantic; backend rejects with HTTP 400)
+        for (const e of detectOrderByInSubquery(ast)) {
+            diagnostics.push({
+                range: {
+                    startOffset: e.range.start.offset,
+                    endOffset: e.range.end.offset,
+                    startLine: e.range.start.line,
+                    startColumn: e.range.start.col,
+                    endLine: e.range.end.line,
+                    endColumn: e.range.end.col,
+                },
+                message: e.message,
+                severity: DiagnosticSeverity.Error,
+                code: 'ORDER_BY_IN_SUBQUERY',
+                source: 'cosmosdb-sql',
+            });
+        }
+
+        diagnostics.push(...this.getRankedOrderByDiagnostics(ast));
         return this.filterSchemaDiagnostics(diagnostics);
     }
 
@@ -317,6 +404,40 @@ export class SqlLanguageService {
                     source: 'cosmosdb-sql',
                 });
             }
+
+            // ORDER BY-in-subquery errors for this region
+            for (const e of detectOrderByInSubquery(region.parseResult.ast)) {
+                const docStartOffset = region.startOffset + e.range.start.offset;
+                const docEndOffset = region.startOffset + e.range.end.offset;
+                const { line: startLine, col: startColumn } = offsetToLineCol(query, docStartOffset);
+                const { line: endLine, col: endColumn } = offsetToLineCol(query, docEndOffset);
+
+                diagnostics.push({
+                    range: {
+                        startOffset: docStartOffset,
+                        endOffset: docEndOffset,
+                        startLine,
+                        startColumn,
+                        endLine,
+                        endColumn,
+                    },
+                    message: e.message,
+                    severity: DiagnosticSeverity.Error,
+                    code: 'ORDER_BY_IN_SUBQUERY',
+                    source: 'cosmosdb-sql',
+                });
+            }
+
+            for (const diagnostic of this.getRankedOrderByDiagnostics(region.parseResult.ast)) {
+                const startOffset = region.startOffset + diagnostic.range.startOffset;
+                const endOffset = region.startOffset + diagnostic.range.endOffset;
+                const { line: startLine, col: startColumn } = offsetToLineCol(query, startOffset);
+                const { line: endLine, col: endColumn } = offsetToLineCol(query, endOffset);
+                diagnostics.push({
+                    ...diagnostic,
+                    range: { startOffset, endOffset, startLine, startColumn, endLine, endColumn },
+                });
+            }
         }
 
         return this.filterSchemaDiagnostics(diagnostics);
@@ -385,7 +506,7 @@ export class SqlLanguageService {
             };
         }
 
-        // 2. SQL keyword — try .md doc file first, then inline map
+        // 2. Query keyword — try .md doc file first, then inline map
         const kwDoc = getKeywordDoc(token.image.toUpperCase());
         if (kwDoc) {
             return { contents: [kwDoc], range };
@@ -502,8 +623,7 @@ export class SqlLanguageService {
         if (formatted === query) return [];
         // For simplicity, return a single whole-document replacement.
         // A smarter diff could minimize edits.
-        const lines = query.split('\n');
-        const lastLine = lines[lines.length - 1];
+        const end = offsetToLineCol(query, query.length);
         return [
             {
                 range: {
@@ -511,8 +631,8 @@ export class SqlLanguageService {
                     endOffset: query.length,
                     startLine: 1,
                     startColumn: 1,
-                    endLine: lines.length,
-                    endColumn: lastLine.length + 1,
+                    endLine: end.line,
+                    endColumn: end.col,
                 },
                 newText: formatted,
             },
@@ -586,23 +706,6 @@ export class SqlLanguageService {
 // ========================== Utilities ========================================
 
 /**
- * Convert a 0-based byte offset into 1-based line and column numbers.
- */
-function offsetToLineCol(text: string, offset: number): { line: number; col: number } {
-    let line = 1;
-    let col = 1;
-    for (let i = 0; i < offset && i < text.length; i++) {
-        if (text[i] === '\n') {
-            line++;
-            col = 1;
-        } else {
-            col++;
-        }
-    }
-    return { line, col };
-}
-
-/**
  * Shift a local-region {@link TextRange} to document-level coordinates.
  */
 function shiftRange(range: TextRange, regionStartOffset: number, fullText: string): TextRange {
@@ -636,7 +739,7 @@ function tokenToRange(token: IToken): TextRange {
         startLine: token.startLine ?? 1,
         startColumn: token.startColumn ?? 1,
         endLine: token.endLine ?? token.startLine ?? 1,
-        endColumn: (token.endColumn ?? token.startColumn ?? 0) + 2,
+        endColumn: (token.endColumn ?? token.startColumn ?? 0) + 1,
     };
 }
 
@@ -682,7 +785,7 @@ function getKeywordHover(token: IToken): string | null {
 
 /**
  * Strip line comments (`--`) and block comments (`/* … *\/`) from a query
- * string, returning only the executable SQL text.
+ * string, returning only the executable query text.
  *
  * Uses the lexer to locate token boundaries — comments are already classified
  * as `SKIPPED` tokens, so they never appear in the token list. The gaps

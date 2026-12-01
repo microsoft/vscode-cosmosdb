@@ -6,9 +6,8 @@
 import { type CosmosDBManagementClient } from '@azure/arm-cosmosdb';
 import { type MonitorClient } from '@azure/arm-monitor';
 import { type InventoryContainerRow } from '../inventory';
-import { type UnavailableReason } from '../shared';
 import { roundMonthlySavings } from './core/helpers';
-import { type CostSourceStatus, type DerivedAdvisory } from './core/types';
+import { type CostFailureKind, type CostSourceStatus, type DerivedAdvisory } from './core/types';
 import { getBackupCostEstimate } from './fetchers/backupCost';
 import {
     classifyCostFailure,
@@ -64,6 +63,10 @@ function billedUnitsPerHour(advisory: DerivedAdvisory, ru: number, context: Cost
         return undefined;
     }
     const regions = context.locationNames.length;
+    if (regions === 0 || context.writeLocationNames !== undefined) {
+        return undefined;
+    }
+
     if (meter === MULTI_WRITE_METER) {
         return (ru / 100) * regions;
     }
@@ -83,7 +86,7 @@ interface CostEnrichmentParams {
     context?: CostContext;
     accountId: string;
     inventoryRows?: readonly InventoryContainerRow[];
-    inventoryFailureReason?: UnavailableReason;
+    inventoryCostFailure?: CostFailureKind;
     now: number;
 }
 
@@ -162,11 +165,10 @@ async function collectAdvisoryCosts(params: CostEnrichmentParams): Promise<CostS
     if (backup) {
         if (!context) {
             failures.push({ operation: 'backup', kind: 'notConfigured' });
+        } else if (params.inventoryCostFailure) {
+            failures.push({ operation: 'backup', kind: params.inventoryCostFailure });
         } else {
             try {
-                if (params.inventoryFailureReason === 'rbac') {
-                    throw new CostEvidenceError('accessDenied');
-                }
                 backup.costEstimate = await getBackupCostEstimate(
                     cosmosClient,
                     monitorClient,

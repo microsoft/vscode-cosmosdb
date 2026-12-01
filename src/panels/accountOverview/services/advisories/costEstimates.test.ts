@@ -79,6 +79,16 @@ function setup(currency = 'EUR', cost = 8, usage = 1000, meter = '100 RU/s') {
 afterEach(() => vi.restoreAllMocks());
 
 describe('optional financial enrichment', () => {
+    it('does not use a partial regional footprint for throughput pricing', async () => {
+        const { send, enrich } = setup();
+        const finding = advisory('OverProvisioning', { evidence: { recoverableRu: 400 } });
+        const result = await enrich([finding], { ...context, writeLocationNames: ['West US'] });
+
+        expect(result).toEqual({ available: false, failures: [{ operation: 'throughput', kind: 'noData' }] });
+        expect(finding.costEstimate).toBeUndefined();
+        expect(send).not.toHaveBeenCalled();
+    });
+
     it('keeps the paid-backup recommendation without a dollar estimate when only 10 of 12 containers report storage', async () => {
         const { cosmosClient, monitorClient, send } = setup();
         send.mockImplementation(async (_http, request) => ({

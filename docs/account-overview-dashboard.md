@@ -331,14 +331,17 @@ Azure Monitor ingestion delays and different collection windows can explain diff
 ## Account actions and capacity
 
 **Add database** and **Add container** use the existing native VS Code wizards for this account.
+When AI features and Data Modeler are enabled, empty **Add database** and **Add container** name prompts offer **Try Data Modeler**, with **Add container** preselecting its database for deployment and the selected database shown beneath the workload heading.
 With All databases selected, Add container asks you to choose a database in the same account.
+During manual container creation, use **Back** to revisit the name, partition keys, or throughput without restarting.
 Overview is dimmed with a centered progress spinner while a creation wizard runs and until inventory reload finishes.
 Cancel returns without changes; successful creation refreshes inventory.
 Delete account uses the existing confirmation and requires permission to delete the resource.
 
 **View Cost** opens account-scoped Azure Portal Cost Analysis.
 **View JSON** opens the ARM account resource as formatted JSON; it does not retrieve account keys or connection strings.
-**Try Data Modeler** opens the modeler for this account without an account picker.
+The **Data Modeler** callout above the action row explains the guided experience.
+**Start guided data modeling** opens the modeler for this account without an account picker.
 It requires AI features enabled and available GitHub Copilot models.
 
 **Capacity mode** and **Total throughput limit** are different:

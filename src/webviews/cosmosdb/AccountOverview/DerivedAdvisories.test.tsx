@@ -9,6 +9,7 @@ import {
     accordionClassNames,
     accordionHeaderClassNames,
     accordionPanelClassNames,
+    AnnounceProvider,
     badgeClassNames,
     cardClassNames,
     FluentProvider,
@@ -370,6 +371,46 @@ describe('metric coverage and actionable findings', () => {
         } finally {
             errors.mockRestore();
         }
+    });
+
+    it('announces changed cost guidance on refresh without repeating unchanged or hidden guidance', () => {
+        const announce = vi.fn();
+        const announcer = { announce };
+        const view = (kind: 'noData' | 'accessDenied', active = true) => (
+            <FluentProvider theme={webLightTheme}>
+                <AnnounceProvider value={announcer}>
+                    <DashboardActionsProvider value={{ openUrl: vi.fn(), showOutput: vi.fn(), reportEvent: vi.fn() }}>
+                        <DerivedAdvisories
+                            active={active}
+                            result={{
+                                available: true,
+                                generatedAt: 0,
+                                advisories: [],
+                                costSource: { available: false, failures: [{ operation: 'throughput', kind }] },
+                            }}
+                            loading={false}
+                            dismissedIds={new Set()}
+                            onDismiss={vi.fn()}
+                        />
+                    </DashboardActionsProvider>
+                </AnnounceProvider>
+            </FluentProvider>
+        );
+        const { rerender } = render(view('noData', false));
+        expect(screen.queryByRole('button', { name: 'Some cost estimates are unavailable' })).not.toBeInTheDocument();
+        expect(announce).not.toHaveBeenCalled();
+        rerender(view('noData'));
+        expect(screen.getByRole('button', { name: 'Some cost estimates are unavailable' })).toBeVisible();
+        expect(announce).not.toHaveBeenCalled();
+        rerender(view('accessDenied'));
+        expect(announce).toHaveBeenCalledExactlyOnceWith(
+            expect.stringContaining('Cost evidence access was denied.'),
+            expect.objectContaining({ polite: true }),
+        );
+        announce.mockClear();
+        rerender(view('accessDenied'));
+        rerender(view('noData', false));
+        expect(announce).not.toHaveBeenCalled();
     });
 
     it('keeps cost coverage collapsed and separate without hiding recommendations or losing keyboard access', async () => {

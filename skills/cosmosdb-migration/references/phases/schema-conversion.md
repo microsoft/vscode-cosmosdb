@@ -357,7 +357,7 @@ a container. If a source document's root `ttl` is business data, preserve it und
 override only when intentional.
 
 To claim preservation, provide [executable evidence](../contracts/source-inventory.md) for every affected
-target, including projections. For each target, replay a backfill and a later update of the **same item ID
+target, including projections. For each target, replay a backfill and a subsequent update of the **same item ID
 and complete partition key** and show that both writes preserve the source deadline for that stage.
 For fixed deadlines, also document how backfill handles already-expired records.
 Carry any TTL change on a populated container into the [provisioning handoff](./provisioning.md) for

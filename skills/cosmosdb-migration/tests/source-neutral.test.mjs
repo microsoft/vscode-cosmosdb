@@ -332,6 +332,40 @@ test('preserve mode permits only declared constant TTL metadata with explicit op
     assert.throws(() => run(30), /Preserve mode/u);
 });
 
+test('non-document field examples validate root TTL overrides even without a retention decision', t => {
+    const data = fixture(workspace(t));
+    const dataset = data.inventory.datasets[0];
+    dataset.kind = 'other';
+    data.evidence.documentMappings = [];
+    const duration = { ...dataset.fields[1], id: 'duration', path: [property('duration')], nativeTypes: ['number'], presence: 'optional' };
+    dataset.fields.push(duration);
+    const source = { dataset: dataset.id, field: duration.id };
+    data.entity.attributes.push({ target: 'ttl', type: 'number', optional: true, nullable: true, source });
+    const mapping = { domain: 'Orders', container: 'Orders', entity: 'Order', target: 'ttl', operation: 'copy', inputs: [source] };
+    data.evidence.fieldMappings.push(mapping);
+    const validate = (...extra) => {
+        mapping.examples = [missing, value(-1), value(1), value(2147483647), ...extra].map(input => ({ inputs: [input], output: input }));
+        validateMappingEvidence(data.inventory, data.models, data.evidence, new Map([['orders', 'Orders']]));
+    };
+
+    const container = data.model.containers[0];
+    for (const defaultTtl of [-1, 30]) {
+        container.defaultTtl = defaultTtl;
+        assert.doesNotThrow(() => validate());
+        for (const invalid of [-2, 0, 0.5, 2147483648]) {
+            assert.throws(() => validate(value(invalid)), /Invalid mapped item ttl override/u);
+        }
+    }
+    duration.nullable = true;
+    assert.throws(() => validate(value(null)), /Invalid mapped item ttl override/u);
+    delete container.defaultTtl;
+    assert.doesNotThrow(() => validate(value(null)));
+    container.defaultTtl = 30;
+    data.entity.isEmbeddedOnly = true;
+    data.evidence.identityExamples = [];
+    assert.doesNotThrow(() => validate(value(null)));
+});
+
 test('expiration preservation replays backfill and update against the modeled target', t => {
     const data = fixture(workspace(t));
     const semantic = { id: 'retention', kind: 'expiration', required: true, datasets: ['orders'], expirationBasis: 'sliding' };

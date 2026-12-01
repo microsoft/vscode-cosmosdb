@@ -6,7 +6,7 @@ import { isPartitionKeyValue, readPartitionKeyValue } from './partition-key-valu
 import { directIdentityField, entitySource, isFieldPathPrefix, resolvedSourceRefs, sourceRefs, validateFieldPath } from './source-contract.mjs';
 import { classifyItemIdentity, isValidTtl } from './validate-cosmos-model.mjs';
 
-export const DOCUMENT_MAPPING_VERSION = 6;
+export const DOCUMENT_MAPPING_VERSION = 7;
 const SYSTEM_FIELDS = new Set(['id', 'docType', '_rid', '_self', '_etag', '_attachments', '_ts']);
 const DOCUMENT_MODES = new Set(['preserve', 'reshape', 'projection']);
 const WORKLOAD_EVIDENCE = new Set([
@@ -21,6 +21,11 @@ function matchesTargetType(value, attribute) {
     const type = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
     return (value === null && attribute.nullable) || type === attribute.type ||
         (attribute.type === 'integer' && Number.isSafeInteger(value));
+}
+
+function validateMappedAttribute(output, attribute) {
+    if (output.state === 'missing' && !attribute.optional) throw new Error('Mapping produces a missing required target field');
+    if (output.state === 'value' && !matchesTargetType(output.value, attribute)) throw new Error('Executable example does not produce the declared target type');
 }
 
 function assertJson(value, depth = 1) {
@@ -315,14 +320,16 @@ export function executeBehaviorExample(example) {
     throw new Error('Unsupported behavior example; this helper does not execute application hooks');
 }
 
-function replayExpirationMapping(mapping, references, sources, inventory) {
+function replayExpirationMapping(mapping, references, sources, inventory, entity) {
     const inputs = references.map(({ dataset, field }) => {
         const source = Object.hasOwn(sources ?? {}, dataset.id) ? sources[dataset.id] : undefined;
         if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('Expiration evidence requires source records for mapping inputs');
         assertJson(source);
         return readFieldValue(source, field.path);
     });
-    return executeFieldMapping(mapping, inputs, inventory);
+    const output = executeFieldMapping(mapping, inputs, inventory);
+    validateMappedAttribute(output, entity.attributes.find(attribute => attribute.target === mapping.target));
+    return output;
 }
 
 function validateExpirationExamples(semantic, examples, inventory, models, evidence, refsByMapping) {
@@ -370,7 +377,7 @@ function validateExpirationExamples(semantic, examples, inventory, models, evide
             const override = Object.hasOwn(item, 'ttl');
             if (!documents && (mapping || override)) {
                 if (!mapping) throw new Error('Item ttl is not supported by an executable field mapping');
-                if (!isDeepStrictEqual(replayExpirationMapping(mapping, refsByMapping.get(mapping), identityCase.sources, inventory),
+                if (!isDeepStrictEqual(replayExpirationMapping(mapping, refsByMapping.get(mapping), identityCase.sources, inventory, target.entity),
                     override ? valueState(item.ttl) : missing)) throw new Error('Item ttl does not match the mapping replay for its source inputs');
             }
             const ttl = override ? item.ttl : target.container.defaultTtl;
@@ -380,7 +387,7 @@ function validateExpirationExamples(semantic, examples, inventory, models, evide
             if (!documents) {
                 const replayed = {};
                 for (const fieldMapping of mappings.filter(entry => routeTargets.has(entry.target))) {
-                    const result = replayExpirationMapping(fieldMapping, refsByMapping.get(fieldMapping), identityCase.sources, inventory);
+                    const result = replayExpirationMapping(fieldMapping, refsByMapping.get(fieldMapping), identityCase.sources, inventory, target.entity);
                     if (result.state === 'array') throw new Error('Expiration route mappings must produce JSON values');
                     if (result.state === 'value') Object.defineProperty(replayed, fieldMapping.target, {
                         value: result.value, enumerable: true, writable: true, configurable: true,
@@ -428,12 +435,11 @@ export function validateMappingEvidence(inventory, models, evidence, owners) {
             if (example.inputs?.length !== mapping.inputs.length ||
                 !isDeepStrictEqual(executeFieldMapping(mapping, example.inputs, inventory), example.output)) throw new Error('Executable field mapping example failed');
             const output = example.output;
-            if (output.state === 'missing' && !attribute.optional) throw new Error('Mapping produces a missing required target field');
             if (output.state === 'value') {
                 const value = output.value;
                 if (isItemTtl && !isValidTtl(value)) throw new Error(`Invalid mapped item ttl override for ${mapping.domain}/${mapping.container}/${mapping.entity}: expected -1 or an integer from 1 to 2147483647 seconds`);
-                if (!matchesTargetType(value, attribute)) throw new Error('Executable example does not produce the declared target type');
             }
+            validateMappedAttribute(output, attribute);
             if (output.state === 'array') throw new Error('Traversal states are evidence, not JSON values; use an explicit array envelope');
         }
         for (const [inputIndex, { field }] of references.entries()) {

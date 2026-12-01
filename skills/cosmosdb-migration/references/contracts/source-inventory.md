@@ -326,6 +326,9 @@ Freshness records the document-mapping contract version. Version-1 relational ev
 
 `fieldMappings[]` has `{domain,container,entity,target,inputs,operation,examples,constant?}`.
 Inputs exactly match ordered attribute source references. Cover every non-id target attribute once.
+For a standalone item in a TTL-enabled container, every example that emits a root `ttl` must produce `-1`
+or an integer from 1 through 2147483647 seconds, even if the source has no expiration requirement.
+An optional mapping may output `{state:"missing"}` to inherit the container default; emitting `null` is not omission.
 Supported bounded operations are `copy`, `tuple` (ordered present values), `constant`,
 `extended-json-string` (canonical BSON wrappers, exact digits), `json-string` (lossless JSON text),
 and `array-envelope` (typed traversal to JSON arrays with `{present:false}`, `{present:true,value}`,

@@ -6,7 +6,7 @@ import { isPartitionKeyValue, readPartitionKeyValue } from './partition-key-valu
 import { directIdentityField, entitySource, isFieldPathPrefix, resolvedSourceRefs, sourceRefs, validateFieldPath } from './source-contract.mjs';
 import { classifyItemIdentity, isValidTtl } from './validate-cosmos-model.mjs';
 
-export const DOCUMENT_MAPPING_VERSION = 5;
+export const DOCUMENT_MAPPING_VERSION = 6;
 const SYSTEM_FIELDS = new Set(['id', 'docType', '_rid', '_self', '_etag', '_attachments', '_ts']);
 const DOCUMENT_MODES = new Set(['preserve', 'reshape', 'projection']);
 const WORKLOAD_EVIDENCE = new Set([
@@ -404,8 +404,10 @@ export function validateMappingEvidence(inventory, models, evidence, owners) {
     const mappings = evidence.fieldMappings;
     if (!Array.isArray(mappings)) throw new Error('Conversion requires executable fieldMappings');
     const expected = new Map(models.flatMap(({ domainName, model }) => model.containers.flatMap(container =>
-        container.entities.flatMap(entity => entity.attributes.filter(attribute => attribute.target !== 'id').map(attribute =>
-            [JSON.stringify([domainName, container.name, entity.name, attribute.target]), attribute])))));
+        container.entities.flatMap(entity => entity.attributes.filter(attribute => attribute.target !== 'id').map(attribute => [
+            JSON.stringify([domainName, container.name, entity.name, attribute.target]),
+            { attribute, isItemTtl: attribute.target === 'ttl' && !entity.isEmbeddedOnly && container.defaultTtl !== undefined },
+        ])))));
     const refsByMapping = new Map();
     const resolveDataset = id => {
         const dataset = inventory.datasets.find(entry => entry.id === id);
@@ -414,8 +416,9 @@ export function validateMappingEvidence(inventory, models, evidence, owners) {
     };
     for (const mapping of mappings) {
         const key = JSON.stringify([mapping.domain, mapping.container, mapping.entity, mapping.target]);
-        const attribute = expected.get(key);
-        if (!attribute) throw new Error('Unknown or duplicate field mapping');
+        const target = expected.get(key);
+        if (!target) throw new Error('Unknown or duplicate field mapping');
+        const { attribute, isItemTtl } = target;
         expected.delete(key);
         if (!isDeepStrictEqual(mapping.inputs, sourceRefs(attribute.source))) throw new Error('Executable mapping inputs differ from target lineage');
         const references = resolvedSourceRefs(attribute.source, resolveDataset);
@@ -428,6 +431,7 @@ export function validateMappingEvidence(inventory, models, evidence, owners) {
             if (output.state === 'missing' && !attribute.optional) throw new Error('Mapping produces a missing required target field');
             if (output.state === 'value') {
                 const value = output.value;
+                if (isItemTtl && !isValidTtl(value)) throw new Error(`Invalid mapped item ttl override for ${mapping.domain}/${mapping.container}/${mapping.entity}: expected -1 or an integer from 1 to 2147483647 seconds`);
                 if (!matchesTargetType(value, attribute)) throw new Error('Executable example does not produce the declared target type');
             }
             if (output.state === 'array') throw new Error('Traversal states are evidence, not JSON values; use an explicit array envelope');

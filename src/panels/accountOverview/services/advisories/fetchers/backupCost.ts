@@ -279,11 +279,12 @@ async function getStorageSnapshot(
                 if (metric.errorCode && metric.errorCode !== 'Success') {
                     throw new CostEvidenceError(classifyCostFailure({ code: metric.errorCode }));
                 }
-                const seriesList = metric.timeseries ?? [];
-                if (metric.unit !== 'Bytes' || seriesList.length > 1) {
+                if (metric.unit !== 'Bytes') {
                     throw new CostEvidenceError('invalidData');
                 }
-                for (const series of seriesList) {
+
+                const seen = new Set<string>();
+                for (const series of metric.timeseries ?? []) {
                     const metadata = new Map(
                         series.metadatavalues?.map((value) => [value.name?.value?.toLowerCase(), value.value]),
                     );
@@ -300,6 +301,11 @@ async function getStorageSnapshot(
                         throw new CostEvidenceError('invalidData');
                     }
                     const key = identity(databaseId, containerId);
+                    if (seen.has(key)) {
+                        throw new CostEvidenceError('invalidData');
+                    }
+                    seen.add(key);
+
                     for (const point of series.data ?? []) {
                         if (point.total === undefined || point.total === null) {
                             continue;

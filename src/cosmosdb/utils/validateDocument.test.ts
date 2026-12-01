@@ -17,6 +17,10 @@ describe('validateDocument', () => {
             expect(errors.length).toBeGreaterThan(0);
         });
 
+        it.each(['null', '[]', 'false', '0', '""'])('rejects non-object JSON: %s', (content) => {
+            expect(validateDocument(content)).toEqual(['Item must be an object.']);
+        });
+
         it('collects id validation errors', () => {
             const errors = validateDocument('{ "id": "a/b" }');
             expect(errors).toContain('Id contains illegal chars (/, \\, ?, #).');

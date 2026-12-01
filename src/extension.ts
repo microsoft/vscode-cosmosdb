@@ -47,6 +47,7 @@ import {
     isMigrationFeatureEnabled,
     MIGRATION_ENABLED_CONTEXT_KEY,
 } from './commands/migration/migrationFeatureFlag';
+import { registerCloudDocumentCommands } from './commands/registerCloudDocumentCommands';
 import { registerCommands } from './commands/registerCommands';
 import { azureResourcesExtensionId, type FabricArtifactType } from './constants';
 import { cleanupLLMInstructionsFiles } from './cosmosdb/commands/cleanupLLMInstructionsFiles';
@@ -141,6 +142,7 @@ export async function activateInternal(
         context.subscriptions.push(vscode.window.registerUriHandler({ handleUri: globalUriHandler }));
 
         registerCommands();
+        registerCloudDocumentCommands(context);
 
         // Mirror the experimental migration feature toggle into a context key so package.json
         // `when` clauses can show/hide the migration commands. Kept in sync on config change below.

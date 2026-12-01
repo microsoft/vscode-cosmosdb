@@ -783,6 +783,28 @@
       },
       {
         "category": "Azure Cosmos DB",
+        "command": "azureDatabases.fs.save",
+        "title": "%cosmosdb.command.document.uploadJson%",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "category": "Azure Cosmos DB",
+        "command": "azureDatabases.fs.revert",
+        "title": "%cosmosdb.command.document.reloadJson%",
+        "icon": "$(refresh)"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.fs.openDocument",
+        "title": "%cosmosdb.command.document.openJson%"
+      },
+      {
+        "category": "NoSQL",
+        "command": "cosmosDB.fs.createDocument",
+        "title": "%cosmosdb.command.document.createJson%"
+      },
+      {
+        "category": "Azure Cosmos DB",
         "command": "azureDatabases.filterTreeItems",
         "title": "%cosmosdb.command.filter%",
         "icon": "$(filter)"
@@ -1153,6 +1175,16 @@
       ],
       "editor/title": [
         {
+          "command": "azureDatabases.fs.save",
+          "when": "resourceScheme == cosmosdb-document",
+          "group": "navigation@1"
+        },
+        {
+          "command": "azureDatabases.fs.revert",
+          "when": "resourceScheme == cosmosdb-document",
+          "group": "navigation@2"
+        },
+        {
           "command": "azureDatabases.update",
           "when": "resourceFilename=~/(.*cosmos-document[.]json)(?![a-z])/i",
           "group": "navigation"
@@ -1337,6 +1369,11 @@
           "group": "1@2"
         },
         {
+          "command": "cosmosDB.fs.createDocument",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)|vscode-fabric.view/ && viewItem =~ /treeitem[.](items|container)(?![a-z.\\/])/i && viewItem =~ /experience[.](core|fabric)/i",
+          "group": "1@3"
+        },
+        {
           "//": "[Documents] Refresh",
           "command": "azureDatabases.refresh",
           "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)/ && viewItem =~ /treeitem[.]items(?![a-z.\\/])/i && viewItem =~ /experience[.](core)/i",
@@ -1347,6 +1384,11 @@
           "command": "cosmosDB.deleteDocument",
           "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)|vscode-fabric.view/ && viewItem =~ /treeitem[.]item(?![a-z.\\/])/i && viewItem =~ /experience[.](core|fabric)/i",
           "group": "1@1"
+        },
+        {
+          "command": "cosmosDB.fs.openDocument",
+          "when": "view =~ /azure(ResourceGroups|Workspace|FocusView)|vscode-fabric.view/ && viewItem =~ /treeitem[.]item(?![a-z.\\/])/i && viewItem =~ /experience[.](core|fabric)/i",
+          "group": "1@0"
         },
         {
           "//": "[Document] Refresh",
@@ -1405,6 +1447,22 @@
         },
         {
           "command": "azureDatabases.update",
+          "when": "never"
+        },
+        {
+          "command": "azureDatabases.fs.save",
+          "when": "resourceScheme == cosmosdb-document"
+        },
+        {
+          "command": "azureDatabases.fs.revert",
+          "when": "resourceScheme == cosmosdb-document"
+        },
+        {
+          "command": "cosmosDB.fs.openDocument",
+          "when": "never"
+        },
+        {
+          "command": "cosmosDB.fs.createDocument",
           "when": "never"
         },
         {

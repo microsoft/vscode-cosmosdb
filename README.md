@@ -155,6 +155,16 @@ The Query Editor provides a focused workspace for writing, running, and tuning A
 
 ![Query Editor result views](resources/readme/queryEditor.gif)
 
+### Native JSON editor
+
+The document webview is still the default. To use VS Code's text editor instead, right-click an item and select
+**Open Item in JSON Editor**, or right-click an Items group or container and select **Create Item in JSON Editor**.
+For a new item, enter its ID and any required partition key fields.
+
+Use **Upload to Cloud** in the editor toolbar and confirm to create or update the item. Save and Auto Save do not upload
+changes. Use **Reload or Discard JSON Changes** to fetch the latest version or reset an unuploaded draft. These editors
+are session-only and cannot be reopened after closing or restarting VS Code. Use the existing tree action to delete items.
+
 ### Keyboard Shortcuts
 
 The Azure Cosmos DB extension supports various keyboard shortcuts to improve your productivity when working with queries and documents.

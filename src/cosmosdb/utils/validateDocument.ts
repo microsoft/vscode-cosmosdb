@@ -19,7 +19,7 @@ export function validateDocument(
         // Check JSON schema
         const resource = parseJson(content) as JSONObject;
 
-        if (resource && typeof resource !== 'object') {
+        if (resource === null || typeof resource !== 'object' || Array.isArray(resource)) {
             throw new Error(l10n.t('Item must be an object.'));
         }
 

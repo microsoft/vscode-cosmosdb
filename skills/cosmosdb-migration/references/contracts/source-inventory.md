@@ -392,6 +392,9 @@ not another mapping example. Field examples and expiration replay resolve lineag
 uses the exact source column name, while `dataset`/`field` uses the exact inventory field ID. Neither is an alias
 for the other. The helper reads the inventory's typed field paths, replays the routing and TTL mappings,
 resolves the item ID, and requires the complete route and TTL override or missing property to match the claimed item.
+Replayed TTL and routing values must satisfy their target attribute types and nullability.
+A missing mapped value is allowed only for an optional target attribute; a container default
+does not excuse a missing required `ttl`.
 Missing source records and mismatched outputs are rejected before comparing the backfill and update routes;
 matching an unrelated field-mapping example is not evidence for the selected write. Constant mappings have no source inputs,
 but source-based routing still needs its records even with constant or inherited TTL. Generated UUID identities reuse the

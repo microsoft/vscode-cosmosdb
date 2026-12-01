@@ -479,6 +479,21 @@ test('non-document expiration replays TTL mappings against each referenced sourc
     cases[1].sources.orders = { ...source, duration: 10 };
     assert.doesNotThrow(validate);
 
+    data.model.containers[0].defaultTtl = 10;
+    delete cases[1].sources.orders.duration;
+    delete cases[1].item.ttl;
+    assert.throws(validate, /missing required target field/u);
+    field.presence = 'optional';
+    for (const target of ['duration', 'ttl']) {
+        data.entity.attributes.find(attribute => attribute.target === target).optional = true;
+        data.evidence.fieldMappings.find(mapping => mapping.target === target).examples.push({
+            inputs: [missing], output: missing,
+        });
+    }
+    delete cases[1].item.duration;
+    assert.doesNotThrow(validate);
+    cases[1].sources.orders.duration = cases[1].item.duration = cases[1].item.ttl = 10;
+
     const mapping = data.evidence.fieldMappings.find(entry => entry.target === 'ttl');
     data.entity.attributes.find(attribute => attribute.target === 'ttl').source = { generated: 'constant', type: 'integer' };
     Object.assign(mapping, { operation: 'constant', inputs: [], constant: 30, examples: [{ inputs: [], output: value(30) }] });
@@ -587,6 +602,22 @@ test('non-document expiration binds each source identity and full partition tupl
             delete entry.sources;
             assert.throws(validate, /requires source records/u, ttlMode);
             entry.sources = { orders: original };
+        }
+        for (const state of [missing, value(null), value(42)]) {
+            for (const entry of cases) {
+                if (state.state === 'missing') {
+                    delete entry.sources.orders.tenant;
+                    delete entry.item.tenant;
+                } else {
+                    entry.sources.orders.tenant = entry.item.tenant = state.value;
+                }
+            }
+            assert.throws(validate, /missing required target field|declared target type/u, ttlMode);
+        }
+        for (const entry of cases) {
+            entry.sources.orders.tenant = entry.item.tenant = source.tenant;
+            delete entry.sources.orders.region;
+            delete entry.item.region;
         }
         assert.doesNotThrow(validate);
     }

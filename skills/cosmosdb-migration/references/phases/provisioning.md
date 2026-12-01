@@ -301,15 +301,12 @@ summaries for embedding and relationship context that the canonical model omits.
 6. Compare approved settings with generated Bicep. If the generator cannot express
    a required setting, record what is missing and how it will be applied and verified.
    Do not patch generated artifacts or mark provisioning complete with the requirement unmet.
-   Before deployment, compare existing containers' TTL with the model. Obtain separate
-   approval before changing TTL on a populated container. Enabling TTL activates existing
-   positive item overrides as well as any positive container default; either can immediately
-   expire older items based on their last modification. Shortening an already-enabled default
-   affects only items without a `ttl` property. Positive overrides keep their own duration;
-   an item with `ttl: -1` never expires automatically.
-   When TTL is enabled, seed items may carry a root `ttl` only if their entity models that
-   override. Use `-1` or an integer from 1 to 2147483647 seconds; omit an optional override
-   to inherit the container default.
+   Before deployment, compare each existing container's observed TTL setting with the model. If a populated
+   container would change, use the [peer guidance on TTL rollout](../workflow/best-practices-integration.md)
+   to identify which items would expire under the proposed policy, including those with existing overrides.
+   Record the impact and **obtain separate approval before applying the TTL change**.
+   In TTL-enabled containers, seed items may set a root `ttl` only when their entity models that override;
+   omit it for items that should inherit the default.
 
 Generate only synthetic sample data. Preserve modeled fields, including credential-named
 fields such as `password` or `token`, and populate sensitive fields with clearly fake,

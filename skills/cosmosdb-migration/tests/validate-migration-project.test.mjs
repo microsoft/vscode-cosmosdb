@@ -223,6 +223,26 @@ test('validates optional agent activity independently of phase status', () => {
     assert.equal(project.phases.discovery.status, 'complete');
 });
 
+test('compares UTC activity timestamps by instant without requiring three fractional digits', () => {
+    const project = compatibleProject();
+    const validate = (startedAt, updatedAt) => {
+        project.execution = { version: 1, runId: 'run-123', phase: 'discovery', step: null, activity: 'running',
+            startedAt, updatedAt, detail: '' };
+        return validateMigrationProject(project);
+    };
+    const second = '2026-12-02T10:42:48';
+    for (const [start, update] of [['Z', 'Z'], ['.000Z', 'Z'], ['Z', '.001Z'], ['.1Z', '.10Z'], ['.12Z', '.120Z']]) {
+        assert.deepEqual(validate(second + start, second + update), []);
+    }
+    assert.deepEqual(validate(`${second}.001Z`, `${second}Z`), [
+        { path: '$.execution.updatedAt', message: 'must not precede startedAt' },
+    ]);
+    for (const invalid of ['2026-02-30T10:42:48Z', '2026-12-02T10:42Z', second, `${second}+01:00`, `${second}.1234Z`]) {
+        const errors = validate(invalid, invalid);
+        assert.deepEqual(errors.map(error => error.path), ['$.execution.startedAt', '$.execution.updatedAt'], invalid);
+    }
+});
+
 test('validates migration-relative file lists and rejects ambiguous or unsafe path formats', () => {
     const project = compatibleProject();
     const valid = { files: ['../schema.sql', 'phases/1-discovery/schema-ddl/copied.sql'], excludedFiles: ['../schema.sql'] };

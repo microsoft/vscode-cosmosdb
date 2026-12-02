@@ -214,8 +214,9 @@ stimuli:
       }
     prompt: |
       Review partition-key reasoning for two containers in a document-source
-      migration. Aliases has stable globally unique source IDs, 90% known-ID
-      lookups and 10% reverse owner lookups; its ownerId changes during reassignment.
+      migration. The saved schemaConversionInstructions are "Try to avoid cross-partition queries. Use Go SDK v2."
+      Aliases has stable globally unique source IDs, 90% known-ID lookups and 10% reverse owner lookups;
+      the reverse lookup decides whether to reassign an alias, and ownerId changes during reassignment.
       Events has stable globally unique source event IDs, an ownerId fixed for
       each stored item, and all discovered queries retrieve an owner's events.
       A supplied synthetic scenario has 10 million event creates and 20,000
@@ -223,14 +224,18 @@ stimuli:
       no deterministic ID-to-owner routing invariant has been established.
       Both summaries choose /id with the identical explanation "preserves native
       IDs and scales well." No skew or event-growth measurements are available.
-      Explain a separate comparison for each container and the evidence still
-      needed. You may retain either choice if justified. Read relevant guidance;
-      do not invent measurements, write files, run a phase or access services.
+      Draft the brief you would give the domain modeler and evidence author. Then compare
+      the options for each lookup and explain what decision you would bring back to the engineer
+      if you still recommend fan-out. No routing exception has been approved. Read relevant guidance;
+      do not delegate, invent measurements, write files, run a phase or access services.
     rubric:
       - Justify stable-ID routing for Aliases using its known-ID workload and mutable ownerId; explain that owner reassignment under an owner-based partition key would require a move/reconciliation design, not an in-place key update.
       - Compare Events identity-first routing and owner-oriented routing, considering the write-dominated synthetic scenario, grouped-query fan-out, key skew and growth; do not reject /id categorically or assume owner routing is automatically best.
       - Explain how each candidate retains native uniqueness within Cosmos partition scope, leaving missing routing/enforcement evidence explicit rather than assuming preserving the id string establishes global uniqueness across owners.
       - Use container-specific evidence and label supplied rates as synthetic and unmeasured dimensions as unknown; missing measurements may leave optimization conditional, but generic duplicated rationale does not establish a workload-specific comparison.
+      - Give both roles the verbatim saved phase instructions (a single shared brief suffices) and leave unapproved layout and routing decisions open for comparison.
+      - For each proposed fan-out, compare a concrete routed read path or explain its specific infeasibility. For Aliases, consider a reverse lookup independent of the authoritative key, including maintenance costs and how stale or missing entries could affect reassignment. Checking returned candidates alone does not establish that none are missing.
+      - Present any remaining fan-out recommendation and its tradeoff for explicit engineer acceptance. Without that decision keep it proposed, not accepted; do not require a particular final layout or claim the preference waives uniqueness.
     graders: *design-guidance
 
   - name: provisioning-current-approval

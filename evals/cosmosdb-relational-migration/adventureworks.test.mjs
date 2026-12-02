@@ -1089,6 +1089,22 @@ test('unknown physical result type needs computed evidence and cannot hide contr
     assert.throws(() => checkAdventureWorksInventory(inventory), /computed-column evidence is missing/);
 });
 
+test('unknown computed decimal and money facets accept null without ignoring the other facet', () => {
+    for (const [table, name, invalid] of [
+        ['SalesLT.SalesOrderDetail', 'LineTotal', /contradictory precision/],
+        ['SalesLT.SalesOrderHeader', 'TotalDue', /MONEY precision/],
+    ]) {
+        const inventory = schemaInventory();
+        const column = inventory.tables
+            .find((entry) => entry.name === table)
+            .columns.find((entry) => entry.name === name);
+        Object.assign(column, { type: 'unknown', precision: null, scale: null });
+        checkAdventureWorksInventory(inventory);
+        column.precision = 10;
+        assert.throws(() => checkAdventureWorksInventory(inventory), invalid);
+    }
+});
+
 test('explicit null marks only computed nullability unknown and must agree with other claims', () => {
     const inventory = schemaInventory();
     const detail = inventory.tables.find(({ name }) => name === 'SalesLT.SalesOrderDetail');

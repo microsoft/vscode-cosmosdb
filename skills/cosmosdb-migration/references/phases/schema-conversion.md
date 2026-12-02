@@ -143,6 +143,14 @@ For a derived lookup that needs only selected fields, declare its target as `kin
 `sourceDispositions` and use `mode:"projection"` in its whole-document evidence. Show the exact lookup shape
 and preserve the full document on the authoritative target. Explain how stale or missing lookup entries
 affect readers; a passing mapping example does not verify synchronization.
+
+In the handoff from model design to conversion evidence, distinguish each target's **ownership** from its
+**mapping mode**. Do not prescribe `preserve` for every authority. For each document dataset, check all its
+targets together and agree on the mode, field operations, and lossless representations using the
+[executable evidence contract](../contracts/source-inventory.md#document-preservation). Repair a conflicting
+evidence brief or summary rather than abandoning an approved routed lookup. A passing domain model check
+does not validate the manifest: replay the examples and validate the assembled conversion evidence.
+
 Without code, ask about intended lookups, writes, atomicity, retention, scale, and size before selecting partition
 or indexing optimizations. Unknown workload supports a provisional conservative design, not invented query evidence.
 

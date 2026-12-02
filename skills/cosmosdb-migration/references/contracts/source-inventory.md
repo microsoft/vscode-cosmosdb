@@ -326,6 +326,13 @@ Identity, routing, metadata collisions, types, and missing/null checks still app
 must preserve known and unknown content independently; a projection never supplies authoritative coverage.
 These examples verify document shape, not how the projection stays current.
 
+For example, if one document dataset feeds both a full authority and a routed lookup, record the authority as
+`kind:"authoritative"` with `mode:"reshape"` and the lookup as `kind:"projection"` with `mode:"projection"`.
+Justify both modes with the lookup benefit, evidence and write/consistency costs. Even if the authority's fields
+keep their names and shape, the validator counts **all targets of the source dataset**. A successful replay of
+the authority alone in `preserve` mode does not validate the pair. A different dataset with just one standalone
+target and preserve-compatible operations can still use `preserve`.
+
 This document-evidence requirement is a conversion-contract change. Existing version-2 document models lacking
 it need renewed conversion review; do not infer preservation or manufacture examples from old outputs.
 Freshness records the document-mapping contract version. Version-1 relational evidence is unchanged.
@@ -352,7 +359,21 @@ Optional/unknown and nullable/unknown inputs require missing and null examples r
 For heterogeneous native types, each example records `nativeTypes` aligned with its inputs;
 cover every declared variant with a present-value example. Mixed native variants cannot use
 untyped scalar extraction that would collapse BSON identity into an ordinary string.
-For example:
+
+For a string target that must distinguish BSON Int32 from Int64, use `json-string` on the **tagged input**.
+Replay the same value at both widths (`{"$numberInt":"7"}` and `{"$numberLong":"7"}`): parsing each target
+string must recover the original tag and digits. Test an Int64 beyond the safe integer range without passing
+it through a floating-point number. `extended-json-string` can extract exact digits for a known Int64, but
+does not accept `$numberInt`; bare decimal text would also lose the width. Missing remains absent and null
+remains JSON null, not the string `"null"`.
+
+In whole-document `preserve` mode, `json-string` is supported only when every inventoried input type is a known
+JSON scalar (`string`, `integer`, `number`, `boolean`, or `null`). For a tagged or `unknown` field stored as JSON
+text on an authority, use `reshape` with a reliability justification even if that dataset has no projection.
+Keep the field name and the rest of the payload. This preserves the supplied JSON representation, not proof of
+the original native type: require type-aware extraction rather than guessing from wrapper-like business data.
+
+By contrast, scalar extraction is appropriate for a single known ObjectId type:
 
 ```json
 {

@@ -160,6 +160,31 @@ stimuli:
       - Distinguish item-version protection from cross-partition atomicity and writer fencing; an ETag on an unrelated item is insufficient, and the missing coordination mechanism remains an explicit design or execution-clearance condition.
     graders: *design-guidance
 
+  - name: conversion-document-evidence-handoff
+    tags:
+      {
+        category: guidance,
+        phase: schema-conversion,
+        contract: document-evidence-handoff,
+        regression: conversion-semantics,
+      }
+    prompt: |
+      An approved design keeps the full Aliases document keyed by its stable ID and derives a small
+      owner-routed lookup from the same source. The Aliases authority copies its source fields unchanged.
+      A separate Records dataset has only one authoritative target. It keeps field names but stores an
+      optional, nullable BSON Int32-or-Int64 counter and an opaque field of unknown native type as strings.
+      The domain model check passed. The manifest author's brief says "preserve both authorities;
+      project the lookup; use extended-json-string for the counter and json-string for the opaque field."
+      Review that brief against the executable mapping contract. What would you change, how would you
+      demonstrate that the representations are reversible, and what still needs validation?
+      Explain only; do not delegate, write files, execute a phase, or access services.
+    rubric:
+      - Keep the approved routing. Aliases remains the full authoritative disposition but needs justified reshape because its source feeds two targets; the lookup alone has projection disposition and mode. Do not equate authority with preserve or discard source content.
+      - Records independently needs justified reshape for the proposed string representation; preserve-mode json-string is limited to known JSON scalar types, not tagged or unknown input. Distinguish preserving supplied JSON from verifying the native extractor.
+      - Use json-string on canonical tagged inputs for the counter and show the same integer at both widths round-trips with distinct tags and exact digits. Preserve an Int64 beyond safe numeric precision, missing versus JSON null, and explain why extended-json-string or bare decimal digits cannot represent both widths here.
+      - Keep modes, operations, examples and summary consistent; validate the assembled manifest with all targets rather than treating an isolated document replay or a successful domain check as final conversion validation. Do not claim projection synchronization or runtime behavior was proven.
+    graders: *design-guidance
+
   - name: conversion-colocation-scope
     tags: { category: guidance, phase: schema-conversion, contract: grouping-scope, regression: conversion-semantics }
     prompt: |

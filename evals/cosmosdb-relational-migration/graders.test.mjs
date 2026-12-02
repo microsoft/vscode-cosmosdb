@@ -194,6 +194,7 @@ test('coverage includes every phase, critical workflow boundaries and negative a
         'ttl-preservation',
         'operation-results',
         'copied-version',
+        'document-evidence-handoff',
         'grouping-scope',
         'operation-indexes',
         'container-specific-routing',

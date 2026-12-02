@@ -24,7 +24,9 @@ Bindings cover DX-001 through DX-024, including production metric/log readers an
 The explicit subset command selects only those features; the unfiltered command selects **every** scenario and fails on
 unsupported detectors, unbound steps, unsupported arguments or failed assertions. A selected subset is not a full
 conformance pass. At the current pin all 379 scenarios pass, with no unbound, skipped or unexecuted scenarios.
-Successful empty consumption reads count as idle for DX-004; Monitor request and embedded metric failures do not.
+DX-004 requires an observed consumption peak at or below the idle threshold (including measured zero) and a known
+resource age that meets the minimum. Empty or all-null consumption reads and Monitor request or embedded metric failures
+do not establish idleness.
 DX-017 accounts for arithmetic roundoff when comparing fitted growth with the inclusive 0.1 GiB/day floor.
 These synthetic contract checks do not replace live collector acceptance.
 

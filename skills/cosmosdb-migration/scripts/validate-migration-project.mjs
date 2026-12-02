@@ -338,6 +338,17 @@ function validateCodeMigration(value, errors) {
     optionalString(value, 'completedAt', pathLabel, errors);
 }
 
+function validateExecutionTimestamp(value, pathLabel, errors) {
+    if (typeof value === 'string') {
+        const canonical = value.replace(/(:\d{2})(?:\.(\d{1,3}))?Z$/u,
+            (_, seconds, fraction = '') => `${seconds}.${fraction.padEnd(3, '0')}Z`);
+        const time = Date.parse(canonical);
+        if (Number.isFinite(time) && new Date(time).toISOString() === canonical) return time;
+    }
+    addError(errors, pathLabel, 'must be an ISO UTC timestamp ending in Z with seconds and optional 1-3 fractional digits');
+    return NaN;
+}
+
 export function validateMigrationExecution(value) {
     const errors = [];
     const pathLabel = '$.execution';
@@ -362,13 +373,9 @@ export function validateMigrationExecution(value) {
     if (!['running', 'waiting-for-decision', 'blocked', 'complete', 'failed', 'cancelled'].includes(value.activity)) {
         addError(errors, `${pathLabel}.activity`, 'must be a supported agent activity');
     }
-    for (const key of ['startedAt', 'updatedAt']) {
-        if (typeof value[key] !== 'string' || !Number.isFinite(Date.parse(value[key])) ||
-            new Date(value[key]).toISOString() !== value[key]) {
-            addError(errors, `${pathLabel}.${key}`, 'must be an ISO UTC timestamp');
-        }
-    }
-    if (Date.parse(value.updatedAt) < Date.parse(value.startedAt)) {
+    const startedAt = validateExecutionTimestamp(value.startedAt, `${pathLabel}.startedAt`, errors);
+    const updatedAt = validateExecutionTimestamp(value.updatedAt, `${pathLabel}.updatedAt`, errors);
+    if (updatedAt < startedAt) {
         addError(errors, `${pathLabel}.updatedAt`, 'must not precede startedAt');
     }
     if (typeof value.detail !== 'string' || value.detail.length > 500) {

@@ -122,8 +122,11 @@ function checkColumn(actual, expected, table) {
         // DDL can declare the expression without naming its physical result type. Any concrete type still has to match.
         const unspecified =
             computedType || (typeof actual.type === 'string' && actual.type.trim().toLowerCase() === 'unknown');
+        const facets = unspecified
+            ? { ...actual, precision: actual.precision ?? undefined, scale: actual.scale ?? undefined }
+            : actual;
         assert.equal(
-            normalizeType(unspecified ? expected.inferredType : actual.type, actual, label),
+            normalizeType(unspecified ? expected.inferredType : actual.type, facets, label),
             normalizeType(expected.inferredType, {}, label),
             `${label}: computed mapped type`,
         );

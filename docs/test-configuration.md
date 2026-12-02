@@ -437,8 +437,9 @@ Source mode is selected by the evaluation scenario, not by an agent-controlled `
   columns must still match the fixture, and supplied-DDL grading continues to reject explicit unknown values.
 - **Computed columns:** retain their computed nature; accept `null` or `"unknown"` for explicitly unknown
   physical nullability, not an omitted field or contradictory aliases. An `unknown` type is not itself evidence of computation.
-  Concrete mapped types and supplied facets are checked against the EF mapping, including `LineTotal`
-  precision/scale. The SQL formula from the column's `AS` clause can be recorded as a nonblank
+  When the computed result type is unspecified, a `null` precision or scale makes no physical type claim,
+  just like an omitted facet. Any concrete facet must still agree with the EF mapping (`LineTotal` is
+  `numeric(38,6)`; `TotalDue` is `money`). The SQL formula from the column's `AS` clause can be recorded as a nonblank
   `computed.expression`, `computedExpression`, or `computedSql` string. The existing `computed`
   marker/expression and computed type label are also accepted.
   Recognizing an expression does not bypass type/nullability checks or independently validate its SQL semantics.

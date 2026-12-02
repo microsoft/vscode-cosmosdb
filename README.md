@@ -199,6 +199,12 @@ Attach the Azure Cosmos DB Emulator to work with a local instance of Azure Cosmo
 
 For local setup instructions and connection details, see [Azure Cosmos DB Emulator](docs/cosmosdb-emulator.md).
 
+## Diagnose a connection
+
+Use **Diagnose Connection** from a Cosmos DB account, saved connection, or local emulator's context menu, or from the NoSQL
+Query Editor toolbar. See [Support](./SUPPORT.md#diagnose-a-connection) for troubleshooting steps and how to share a redacted
+diagnostics report.
+
 ## Corporate proxies
 
 Normal Cosmos DB for NoSQL connections delegate proxy handling to VS Code. See

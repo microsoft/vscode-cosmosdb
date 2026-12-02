@@ -25,6 +25,13 @@ There are several ways you can contribute to the [vscode-cosmosdb repository](ht
 
   - Debug: Select the `Launch Extension` configuration in the Debug side bar and press <kbd>F5</kbd> to start debugging the extension.
 
+    By default, the Vite Watch tasks stay running between debug sessions. Select
+    `Launch Extension (stop Watch on exit)` to stop the extension build watcher and webview dev server when debugging
+    ends or the Extension Development Host window closes. This profile launches Vite through the Node debugger,
+    waits for the initial build and server readiness, and links the three debug sessions for automatic shutdown.
+    Stop the default Watch tasks before switching to it, since both profiles use the same output directory and
+    dev-server port.
+
 Run `npm run lint` (or `npm run lint-fix` for autofixes). The Oxlint scripts also check `scripts`, `resources`,
 and `skills` for restricted syntax without applying the main lint rules to those directories.
 

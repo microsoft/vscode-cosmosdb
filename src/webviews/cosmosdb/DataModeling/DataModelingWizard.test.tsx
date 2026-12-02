@@ -164,6 +164,8 @@ async function getStepControl(name: string): Promise<HTMLElement> {
 
 async function continueExisting() {
     await screen.findByRole('navigation', { name: 'Data modeling steps' });
+    // The navigation can render before the passive effect registers the event subscription.
+    await waitFor(() => expect(client.dataModeling.events.subscribe).toHaveBeenCalled());
 }
 
 /** Selects a schema file whose read stays pending until `finishRead` is called. */

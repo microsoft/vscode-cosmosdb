@@ -640,6 +640,8 @@ tables. The root summary includes the database/container inventory, cross-domain
 relationships, capacity totals, serverless checks, unresolved evidence, and links to
 domain summaries.
 
+Illustrate the intended document shape with source-backed fields, modeled target fields, and realistic synthetic
+values. Explain how unmapped properties are handled in prose; do not display invented test fields as application data.
 Write each example document in its own fenced `json` block. Serialize it like
 `JSON.stringify(document, null, 2)`: one property per line, two-space indentation,
 and nested objects and arrays expanded across lines. Never emit minified or single-line

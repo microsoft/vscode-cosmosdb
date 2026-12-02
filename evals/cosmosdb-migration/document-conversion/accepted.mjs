@@ -112,11 +112,7 @@ export async function stageAcceptedConversion(workspace, skillRoot) {
         },
     };
     // This additional example is constructed for validation; it is not a third observation from the export.
-    const synthetic = {
-        ...sample[0],
-        _id: sample[0]._id.$oid,
-        extension: { id: 'nested source id', docType: ['second', 'first'] },
-    };
+    const synthetic = { ...sample[0], _id: sample[0]._id.$oid };
     const examples = [...sample, synthetic].map((source) => ({
         source,
         output: executeDocumentMapping(sourceInventory, entity, fieldMappings, decision, source, model.containers[0]),
@@ -145,7 +141,7 @@ export async function stageAcceptedConversion(workspace, skillRoot) {
 Schema-only conversion of the assessed events domain. No application is available.
 ## Container Mappings
 journal.events maps to one authoritative JournalEvent in journal for supported documents. In addition to the two
-source samples, a constructed example checks an ordinary extra property and lookalike ObjectId/string keys.
+source samples, a constructed example checks that lookalike ObjectId and string keys retain distinct identities.
 ## Container Summary
 \`\`\`json
 ${JSON.stringify(examples[0].output, null, 2)}

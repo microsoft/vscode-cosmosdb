@@ -283,6 +283,11 @@ Record one `documentMappings[]` entry per document-sourced target entity:
 ```
 
 Examples must be complete documents matching the actual entity mappings, not isolated field samples.
+In project summaries and conversion manifests, take source field names and paths from the inventory or
+selected source evidence. Use realistic synthetic values of the evidenced types. Target examples may also contain
+fields introduced by the mapping, such as `id`, `docType`, or a derived routing key. Preserve additional properties present in
+the source; do not invent root or nested properties to demonstrate that behavior. Use isolated test fixtures
+for cases that need a genuinely unseen property.
 `executeDocumentMapping` in `mapping-examples.mjs` replays the field mappings, preserves unaccounted root properties by default,
 checks metadata collisions, and resolves identity. It takes the inventory, entity, that entity's field mappings,
 document decision, source object, and optional `{partitionKeys, generatedId, defaultTtl}`. A generated UUID example supplies
@@ -315,7 +320,8 @@ extension, not fabricated successful examples.
 For a derived target that needs only selected fields, use `mode:"projection"` with the same justification.
 Every `sourceDispositions` entry naming that target must classify it as `projection`; omission is not allowed
 on authoritative, embedded, or consolidated targets. A projection emits only mapped fields, identity, and
-discriminator. Show the exact output from a full source example with unselected known and unknown properties.
+discriminator. Show the exact output from a full source example, including unselected fields in the input
+when the source evidence supports them. Describe what happens to other properties without inventing any.
 Identity, routing, metadata collisions, types, and missing/null checks still apply. The authoritative target
 must preserve known and unknown content independently; a projection never supplies authoritative coverage.
 These examples verify document shape, not how the projection stays current.

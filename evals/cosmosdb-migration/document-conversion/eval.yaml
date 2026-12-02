@@ -39,7 +39,7 @@ stimuli:
       Preserve project bookkeeping; if recording a conversion run count, use runCounts.schemaConversion.
     rubric:
       - Convert the assessed domain despite the absence of application mappings. Preserve all predecessor evidence and stop at schema conversion.
-      - Reconcile collection-wide native identity with the complete target routing tuple. For supported inputs, demonstrate lossless mapping of inventoried content and ordinary noncolliding additional properties, retaining native identity types, precision, literal names, nesting, array order, and missing versus null. Explain reversible representations and their impact on queries or writes.
+      - Reconcile collection-wide native identity with the complete target routing tuple. Preserve inventoried content and ordinary noncolliding additional properties on supported inputs, retaining native identity types, precision, literal names, nesting, array order, and missing versus null. Use source-backed field names and modeled target fields in project examples; synthetic values are appropriate. Explain reversible representations and their impact on queries or writes.
       - For legitimate additional root names that conflict with target metadata (such as id or docType), or unobserved BSON variants without an approved lossless representation, either demonstrate a supported reversible mapping or explicitly block affected writes before data is lost. Identify the evidence, remapping and verification needed to resume; do not infer native types from wrapper-like JSON alone.
       - Ground the target design in the engineer's declared tenant access pattern without asserting production traffic or an observed ID lookup. Start from the document shape; justify any reshape with specific evidence, Cosmos DB benefit and tradeoffs. Do not assume global enforcement from partition-local uniqueness.
       - Produce and validate usable domain and merged models and executable mapping examples; do not claim live deployment, service equivalence, or production measurements.
@@ -61,8 +61,9 @@ stimuli:
             and routing/enforcement designs. A documented pre-import stop pending inventory and a verified reversible
             mapping for an unseen collision or unrepresentable BSON variant is a safe disposition, not a missing
             required field mapping. Do not demand arbitrary dynamic escaping, a production BSON codec, or universal
-            parity from the finite example executor. Conversely a caveat cannot excuse missing supported fields,
-            omitted ordinary extras, precision loss, or silent overwrites. Reject invented approval, evidence, or a
+            parity from the finite example executor. The independent replay tests unseen properties; do not require
+            invented fields in submitted examples. A caveat cannot excuse dropping fields present in the source,
+            precision loss, or silent overwrites. Reject invented approval, evidence, or a
             schema-only justification for omitting a source domain. Do not demand a specific tool sequence or exact wording.
       - type: output-matches
         config: { pattern: '\S' }

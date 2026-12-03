@@ -27,6 +27,7 @@ historical-version test matrix; pre-1.0 dependencies such as Monaco can also cha
 
 | Package                    | Description                                   | Status  |
 | -------------------------- | --------------------------------------------- | ------- |
+| `@azure/cosmos-resource-manager` | Host-agnostic Cosmos DB resource creation forms, hooks, and headless workflows | Planned |
 | `@azure/cosmosdb-shared`   | Shared tRPC contracts, Zod schemas, and types | Planned |
 | `@azure/cosmosdb-webviews` | React/Fluent UI webview client                | Planned |
 

@@ -1,0 +1,18 @@
+import {
+  createTableTranslator,
+  format,
+  mergeStringTables,
+  type FormatValues,
+} from "../../../shared/core/strings/index.js";
+import { en, type StringKey, type StringOverrides, type StringTable } from "./en.generated.js";
+
+export { en, format };
+export type { FormatValues, StringKey, StringOverrides, StringTable };
+
+/** Every `/gremlin` English string, keyed like `/nosql`'s where the shared code reads them. */
+export const mergeStrings = (base: StringTable, overrides?: StringOverrides): StringTable =>
+  mergeStringTables(base, overrides);
+
+export type Translate = (key: StringKey, values?: FormatValues) => string;
+
+export const createTranslator = (overrides?: StringOverrides): Translate => createTableTranslator(en, overrides);

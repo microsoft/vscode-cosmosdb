@@ -1,0 +1,4 @@
+**/node_modules/
+dist/
+coverage/
+src/*/core/strings/en.generated.ts

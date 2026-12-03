@@ -1,0 +1,192 @@
+{
+  "description": "Expected Data Explorer payloads for New Table, written from AddCollectionPanel.submit + createCollection (createTable / createCollectionWithSDK) and pinned by the Explorer characterisation tests in src/Common/dataAccess/tablesPayloads.test.ts (Tables plan R0, T26). F4: the SDK container body has no fullTextPolicy.",
+  "cases": [
+    {
+      "name": "1. TablesDB absent (first table), autoscale 1000",
+      "account": {},
+      "tablesDbShared": false,
+      "state": { "tableId": "t1", "throughputMode": "autoscale", "throughputValue": 1000 },
+      "armTableBody": {
+        "properties": { "resource": { "id": "t1" }, "options": { "autoscaleSettings": { "maxThroughput": 1000 } } }
+      },
+      "sdkDatabaseBody": { "id": "TablesDB" },
+      "sdkContainerBody": {
+        "id": "t1",
+        "partitionKey": { "paths": ["/'$pk'"], "kind": "Hash", "version": 2 },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [
+            {
+              "path": "/*",
+              "indexes": [
+                { "kind": "Range", "dataType": "Number", "precision": -1 },
+                { "kind": "Range", "dataType": "String", "precision": -1 }
+              ]
+            }
+          ],
+          "excludedPaths": []
+        },
+        "maxThroughput": 1000
+      }
+    },
+    {
+      "name": "2. existing non-shared TablesDB, manual 400",
+      "account": {},
+      "tablesDbShared": false,
+      "state": { "tableId": "t1", "throughputMode": "manual", "throughputValue": 400 },
+      "armTableBody": { "properties": { "resource": { "id": "t1" }, "options": { "throughput": 400 } } },
+      "sdkDatabaseBody": { "id": "TablesDB" },
+      "sdkContainerBody": {
+        "id": "t1",
+        "partitionKey": { "paths": ["/'$pk'"], "kind": "Hash", "version": 2 },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [
+            {
+              "path": "/*",
+              "indexes": [
+                { "kind": "Range", "dataType": "Number", "precision": -1 },
+                { "kind": "Range", "dataType": "String", "precision": -1 }
+              ]
+            }
+          ],
+          "excludedPaths": []
+        },
+        "throughput": 400
+      }
+    },
+    {
+      "name": "3. shared TablesDB without dedicated throughput",
+      "account": {},
+      "tablesDbShared": true,
+      "state": { "tableId": "t1" },
+      "armTableBody": { "properties": { "resource": { "id": "t1" }, "options": {} } },
+      "sdkDatabaseBody": { "id": "TablesDB" },
+      "sdkContainerBody": {
+        "id": "t1",
+        "partitionKey": { "paths": ["/'$pk'"], "kind": "Hash", "version": 2 },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [
+            {
+              "path": "/*",
+              "indexes": [
+                { "kind": "Range", "dataType": "Number", "precision": -1 },
+                { "kind": "Range", "dataType": "String", "precision": -1 }
+              ]
+            }
+          ],
+          "excludedPaths": []
+        }
+      }
+    },
+    {
+      "name": "4. shared TablesDB with dedicated autoscale 4000",
+      "account": {},
+      "tablesDbShared": true,
+      "state": {
+        "tableId": "t1",
+        "enableDedicatedThroughput": true,
+        "throughputMode": "autoscale",
+        "throughputValue": 4000
+      },
+      "armTableBody": {
+        "properties": { "resource": { "id": "t1" }, "options": { "autoscaleSettings": { "maxThroughput": 4000 } } }
+      },
+      "sdkDatabaseBody": { "id": "TablesDB" },
+      "sdkContainerBody": {
+        "id": "t1",
+        "partitionKey": { "paths": ["/'$pk'"], "kind": "Hash", "version": 2 },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [
+            {
+              "path": "/*",
+              "indexes": [
+                { "kind": "Range", "dataType": "Number", "precision": -1 },
+                { "kind": "Range", "dataType": "String", "precision": -1 }
+              ]
+            }
+          ],
+          "excludedPaths": []
+        },
+        "maxThroughput": 4000
+      }
+    },
+    {
+      "name": "5. free tier, shared TablesDB, indexing Off (dropped by ARM, sent on the SDK path, K6)",
+      "account": { "enableFreeTier": true },
+      "tablesDbShared": true,
+      "state": { "tableId": "t1", "enableIndexing": false },
+      "armTableBody": { "properties": { "resource": { "id": "t1" }, "options": {} } },
+      "sdkDatabaseBody": { "id": "TablesDB" },
+      "sdkContainerBody": {
+        "id": "t1",
+        "partitionKey": { "paths": ["/'$pk'"], "kind": "Hash", "version": 2 },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [],
+          "excludedPaths": [{ "path": "/*" }]
+        }
+      }
+    },
+    {
+      "name": "6. serverless account",
+      "account": { "capacityMode": "Serverless" },
+      "tablesDbShared": false,
+      "state": { "tableId": "t1" },
+      "armTableBody": { "properties": { "resource": { "id": "t1" }, "options": {} } },
+      "sdkDatabaseBody": { "id": "TablesDB" },
+      "sdkContainerBody": {
+        "id": "t1",
+        "partitionKey": { "paths": ["/'$pk'"], "kind": "Hash", "version": 2 },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [
+            {
+              "path": "/*",
+              "indexes": [
+                { "kind": "Range", "dataType": "Number", "precision": -1 },
+                { "kind": "Range", "dataType": "String", "precision": -1 }
+              ]
+            }
+          ],
+          "excludedPaths": []
+        }
+      }
+    },
+    {
+      "name": "7. table id with surrounding spaces is trimmed (K2)",
+      "account": {},
+      "tablesDbShared": false,
+      "state": { "tableId": "  t1 ", "throughputMode": "manual", "throughputValue": 400 },
+      "armTableBody": { "properties": { "resource": { "id": "t1" }, "options": { "throughput": 400 } } },
+      "sdkDatabaseBody": { "id": "TablesDB" },
+      "sdkContainerBody": {
+        "id": "t1",
+        "partitionKey": { "paths": ["/'$pk'"], "kind": "Hash", "version": 2 },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [
+            {
+              "path": "/*",
+              "indexes": [
+                { "kind": "Range", "dataType": "Number", "precision": -1 },
+                { "kind": "Range", "dataType": "String", "precision": -1 }
+              ]
+            }
+          ],
+          "excludedPaths": []
+        },
+        "throughput": 400
+      }
+    }
+  ]
+}

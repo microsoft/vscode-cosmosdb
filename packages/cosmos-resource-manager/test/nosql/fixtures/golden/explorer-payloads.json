@@ -1,0 +1,723 @@
+{
+  "source": "Azure/cosmos-explorer src/Common/dataAccess createDatabase/createCollection (captured via jest)",
+  "allPropertiesIndexed": {
+    "indexingMode": "consistent",
+    "automatic": true,
+    "includedPaths": [
+      {
+        "path": "/*",
+        "indexes": [
+          {
+            "kind": "Range",
+            "dataType": "Number",
+            "precision": -1
+          },
+          {
+            "kind": "Range",
+            "dataType": "String",
+            "precision": -1
+          }
+        ]
+      }
+    ],
+    "excludedPaths": []
+  },
+  "sharedDatabaseDefault": {
+    "indexingMode": "consistent",
+    "automatic": true,
+    "includedPaths": [],
+    "excludedPaths": [
+      {
+        "path": "/*"
+      }
+    ]
+  },
+  "scenarios": [
+    {
+      "name": "database: id only (New Database panel)",
+      "operation": "createDatabase",
+      "packageInput": {
+        "databaseId": "db1"
+      },
+      "arm": [
+        {
+          "method": "PUT",
+          "path": "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/db1",
+          "apiVersion": "2025-11-01-preview",
+          "body": {
+            "properties": {
+              "resource": {
+                "id": "db1"
+              },
+              "options": {}
+            }
+          }
+        }
+      ],
+      "sdk": [
+        {
+          "fn": "databases.create",
+          "args": [
+            {
+              "id": "db1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "database: shared manual throughput (API only)",
+      "operation": "createDatabase",
+      "packageInput": {
+        "databaseId": "db2",
+        "throughput": {
+          "mode": "manual",
+          "throughput": 400
+        }
+      },
+      "arm": [
+        {
+          "method": "PUT",
+          "path": "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/db2",
+          "apiVersion": "2025-11-01-preview",
+          "body": {
+            "properties": {
+              "resource": {
+                "id": "db2"
+              },
+              "options": {
+                "throughput": 400
+              }
+            }
+          }
+        }
+      ],
+      "sdk": [
+        {
+          "fn": "databases.create",
+          "args": [
+            {
+              "id": "db2",
+              "throughput": 400
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "database: shared autoscale throughput (API only)",
+      "operation": "createDatabase",
+      "packageInput": {
+        "databaseId": "db3",
+        "throughput": {
+          "mode": "autoscale",
+          "maxThroughput": 4000
+        }
+      },
+      "arm": [
+        {
+          "method": "PUT",
+          "path": "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/db3",
+          "apiVersion": "2025-11-01-preview",
+          "body": {
+            "properties": {
+              "resource": {
+                "id": "db3"
+              },
+              "options": {
+                "autoscaleSettings": {
+                  "maxThroughput": 4000
+                }
+              }
+            }
+          }
+        }
+      ],
+      "sdk": [
+        {
+          "fn": "databases.create",
+          "args": [
+            {
+              "id": "db3",
+              "maxThroughput": 4000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "container: existing dedicated database, manual 400, /pk",
+      "operation": "createContainer",
+      "packageInput": {
+        "database": {
+          "id": "db1",
+          "isNew": false
+        },
+        "containerId": "c1",
+        "partitionKey": {
+          "paths": ["/pk"],
+          "kind": "Hash",
+          "version": 2
+        },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [
+            {
+              "path": "/*",
+              "indexes": [
+                {
+                  "kind": "Range",
+                  "dataType": "Number",
+                  "precision": -1
+                },
+                {
+                  "kind": "Range",
+                  "dataType": "String",
+                  "precision": -1
+                }
+              ]
+            }
+          ],
+          "excludedPaths": [],
+          "fullTextIndexes": []
+        },
+        "fullTextPolicy": {
+          "defaultLanguage": "en-US",
+          "fullTextPaths": []
+        },
+        "throughput": {
+          "mode": "manual",
+          "throughput": 400
+        }
+      },
+      "arm": [
+        {
+          "method": "PUT",
+          "path": "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/db1/containers/c1",
+          "apiVersion": "2025-11-01-preview",
+          "body": {
+            "properties": {
+              "resource": {
+                "id": "c1",
+                "indexingPolicy": {
+                  "indexingMode": "consistent",
+                  "automatic": true,
+                  "includedPaths": [
+                    {
+                      "path": "/*",
+                      "indexes": [
+                        {
+                          "kind": "Range",
+                          "dataType": "Number",
+                          "precision": -1
+                        },
+                        {
+                          "kind": "Range",
+                          "dataType": "String",
+                          "precision": -1
+                        }
+                      ]
+                    }
+                  ],
+                  "excludedPaths": [],
+                  "fullTextIndexes": []
+                },
+                "partitionKey": {
+                  "paths": ["/pk"],
+                  "kind": "Hash",
+                  "version": 2
+                },
+                "fullTextPolicy": {
+                  "defaultLanguage": "en-US",
+                  "fullTextPaths": []
+                }
+              },
+              "options": {
+                "throughput": 400
+              }
+            }
+          }
+        }
+      ],
+      "sdk": [
+        {
+          "fn": "databases.createIfNotExists",
+          "args": [
+            {
+              "id": "db1"
+            }
+          ]
+        },
+        {
+          "fn": "containers.create",
+          "args": [
+            {
+              "id": "c1",
+              "partitionKey": {
+                "paths": ["/pk"],
+                "kind": "Hash",
+                "version": 2
+              },
+              "indexingPolicy": {
+                "indexingMode": "consistent",
+                "automatic": true,
+                "includedPaths": [
+                  {
+                    "path": "/*",
+                    "indexes": [
+                      {
+                        "kind": "Range",
+                        "dataType": "Number",
+                        "precision": -1
+                      },
+                      {
+                        "kind": "Range",
+                        "dataType": "String",
+                        "precision": -1
+                      }
+                    ]
+                  }
+                ],
+                "excludedPaths": [],
+                "fullTextIndexes": []
+              },
+              "fullTextPolicy": {
+                "defaultLanguage": "en-US",
+                "fullTextPaths": []
+              },
+              "throughput": 400
+            },
+            {}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "container: new database, autoscale 4000, hierarchical PK, unique keys, vector, full text, analytical on",
+      "operation": "createContainer",
+      "packageInput": {
+        "database": {
+          "id": "newdb",
+          "isNew": true
+        },
+        "containerId": "c2",
+        "partitionKey": {
+          "paths": ["/tenantId", "/userId", "/sessionId"],
+          "kind": "MultiHash",
+          "version": 2
+        },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [
+            {
+              "path": "/*",
+              "indexes": [
+                {
+                  "kind": "Range",
+                  "dataType": "Number",
+                  "precision": -1
+                },
+                {
+                  "kind": "Range",
+                  "dataType": "String",
+                  "precision": -1
+                }
+              ]
+            }
+          ],
+          "excludedPaths": [],
+          "vectorIndexes": [
+            {
+              "path": "/embedding",
+              "type": "diskANN",
+              "indexingSearchListSize": 100,
+              "quantizerType": "spherical"
+            }
+          ],
+          "fullTextIndexes": [
+            {
+              "path": "/description"
+            },
+            {
+              "path": "/title"
+            }
+          ]
+        },
+        "uniqueKeyPolicy": {
+          "uniqueKeys": [
+            {
+              "paths": ["/email"]
+            },
+            {
+              "paths": ["/firstName", "/lastName"]
+            }
+          ]
+        },
+        "analyticalStorageTtl": -1,
+        "vectorEmbeddingPolicy": {
+          "vectorEmbeddings": [
+            {
+              "path": "/embedding",
+              "dataType": "float32",
+              "dimensions": 1536,
+              "distanceFunction": "cosine"
+            },
+            {
+              "path": "/small",
+              "dataType": "float32",
+              "dimensions": 128,
+              "distanceFunction": "euclidean"
+            }
+          ]
+        },
+        "fullTextPolicy": {
+          "defaultLanguage": "en-US",
+          "fullTextPaths": [
+            {
+              "path": "/description"
+            },
+            {
+              "path": "/title",
+              "language": "en-US"
+            }
+          ]
+        },
+        "throughput": {
+          "mode": "autoscale",
+          "maxThroughput": 4000
+        }
+      },
+      "arm": [
+        {
+          "method": "PUT",
+          "path": "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/newdb",
+          "apiVersion": "2025-11-01-preview",
+          "body": {
+            "properties": {
+              "resource": {
+                "id": "newdb"
+              },
+              "options": {}
+            }
+          }
+        },
+        {
+          "method": "PUT",
+          "path": "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/newdb/containers/c2",
+          "apiVersion": "2025-11-01-preview",
+          "body": {
+            "properties": {
+              "resource": {
+                "id": "c2",
+                "analyticalStorageTtl": -1,
+                "indexingPolicy": {
+                  "indexingMode": "consistent",
+                  "automatic": true,
+                  "includedPaths": [
+                    {
+                      "path": "/*",
+                      "indexes": [
+                        {
+                          "kind": "Range",
+                          "dataType": "Number",
+                          "precision": -1
+                        },
+                        {
+                          "kind": "Range",
+                          "dataType": "String",
+                          "precision": -1
+                        }
+                      ]
+                    }
+                  ],
+                  "excludedPaths": [],
+                  "vectorIndexes": [
+                    {
+                      "path": "/embedding",
+                      "type": "diskANN",
+                      "indexingSearchListSize": 100,
+                      "quantizerType": "spherical"
+                    }
+                  ],
+                  "fullTextIndexes": [
+                    {
+                      "path": "/description"
+                    },
+                    {
+                      "path": "/title"
+                    }
+                  ]
+                },
+                "partitionKey": {
+                  "paths": ["/tenantId", "/userId", "/sessionId"],
+                  "kind": "MultiHash",
+                  "version": 2
+                },
+                "uniqueKeyPolicy": {
+                  "uniqueKeys": [
+                    {
+                      "paths": ["/email"]
+                    },
+                    {
+                      "paths": ["/firstName", "/lastName"]
+                    }
+                  ]
+                },
+                "vectorEmbeddingPolicy": {
+                  "vectorEmbeddings": [
+                    {
+                      "path": "/embedding",
+                      "dataType": "float32",
+                      "dimensions": 1536,
+                      "distanceFunction": "cosine"
+                    },
+                    {
+                      "path": "/small",
+                      "dataType": "float32",
+                      "dimensions": 128,
+                      "distanceFunction": "euclidean"
+                    }
+                  ]
+                },
+                "fullTextPolicy": {
+                  "defaultLanguage": "en-US",
+                  "fullTextPaths": [
+                    {
+                      "path": "/description"
+                    },
+                    {
+                      "path": "/title",
+                      "language": "en-US"
+                    }
+                  ]
+                }
+              },
+              "options": {
+                "autoscaleSettings": {
+                  "maxThroughput": 4000
+                }
+              }
+            }
+          }
+        }
+      ],
+      "sdk": [
+        {
+          "fn": "databases.createIfNotExists",
+          "args": [
+            {
+              "id": "newdb"
+            }
+          ]
+        },
+        {
+          "fn": "containers.create",
+          "args": [
+            {
+              "id": "c2",
+              "partitionKey": {
+                "paths": ["/tenantId", "/userId", "/sessionId"],
+                "kind": "MultiHash",
+                "version": 2
+              },
+              "indexingPolicy": {
+                "indexingMode": "consistent",
+                "automatic": true,
+                "includedPaths": [
+                  {
+                    "path": "/*",
+                    "indexes": [
+                      {
+                        "kind": "Range",
+                        "dataType": "Number",
+                        "precision": -1
+                      },
+                      {
+                        "kind": "Range",
+                        "dataType": "String",
+                        "precision": -1
+                      }
+                    ]
+                  }
+                ],
+                "excludedPaths": [],
+                "vectorIndexes": [
+                  {
+                    "path": "/embedding",
+                    "type": "diskANN",
+                    "indexingSearchListSize": 100,
+                    "quantizerType": "spherical"
+                  }
+                ],
+                "fullTextIndexes": [
+                  {
+                    "path": "/description"
+                  },
+                  {
+                    "path": "/title"
+                  }
+                ]
+              },
+              "uniqueKeyPolicy": {
+                "uniqueKeys": [
+                  {
+                    "paths": ["/email"]
+                  },
+                  {
+                    "paths": ["/firstName", "/lastName"]
+                  }
+                ]
+              },
+              "analyticalStorageTtl": -1,
+              "vectorEmbeddingPolicy": {
+                "vectorEmbeddings": [
+                  {
+                    "path": "/embedding",
+                    "dataType": "float32",
+                    "dimensions": 1536,
+                    "distanceFunction": "cosine"
+                  },
+                  {
+                    "path": "/small",
+                    "dataType": "float32",
+                    "dimensions": 128,
+                    "distanceFunction": "euclidean"
+                  }
+                ]
+              },
+              "fullTextPolicy": {
+                "defaultLanguage": "en-US",
+                "fullTextPaths": [
+                  {
+                    "path": "/description"
+                  },
+                  {
+                    "path": "/title",
+                    "language": "en-US"
+                  }
+                ]
+              },
+              "maxThroughput": 4000
+            },
+            {}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "container: existing shared database, no dedicated throughput, hash v1, analytical disabled, indexing off",
+      "operation": "createContainer",
+      "packageInput": {
+        "database": {
+          "id": "shareddb",
+          "isNew": false
+        },
+        "containerId": "c3",
+        "partitionKey": {
+          "paths": ["/legacy"],
+          "kind": "Hash"
+        },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [],
+          "excludedPaths": [
+            {
+              "path": "/*"
+            }
+          ],
+          "fullTextIndexes": []
+        },
+        "uniqueKeyPolicy": {
+          "uniqueKeys": []
+        },
+        "analyticalStorageTtl": 0,
+        "fullTextPolicy": {
+          "defaultLanguage": "en-US",
+          "fullTextPaths": []
+        }
+      },
+      "arm": [
+        {
+          "method": "PUT",
+          "path": "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.DocumentDB/databaseAccounts/acct/sqlDatabases/shareddb/containers/c3",
+          "apiVersion": "2025-11-01-preview",
+          "body": {
+            "properties": {
+              "resource": {
+                "id": "c3",
+                "indexingPolicy": {
+                  "indexingMode": "consistent",
+                  "automatic": true,
+                  "includedPaths": [],
+                  "excludedPaths": [
+                    {
+                      "path": "/*"
+                    }
+                  ],
+                  "fullTextIndexes": []
+                },
+                "partitionKey": {
+                  "paths": ["/legacy"],
+                  "kind": "Hash"
+                },
+                "uniqueKeyPolicy": {
+                  "uniqueKeys": []
+                },
+                "fullTextPolicy": {
+                  "defaultLanguage": "en-US",
+                  "fullTextPaths": []
+                }
+              },
+              "options": {}
+            }
+          }
+        }
+      ],
+      "sdk": [
+        {
+          "fn": "databases.createIfNotExists",
+          "args": [
+            {
+              "id": "shareddb"
+            }
+          ]
+        },
+        {
+          "fn": "containers.create",
+          "args": [
+            {
+              "id": "c3",
+              "partitionKey": {
+                "paths": ["/legacy"],
+                "kind": "Hash"
+              },
+              "indexingPolicy": {
+                "indexingMode": "consistent",
+                "automatic": true,
+                "includedPaths": [],
+                "excludedPaths": [
+                  {
+                    "path": "/*"
+                  }
+                ],
+                "fullTextIndexes": []
+              },
+              "uniqueKeyPolicy": {
+                "uniqueKeys": []
+              },
+              "analyticalStorageTtl": 0,
+              "fullTextPolicy": {
+                "defaultLanguage": "en-US",
+                "fullTextPaths": []
+              }
+            },
+            {}
+          ]
+        }
+      ]
+    }
+  ]
+}

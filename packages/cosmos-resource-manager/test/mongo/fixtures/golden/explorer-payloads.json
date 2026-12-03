@@ -1,0 +1,258 @@
+{
+  "_comment": "Expected values written from Data Explorer's code: createMongoCollection and constructRpOptions (src/Common/dataAccess/createCollection.ts), createMongoCollectionWithProxy (src/Common/MongoProxyClient.ts; the host adds resourceUrl, resourceID, resourceType, subscriptionID, resourceGroup and databaseAccountName) and createMongoDatabase (src/Common/dataAccess/createDatabase.ts). `database` is the ARM body of the database PUT made first when the database is new.",
+  "cases": [
+    {
+      "name": "1. new database, sharded pk, autoscale 1000, wildcard on, analytical store on",
+      "input": {
+        "database": { "id": "db1", "isNew": true },
+        "collectionId": "coll1",
+        "shardKey": "pk",
+        "throughput": { "mode": "autoscale", "maxThroughput": 1000 },
+        "hasSharedThroughput": false,
+        "wildcardIndex": true,
+        "analyticalStorageTtl": -1
+      },
+      "arm": {
+        "properties": {
+          "resource": {
+            "id": "coll1",
+            "analyticalStorageTtl": -1,
+            "shardKey": { "pk": "Hash" },
+            "indexes": [{ "key": { "keys": ["$**"] } }, { "key": { "keys": ["_id"] } }]
+          },
+          "options": { "autoscaleSettings": { "maxThroughput": 1000 } }
+        }
+      },
+      "proxy": {
+        "databaseID": "db1",
+        "collectionID": "coll1",
+        "partitionKey": "pk",
+        "isAutoscale": true,
+        "hasSharedThroughput": false,
+        "offerThroughput": 1000,
+        "createDatabase": true,
+        "isSharded": true
+      },
+      "database": { "properties": { "resource": { "id": "db1" }, "options": {} } }
+    },
+    {
+      "name": "2. new database, unsharded, manual 400, wildcard off, analytical store off",
+      "input": {
+        "database": { "id": "db2", "isNew": true },
+        "collectionId": "coll2",
+        "throughput": { "mode": "manual", "throughput": 400 },
+        "hasSharedThroughput": false,
+        "wildcardIndex": false,
+        "analyticalStorageTtl": 0
+      },
+      "arm": {
+        "properties": { "resource": { "id": "coll2" }, "options": { "throughput": 400 } }
+      },
+      "proxy": {
+        "databaseID": "db2",
+        "collectionID": "coll2",
+        "isAutoscale": false,
+        "hasSharedThroughput": false,
+        "offerThroughput": 400,
+        "createDatabase": true,
+        "isSharded": false
+      },
+      "database": { "properties": { "resource": { "id": "db2" }, "options": {} } }
+    },
+    {
+      "name": "3. existing non-shared database, sharded, manual 400",
+      "input": {
+        "database": { "id": "db3", "isNew": false },
+        "collectionId": "coll3",
+        "shardKey": "categoryId",
+        "throughput": { "mode": "manual", "throughput": 400 },
+        "hasSharedThroughput": false,
+        "wildcardIndex": false
+      },
+      "arm": {
+        "properties": {
+          "resource": { "id": "coll3", "shardKey": { "categoryId": "Hash" } },
+          "options": { "throughput": 400 }
+        }
+      },
+      "proxy": {
+        "databaseID": "db3",
+        "collectionID": "coll3",
+        "partitionKey": "categoryId",
+        "isAutoscale": false,
+        "hasSharedThroughput": false,
+        "offerThroughput": 400,
+        "createDatabase": false,
+        "isSharded": true
+      }
+    },
+    {
+      "name": "4. existing shared database without dedicated throughput",
+      "input": {
+        "database": { "id": "shared", "isNew": false },
+        "collectionId": "coll4",
+        "shardKey": "pk",
+        "hasSharedThroughput": true,
+        "wildcardIndex": true
+      },
+      "arm": {
+        "properties": {
+          "resource": {
+            "id": "coll4",
+            "shardKey": { "pk": "Hash" },
+            "indexes": [{ "key": { "keys": ["$**"] } }, { "key": { "keys": ["_id"] } }]
+          },
+          "options": {}
+        }
+      },
+      "proxy": {
+        "databaseID": "shared",
+        "collectionID": "coll4",
+        "partitionKey": "pk",
+        "isAutoscale": false,
+        "hasSharedThroughput": true,
+        "createDatabase": false,
+        "isSharded": true
+      }
+    },
+    {
+      "name": "5. existing shared database with dedicated autoscale 4000",
+      "input": {
+        "database": { "id": "shared", "isNew": false },
+        "collectionId": "coll5",
+        "shardKey": "pk",
+        "throughput": { "mode": "autoscale", "maxThroughput": 4000 },
+        "hasSharedThroughput": false,
+        "wildcardIndex": false
+      },
+      "arm": {
+        "properties": {
+          "resource": { "id": "coll5", "shardKey": { "pk": "Hash" } },
+          "options": { "autoscaleSettings": { "maxThroughput": 4000 } }
+        }
+      },
+      "proxy": {
+        "databaseID": "shared",
+        "collectionID": "coll5",
+        "partitionKey": "pk",
+        "isAutoscale": true,
+        "hasSharedThroughput": false,
+        "offerThroughput": 4000,
+        "createDatabase": false,
+        "isSharded": true
+      }
+    },
+    {
+      "name": "6. serverless account, new database",
+      "input": {
+        "database": { "id": "db6", "isNew": true },
+        "collectionId": "coll6",
+        "shardKey": "pk",
+        "hasSharedThroughput": false,
+        "wildcardIndex": true
+      },
+      "arm": {
+        "properties": {
+          "resource": {
+            "id": "coll6",
+            "shardKey": { "pk": "Hash" },
+            "indexes": [{ "key": { "keys": ["$**"] } }, { "key": { "keys": ["_id"] } }]
+          },
+          "options": {}
+        }
+      },
+      "proxy": {
+        "databaseID": "db6",
+        "collectionID": "coll6",
+        "partitionKey": "pk",
+        "isAutoscale": false,
+        "hasSharedThroughput": false,
+        "createDatabase": true,
+        "isSharded": true
+      },
+      "database": { "properties": { "resource": { "id": "db6" }, "options": {} } }
+    },
+    {
+      "name": "7. 3.2 account (no EnableMongo): always sharded, no indexes",
+      "input": {
+        "database": { "id": "db7", "isNew": true },
+        "collectionId": "coll7",
+        "shardKey": "pk",
+        "throughput": { "mode": "autoscale", "maxThroughput": 1000 },
+        "hasSharedThroughput": false,
+        "wildcardIndex": false
+      },
+      "arm": {
+        "properties": {
+          "resource": { "id": "coll7", "shardKey": { "pk": "Hash" } },
+          "options": { "autoscaleSettings": { "maxThroughput": 1000 } }
+        }
+      },
+      "proxy": {
+        "databaseID": "db7",
+        "collectionID": "coll7",
+        "partitionKey": "pk",
+        "isAutoscale": true,
+        "hasSharedThroughput": false,
+        "offerThroughput": 1000,
+        "createDatabase": true,
+        "isSharded": true
+      },
+      "database": { "properties": { "resource": { "id": "db7" }, "options": {} } }
+    },
+    {
+      "name": "8a. shard key with a leading slash is sent as typed (K2)",
+      "input": {
+        "database": { "id": "db8", "isNew": false },
+        "collectionId": "coll8",
+        "shardKey": "/pk",
+        "throughput": { "mode": "manual", "throughput": 400 },
+        "hasSharedThroughput": false,
+        "wildcardIndex": false
+      },
+      "arm": {
+        "properties": {
+          "resource": { "id": "coll8", "shardKey": { "/pk": "Hash" } },
+          "options": { "throughput": 400 }
+        }
+      },
+      "proxy": {
+        "databaseID": "db8",
+        "collectionID": "coll8",
+        "partitionKey": "/pk",
+        "isAutoscale": false,
+        "hasSharedThroughput": false,
+        "offerThroughput": 400,
+        "createDatabase": false,
+        "isSharded": true
+      }
+    },
+    {
+      "name": "8b. nested shard key is sent unchanged (K2)",
+      "input": {
+        "database": { "id": "db8", "isNew": false },
+        "collectionId": "coll9",
+        "shardKey": "address.zip",
+        "throughput": { "mode": "manual", "throughput": 400 },
+        "hasSharedThroughput": false,
+        "wildcardIndex": false
+      },
+      "arm": {
+        "properties": {
+          "resource": { "id": "coll9", "shardKey": { "address.zip": "Hash" } },
+          "options": { "throughput": 400 }
+        }
+      },
+      "proxy": {
+        "databaseID": "db8",
+        "collectionID": "coll9",
+        "partitionKey": "address.zip",
+        "isAutoscale": false,
+        "hasSharedThroughput": false,
+        "offerThroughput": 400,
+        "createDatabase": false,
+        "isSharded": true
+      }
+    }
+  ]
+}

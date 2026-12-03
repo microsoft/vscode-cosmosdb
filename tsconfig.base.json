@@ -37,7 +37,12 @@
       "@azure/cosmosdb-nosql-language-service/*": [
         "./packages/nosql-language-service/src/*.ts",
         "./packages/nosql-language-service/src/*/index.ts"
-      ]
+      ],
+      "@azure/cosmos-resource-manager/nosql": ["./packages/cosmos-resource-manager/src/nosql/index.ts"],
+      "@azure/cosmos-resource-manager/cassandra": ["./packages/cosmos-resource-manager/src/cassandra/index.ts"],
+      "@azure/cosmos-resource-manager/mongo": ["./packages/cosmos-resource-manager/src/mongo/index.ts"],
+      "@azure/cosmos-resource-manager/gremlin": ["./packages/cosmos-resource-manager/src/gremlin/index.ts"],
+      "@azure/cosmos-resource-manager/tables": ["./packages/cosmos-resource-manager/src/tables/index.ts"]
     }
   }
 }

@@ -1,0 +1,767 @@
+{
+  "description": "Data Explorer's Gremlin create payloads (createGraph, createGremlineDatabase, createCollectionWithSDK), as pinned by cosmos-explorer src/Common/dataAccess/gremlinPayloads.test.ts (R0, GR24). The SDK container bodies leave out the fullTextPolicy Data Explorer sends (F5).",
+  "cases": [
+    {
+      "name": "1. new database, /pk, autoscale 1000, indexing automatic",
+      "input": {
+        "database": {
+          "id": "db1",
+          "isNew": true
+        },
+        "graphId": "g1",
+        "partitionKey": {
+          "paths": ["/pk"],
+          "kind": "Hash",
+          "version": 2
+        },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [
+            {
+              "path": "/*",
+              "indexes": [
+                {
+                  "kind": "Range",
+                  "dataType": "Number",
+                  "precision": -1
+                },
+                {
+                  "kind": "Range",
+                  "dataType": "String",
+                  "precision": -1
+                }
+              ]
+            }
+          ],
+          "excludedPaths": []
+        },
+        "hasSharedThroughput": false,
+        "throughput": {
+          "mode": "autoscale",
+          "maxThroughput": 1000
+        }
+      },
+      "armDatabase": {
+        "properties": {
+          "resource": {
+            "id": "db1"
+          },
+          "options": {}
+        }
+      },
+      "armGraph": {
+        "properties": {
+          "resource": {
+            "id": "g1",
+            "indexingPolicy": {
+              "indexingMode": "consistent",
+              "automatic": true,
+              "includedPaths": [
+                {
+                  "path": "/*",
+                  "indexes": [
+                    {
+                      "kind": "Range",
+                      "dataType": "Number",
+                      "precision": -1
+                    },
+                    {
+                      "kind": "Range",
+                      "dataType": "String",
+                      "precision": -1
+                    }
+                  ]
+                }
+              ],
+              "excludedPaths": []
+            },
+            "partitionKey": {
+              "paths": ["/pk"],
+              "kind": "Hash",
+              "version": 2
+            }
+          },
+          "options": {
+            "autoscaleSettings": {
+              "maxThroughput": 1000
+            }
+          }
+        }
+      },
+      "sdkDatabase": {
+        "id": "db1"
+      },
+      "sdkContainer": {
+        "id": "g1",
+        "partitionKey": {
+          "paths": ["/pk"],
+          "kind": "Hash",
+          "version": 2
+        },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [
+            {
+              "path": "/*",
+              "indexes": [
+                {
+                  "kind": "Range",
+                  "dataType": "Number",
+                  "precision": -1
+                },
+                {
+                  "kind": "Range",
+                  "dataType": "String",
+                  "precision": -1
+                }
+              ]
+            }
+          ],
+          "excludedPaths": []
+        },
+        "maxThroughput": 1000
+      }
+    },
+    {
+      "name": "2. new database, /pk, manual 400",
+      "input": {
+        "database": {
+          "id": "db1",
+          "isNew": true
+        },
+        "graphId": "g1",
+        "partitionKey": {
+          "paths": ["/pk"],
+          "kind": "Hash",
+          "version": 2
+        },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [
+            {
+              "path": "/*",
+              "indexes": [
+                {
+                  "kind": "Range",
+                  "dataType": "Number",
+                  "precision": -1
+                },
+                {
+                  "kind": "Range",
+                  "dataType": "String",
+                  "precision": -1
+                }
+              ]
+            }
+          ],
+          "excludedPaths": []
+        },
+        "hasSharedThroughput": false,
+        "throughput": {
+          "mode": "manual",
+          "throughput": 400
+        }
+      },
+      "armDatabase": {
+        "properties": {
+          "resource": {
+            "id": "db1"
+          },
+          "options": {}
+        }
+      },
+      "armGraph": {
+        "properties": {
+          "resource": {
+            "id": "g1",
+            "indexingPolicy": {
+              "indexingMode": "consistent",
+              "automatic": true,
+              "includedPaths": [
+                {
+                  "path": "/*",
+                  "indexes": [
+                    {
+                      "kind": "Range",
+                      "dataType": "Number",
+                      "precision": -1
+                    },
+                    {
+                      "kind": "Range",
+                      "dataType": "String",
+                      "precision": -1
+                    }
+                  ]
+                }
+              ],
+              "excludedPaths": []
+            },
+            "partitionKey": {
+              "paths": ["/pk"],
+              "kind": "Hash",
+              "version": 2
+            }
+          },
+          "options": {
+            "throughput": 400
+          }
+        }
+      },
+      "sdkDatabase": {
+        "id": "db1"
+      },
+      "sdkContainer": {
+        "id": "g1",
+        "partitionKey": {
+          "paths": ["/pk"],
+          "kind": "Hash",
+          "version": 2
+        },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [
+            {
+              "path": "/*",
+              "indexes": [
+                {
+                  "kind": "Range",
+                  "dataType": "Number",
+                  "precision": -1
+                },
+                {
+                  "kind": "Range",
+                  "dataType": "String",
+                  "precision": -1
+                }
+              ]
+            }
+          ],
+          "excludedPaths": []
+        },
+        "throughput": 400
+      }
+    },
+    {
+      "name": "3. existing dedicated database, manual 400",
+      "input": {
+        "database": {
+          "id": "db1",
+          "isNew": false
+        },
+        "graphId": "g1",
+        "partitionKey": {
+          "paths": ["/pk"],
+          "kind": "Hash",
+          "version": 2
+        },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [
+            {
+              "path": "/*",
+              "indexes": [
+                {
+                  "kind": "Range",
+                  "dataType": "Number",
+                  "precision": -1
+                },
+                {
+                  "kind": "Range",
+                  "dataType": "String",
+                  "precision": -1
+                }
+              ]
+            }
+          ],
+          "excludedPaths": []
+        },
+        "hasSharedThroughput": false,
+        "throughput": {
+          "mode": "manual",
+          "throughput": 400
+        }
+      },
+      "armGraph": {
+        "properties": {
+          "resource": {
+            "id": "g1",
+            "indexingPolicy": {
+              "indexingMode": "consistent",
+              "automatic": true,
+              "includedPaths": [
+                {
+                  "path": "/*",
+                  "indexes": [
+                    {
+                      "kind": "Range",
+                      "dataType": "Number",
+                      "precision": -1
+                    },
+                    {
+                      "kind": "Range",
+                      "dataType": "String",
+                      "precision": -1
+                    }
+                  ]
+                }
+              ],
+              "excludedPaths": []
+            },
+            "partitionKey": {
+              "paths": ["/pk"],
+              "kind": "Hash",
+              "version": 2
+            }
+          },
+          "options": {
+            "throughput": 400
+          }
+        }
+      },
+      "sdkDatabase": {
+        "id": "db1"
+      },
+      "sdkContainer": {
+        "id": "g1",
+        "partitionKey": {
+          "paths": ["/pk"],
+          "kind": "Hash",
+          "version": 2
+        },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [
+            {
+              "path": "/*",
+              "indexes": [
+                {
+                  "kind": "Range",
+                  "dataType": "Number",
+                  "precision": -1
+                },
+                {
+                  "kind": "Range",
+                  "dataType": "String",
+                  "precision": -1
+                }
+              ]
+            }
+          ],
+          "excludedPaths": []
+        },
+        "throughput": 400
+      }
+    },
+    {
+      "name": "4. existing shared database without dedicated throughput",
+      "input": {
+        "database": {
+          "id": "db1",
+          "isNew": false
+        },
+        "graphId": "g1",
+        "partitionKey": {
+          "paths": ["/pk"],
+          "kind": "Hash",
+          "version": 2
+        },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [
+            {
+              "path": "/*",
+              "indexes": [
+                {
+                  "kind": "Range",
+                  "dataType": "Number",
+                  "precision": -1
+                },
+                {
+                  "kind": "Range",
+                  "dataType": "String",
+                  "precision": -1
+                }
+              ]
+            }
+          ],
+          "excludedPaths": []
+        },
+        "hasSharedThroughput": true
+      },
+      "armGraph": {
+        "properties": {
+          "resource": {
+            "id": "g1",
+            "indexingPolicy": {
+              "indexingMode": "consistent",
+              "automatic": true,
+              "includedPaths": [
+                {
+                  "path": "/*",
+                  "indexes": [
+                    {
+                      "kind": "Range",
+                      "dataType": "Number",
+                      "precision": -1
+                    },
+                    {
+                      "kind": "Range",
+                      "dataType": "String",
+                      "precision": -1
+                    }
+                  ]
+                }
+              ],
+              "excludedPaths": []
+            },
+            "partitionKey": {
+              "paths": ["/pk"],
+              "kind": "Hash",
+              "version": 2
+            }
+          },
+          "options": {}
+        }
+      },
+      "sdkDatabase": {
+        "id": "db1"
+      },
+      "sdkContainer": {
+        "id": "g1",
+        "partitionKey": {
+          "paths": ["/pk"],
+          "kind": "Hash",
+          "version": 2
+        },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [
+            {
+              "path": "/*",
+              "indexes": [
+                {
+                  "kind": "Range",
+                  "dataType": "Number",
+                  "precision": -1
+                },
+                {
+                  "kind": "Range",
+                  "dataType": "String",
+                  "precision": -1
+                }
+              ]
+            }
+          ],
+          "excludedPaths": []
+        }
+      }
+    },
+    {
+      "name": "5. existing shared database with dedicated autoscale 4000",
+      "input": {
+        "database": {
+          "id": "db1",
+          "isNew": false
+        },
+        "graphId": "g1",
+        "partitionKey": {
+          "paths": ["/pk"],
+          "kind": "Hash",
+          "version": 2
+        },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [
+            {
+              "path": "/*",
+              "indexes": [
+                {
+                  "kind": "Range",
+                  "dataType": "Number",
+                  "precision": -1
+                },
+                {
+                  "kind": "Range",
+                  "dataType": "String",
+                  "precision": -1
+                }
+              ]
+            }
+          ],
+          "excludedPaths": []
+        },
+        "hasSharedThroughput": false,
+        "throughput": {
+          "mode": "autoscale",
+          "maxThroughput": 4000
+        }
+      },
+      "armGraph": {
+        "properties": {
+          "resource": {
+            "id": "g1",
+            "indexingPolicy": {
+              "indexingMode": "consistent",
+              "automatic": true,
+              "includedPaths": [
+                {
+                  "path": "/*",
+                  "indexes": [
+                    {
+                      "kind": "Range",
+                      "dataType": "Number",
+                      "precision": -1
+                    },
+                    {
+                      "kind": "Range",
+                      "dataType": "String",
+                      "precision": -1
+                    }
+                  ]
+                }
+              ],
+              "excludedPaths": []
+            },
+            "partitionKey": {
+              "paths": ["/pk"],
+              "kind": "Hash",
+              "version": 2
+            }
+          },
+          "options": {
+            "autoscaleSettings": {
+              "maxThroughput": 4000
+            }
+          }
+        }
+      },
+      "sdkDatabase": {
+        "id": "db1"
+      },
+      "sdkContainer": {
+        "id": "g1",
+        "partitionKey": {
+          "paths": ["/pk"],
+          "kind": "Hash",
+          "version": 2
+        },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [
+            {
+              "path": "/*",
+              "indexes": [
+                {
+                  "kind": "Range",
+                  "dataType": "Number",
+                  "precision": -1
+                },
+                {
+                  "kind": "Range",
+                  "dataType": "String",
+                  "precision": -1
+                }
+              ]
+            }
+          ],
+          "excludedPaths": []
+        },
+        "maxThroughput": 4000
+      }
+    },
+    {
+      "name": "6. free-tier account, existing shared database, indexing Off",
+      "input": {
+        "database": {
+          "id": "db1",
+          "isNew": false
+        },
+        "graphId": "g1",
+        "partitionKey": {
+          "paths": ["/pk"],
+          "kind": "Hash",
+          "version": 2
+        },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [],
+          "excludedPaths": [
+            {
+              "path": "/*"
+            }
+          ]
+        },
+        "hasSharedThroughput": true
+      },
+      "armGraph": {
+        "properties": {
+          "resource": {
+            "id": "g1",
+            "indexingPolicy": {
+              "indexingMode": "consistent",
+              "automatic": true,
+              "includedPaths": [],
+              "excludedPaths": [
+                {
+                  "path": "/*"
+                }
+              ]
+            },
+            "partitionKey": {
+              "paths": ["/pk"],
+              "kind": "Hash",
+              "version": 2
+            }
+          },
+          "options": {}
+        }
+      },
+      "sdkDatabase": {
+        "id": "db1"
+      },
+      "sdkContainer": {
+        "id": "g1",
+        "partitionKey": {
+          "paths": ["/pk"],
+          "kind": "Hash",
+          "version": 2
+        },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [],
+          "excludedPaths": [
+            {
+              "path": "/*"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "7. serverless account, new database",
+      "input": {
+        "database": {
+          "id": "db1",
+          "isNew": true
+        },
+        "graphId": "g1",
+        "partitionKey": {
+          "paths": ["/pk"],
+          "kind": "Hash",
+          "version": 2
+        },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [
+            {
+              "path": "/*",
+              "indexes": [
+                {
+                  "kind": "Range",
+                  "dataType": "Number",
+                  "precision": -1
+                },
+                {
+                  "kind": "Range",
+                  "dataType": "String",
+                  "precision": -1
+                }
+              ]
+            }
+          ],
+          "excludedPaths": []
+        },
+        "hasSharedThroughput": false
+      },
+      "armDatabase": {
+        "properties": {
+          "resource": {
+            "id": "db1"
+          },
+          "options": {}
+        }
+      },
+      "armGraph": {
+        "properties": {
+          "resource": {
+            "id": "g1",
+            "indexingPolicy": {
+              "indexingMode": "consistent",
+              "automatic": true,
+              "includedPaths": [
+                {
+                  "path": "/*",
+                  "indexes": [
+                    {
+                      "kind": "Range",
+                      "dataType": "Number",
+                      "precision": -1
+                    },
+                    {
+                      "kind": "Range",
+                      "dataType": "String",
+                      "precision": -1
+                    }
+                  ]
+                }
+              ],
+              "excludedPaths": []
+            },
+            "partitionKey": {
+              "paths": ["/pk"],
+              "kind": "Hash",
+              "version": 2
+            }
+          },
+          "options": {}
+        }
+      },
+      "sdkDatabase": {
+        "id": "db1"
+      },
+      "sdkContainer": {
+        "id": "g1",
+        "partitionKey": {
+          "paths": ["/pk"],
+          "kind": "Hash",
+          "version": 2
+        },
+        "indexingPolicy": {
+          "indexingMode": "consistent",
+          "automatic": true,
+          "includedPaths": [
+            {
+              "path": "/*",
+              "indexes": [
+                {
+                  "kind": "Range",
+                  "dataType": "Number",
+                  "precision": -1
+                },
+                {
+                  "kind": "Range",
+                  "dataType": "String",
+                  "precision": -1
+                }
+              ]
+            }
+          ],
+          "excludedPaths": []
+        }
+      }
+    }
+  ]
+}

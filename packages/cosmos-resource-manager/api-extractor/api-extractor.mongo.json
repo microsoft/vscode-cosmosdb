@@ -1,0 +1,8 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/api-extractor/v7/api-extractor.schema.json",
+  "extends": "./api-extractor.base.json",
+  "mainEntryPointFilePath": "<projectFolder>/dist/mongo/index.d.ts",
+  "apiReport": {
+    "reportFileName": "cosmos-resource-manager-mongo.api.md"
+  }
+}

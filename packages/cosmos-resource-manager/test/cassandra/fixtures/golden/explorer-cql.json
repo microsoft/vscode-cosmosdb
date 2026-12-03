@@ -1,0 +1,56 @@
+{
+  "$comment": "Statements and bodies Data Explorer sends today (src/Explorer/Panes/CassandraAddCollectionPane/CassandraAddCollectionPane.tsx#L78-L93, src/Common/dataAccess/createDatabase.ts createCassandraKeyspace). The package must send the same bytes, except that both ids are trimmed (deviation 3).",
+  "createKeyspaceCql": {
+    "keyspaceId": "ks1",
+    "expected": "CREATE KEYSPACE ks1 WITH REPLICATION = { 'class' : 'SimpleStrategy', 'replication_factor' : 3 };"
+  },
+  "createTableCql": [
+    {
+      "name": "autoscale",
+      "input": {
+        "keyspaceId": "ks1",
+        "tableId": "users",
+        "schemaText": "(userid int, name text, email text, PRIMARY KEY (userid))",
+        "throughput": { "mode": "autoscale", "maxThroughput": 1000 }
+      },
+      "expected": "CREATE TABLE ks1.users (userid int, name text, email text, PRIMARY KEY (userid)) WITH cosmosdb_autoscale_max_throughput=1000;"
+    },
+    {
+      "name": "manual",
+      "input": {
+        "keyspaceId": "ks1",
+        "tableId": "users",
+        "schemaText": "(userid int, name text, email text, PRIMARY KEY (userid))",
+        "throughput": { "mode": "manual", "throughput": 400 }
+      },
+      "expected": "CREATE TABLE ks1.users (userid int, name text, email text, PRIMARY KEY (userid)) WITH cosmosdb_provisioned_throughput=400;"
+    },
+    {
+      "name": "shared keyspace without dedicated throughput, or serverless",
+      "input": {
+        "keyspaceId": "ks1",
+        "tableId": "users",
+        "schemaText": "(userid int, name text, email text, PRIMARY KEY (userid))"
+      },
+      "expected": "CREATE TABLE ks1.users (userid int, name text, email text, PRIMARY KEY (userid));"
+    },
+    {
+      "name": "free text is sent as typed",
+      "input": {
+        "keyspaceId": "ks1",
+        "tableId": "t",
+        "schemaText": "(a int, s text static, b int, PRIMARY KEY (a, b)) WITH comment = 'x'"
+      },
+      "expected": "CREATE TABLE ks1.t (a int, s text static, b int, PRIMARY KEY (a, b)) WITH comment = 'x';"
+    },
+    {
+      "name": "ids are trimmed (deviation 3)",
+      "input": { "keyspaceId": " ks1 ", "tableId": " users ", "schemaText": "(id int PRIMARY KEY)" },
+      "expected": "CREATE TABLE ks1.users (id int PRIMARY KEY);"
+    }
+  ],
+  "createKeyspaceArm": {
+    "keyspaceId": "ks1",
+    "expected": { "properties": { "resource": { "id": "ks1" }, "options": {} } }
+  }
+}

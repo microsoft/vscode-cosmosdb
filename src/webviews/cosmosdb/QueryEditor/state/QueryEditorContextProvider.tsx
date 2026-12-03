@@ -352,14 +352,20 @@ export class QueryEditorContextProvider extends BaseContextProvider<QueryEditorA
         await Promise.all(documents.map((documentId) => this.openDocument(mode, documentId, executionId)));
     }
     public async deleteDocument(document: CosmosDBRecordIdentifier, executionId: string): Promise<void> {
-        await this.safeMutate(() =>
+        const result = await this.safeMutate(() =>
             this.trpcClient.queryEditor.deleteDocument.mutate({ documentId: document, executionId }),
         );
+        if (result?.deleted) {
+            this.dispatch({ type: 'documentsDeleted', executionId, documentIds: [result.documentId] });
+        }
     }
     public async deleteDocuments(documents: CosmosDBRecordIdentifier[], executionId: string): Promise<void> {
-        await this.safeMutate(() =>
+        const result = await this.safeMutate(() =>
             this.trpcClient.queryEditor.deleteDocuments.mutate({ documentIds: documents, executionId }),
         );
+        if (result?.deleted.length) {
+            this.dispatch({ type: 'documentsDeleted', executionId, documentIds: result.deleted });
+        }
     }
     public async provideFeedback(): Promise<void> {
         await this.safeMutate(() => this.trpcClient.queryEditor.provideFeedback.mutate());

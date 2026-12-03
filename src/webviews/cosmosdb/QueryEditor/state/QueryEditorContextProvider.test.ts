@@ -6,6 +6,7 @@
 import { createTRPCClient, TRPCClientError } from '@trpc/client';
 import { observable } from '@trpc/server/observable';
 import { describe, expect, it, vi } from 'vitest';
+import { type CosmosDBRecordIdentifier } from '../../../../cosmosdb/types/queryResult';
 import { type QueryEditorAppRouter, type QueryEditorEvent } from '../../../api/types';
 import { QueryEditorContextProvider } from './QueryEditorContextProvider';
 import { defaultState, dispatch, type DispatchAction } from './QueryEditorState';
@@ -47,7 +48,13 @@ async function setup(initDelay?: Promise<void>) {
         reportActiveQueryExecuted: { mutate: vi.fn().mockResolvedValue(undefined) },
         runQuery: { mutate: vi.fn().mockResolvedValue(undefined) },
         nextPage: { mutate: vi.fn() },
-        deleteDocument: { mutate: vi.fn().mockResolvedValue({ deleted: true }) },
+        deleteDocument: {
+            mutate: vi.fn().mockImplementation(async ({ documentId }: { documentId: CosmosDBRecordIdentifier }) => ({
+                deleted: true,
+                documentId,
+            })),
+        },
+        deleteDocuments: { mutate: vi.fn() },
         refreshThroughputBuckets: { mutate: vi.fn() },
     };
     const procedures = new Map<string, (input: unknown) => unknown>();
@@ -92,6 +99,51 @@ async function setup(initDelay?: Promise<void>) {
         emitEvent: (event: QueryEditorEvent) => emitEvent(event),
     };
 }
+
+describe('query result delete outcomes', () => {
+    it('marks a single delete only after confirmation and service success', async () => {
+        const { provider, routes, dispatchAction } = await setup();
+        const documentId = { id: 'first' };
+
+        routes.deleteDocument.mutate
+            .mockResolvedValueOnce({ deleted: false })
+            .mockRejectedValueOnce(new Error('Delete failed'));
+        await provider.deleteDocument(documentId, 'A');
+        await provider.deleteDocument(documentId, 'A');
+        expect(dispatchAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'documentsDeleted' }));
+
+        await provider.deleteDocument(documentId, 'A');
+        expect(dispatchAction).toHaveBeenLastCalledWith({
+            type: 'documentsDeleted',
+            executionId: 'A',
+            documentIds: [documentId],
+        });
+        provider.dispose();
+    });
+
+    it('marks only completed bulk deletes, even when the remaining operation is aborted', async () => {
+        const { provider, routes, dispatchAction } = await setup();
+        const deleted = { id: 'first' };
+        const failed = { id: 'second' };
+        const throttled = { id: 'third' };
+
+        routes.deleteDocuments.mutate.mockResolvedValue({
+            valid: [deleted, failed, throttled],
+            invalid: [],
+            deleted: [deleted],
+            failed: [failed],
+            throttled: [throttled],
+            aborted: true,
+        });
+        await provider.deleteDocuments([deleted, failed, throttled], 'A');
+        expect(dispatchAction).toHaveBeenLastCalledWith({
+            type: 'documentsDeleted',
+            executionId: 'A',
+            documentIds: [deleted],
+        });
+        provider.dispose();
+    });
+});
 
 describe('query execution origin', () => {
     it('marks tool-created sessions and leaves subsequent manual runs unmarked', async () => {

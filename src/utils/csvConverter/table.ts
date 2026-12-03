@@ -26,11 +26,9 @@ export const queryResultToCsv = async (
     const sep = getCsvSeparator();
     const headers = tableView.headers.map((hdr) => escapeCsvValue(hdr)).join(sep);
 
-    if (selection) {
-        tableView.dataset = tableView.dataset.filter((_, index) => selection.includes(index));
-    }
-
-    const rows = tableView.dataset
+    const selectedRows = selection ? new Set(selection) : undefined;
+    const dataset = selectedRows ? tableView.dataset.filter((_, index) => selectedRows.has(index)) : tableView.dataset;
+    const rows = dataset
         .map((row) => {
             const rowValues: string[] = [];
 

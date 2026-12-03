@@ -10,14 +10,21 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { vi } from 'vitest';
 import { ResultTabViewTable } from './ResultTabViewTable';
 
-const { dispatcher } = vi.hoisted(() => ({
+const { dispatcher, state } = vi.hoisted(() => ({
     dispatcher: {
         setSelectedRows: vi.fn(),
+        openDocument: vi.fn(),
+    },
+    state: {
+        isConnected: true,
+        isEditMode: true,
+        currentExecutionId: 'A',
+        deletedRows: new Set<number>(),
     },
 }));
 
 vi.mock('../../state/QueryEditorContext', () => ({
-    useQueryEditorState: () => ({ isEditMode: false }),
+    useQueryEditorState: () => state,
     useQueryEditorDispatcher: () => dispatcher,
 }));
 
@@ -27,8 +34,8 @@ const renderTable = () => {
             <ResultTabViewTable
                 headers={['id']}
                 dataset={[
-                    { __id: '1', id: 'first' },
-                    { __id: '2', id: 'second' },
+                    { __id: '1', id: 'first', __documentId: { id: 'first' } },
+                    { __id: '2', id: 'second', __documentId: { id: 'second' } },
                     { __id: '3', id: 'third' },
                 ]}
             />
@@ -44,6 +51,24 @@ const renderTable = () => {
         cell.scrollIntoView = vi.fn();
     }
 };
+
+afterEach(() => {
+    state.deletedRows = new Set();
+});
+
+it('retains and labels deleted rows but blocks document double-click for them', () => {
+    state.deletedRows = new Set([0]);
+    renderTable();
+
+    const deletedCell = screen.getByRole('gridcell', { name: 'Deleted: first' });
+    expect(deletedCell).toHaveTextContent('Deleted: first');
+    expect(deletedCell).toHaveAccessibleName('Deleted: first');
+    fireEvent.doubleClick(deletedCell);
+    expect(dispatcher.openDocument).not.toHaveBeenCalled();
+
+    fireEvent.doubleClick(screen.getByRole('gridcell', { name: 'second' }));
+    expect(dispatcher.openDocument).toHaveBeenCalledWith('view', { id: 'second' }, 'A');
+});
 
 describe('ResultTabViewTable column header menu accessibility', () => {
     it('keeps the closed menu button in the accessibility tree', () => {

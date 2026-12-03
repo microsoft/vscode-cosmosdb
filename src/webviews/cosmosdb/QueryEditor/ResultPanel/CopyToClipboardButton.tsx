@@ -12,6 +12,7 @@ import { getShortcutDisplay, useCommandHotkey } from '../../../common/hotkeys';
 import { type ToolbarOverflowItemProps } from '../../../common/ToolbarOverflow/ToolbarOverflowItem';
 import { type QueryEditorHotkeyCommand, type QueryEditorHotkeyScope, ResultPanelHotkeys } from '../QueryEditorHotkeys';
 import { useQueryEditorDispatcher, useQueryEditorState } from '../state/QueryEditorContext';
+import { getExportRowSelection } from './getExportRowSelection';
 
 export const CopyToClipboardButton = (props: ToolbarOverflowItemProps<HTMLButtonElement> & { selectedTab: string }) => {
     const state = useQueryEditorState();
@@ -31,7 +32,7 @@ export const CopyToClipboardButton = (props: ToolbarOverflowItemProps<HTMLButton
             return dispatcher.copyCSVToClipboard(
                 state.currentQueryResult,
                 state.partitionKey,
-                hasSelection ? state.selectedRows : undefined,
+                getExportRowSelection(state),
             );
         }
 
@@ -40,12 +41,11 @@ export const CopyToClipboardButton = (props: ToolbarOverflowItemProps<HTMLButton
         }
 
         return Promise.resolve();
-    }, [dispatcher, state, selectedTab, hasSelection]);
+    }, [dispatcher, state, selectedTab]);
 
     const onSaveToClipboardAsJSON = useCallback(async () => {
         if (selectedTab === 'result__tab') {
-            const selectedRows = hasSelection ? state.selectedRows : undefined;
-            const json = queryResultToJSON(state.currentQueryResult, selectedRows);
+            const json = queryResultToJSON(state.currentQueryResult, getExportRowSelection(state));
             return dispatcher.copyToClipboard(json);
         }
 
@@ -55,7 +55,7 @@ export const CopyToClipboardButton = (props: ToolbarOverflowItemProps<HTMLButton
         }
 
         return Promise.resolve();
-    }, [dispatcher, state, selectedTab, hasSelection]);
+    }, [dispatcher, state, selectedTab]);
 
     const [copyToClipboardHotkeyTooltip, copyToClipboardHotkeyMenu] = useMemo(() => {
         const title = getShortcutDisplay(ResultPanelHotkeys, 'CopyToClipboard');

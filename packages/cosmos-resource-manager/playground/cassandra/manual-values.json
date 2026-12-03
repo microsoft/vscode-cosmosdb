@@ -1,0 +1,1422 @@
+{
+  "source": "cosmos-explorer/docs/cassandra-resource-manager-manual-test-values.md",
+  "notes": "Each preset is the first run of its card; cards with several values or rows have a Variant list. The mock Cassandra proxy parses the CQL with the package's parser (static columns and table options count as valid CQL), folds unquoted names to lower case and rejects two WITH clauses. Mock ARM matches names case-insensitively and accepts the standard CQL types only. These are assumptions, not Azure results: [S] and [SCn] outcomes need a real account.",
+  "accounts": [
+    {
+      "id": "K1",
+      "label": "Provisioned, 1 region"
+    },
+    {
+      "id": "K2",
+      "label": "Multi-region writes (2 regions)",
+      "locationCount": 2,
+      "enableMultipleWriteLocations": true
+    },
+    {
+      "id": "K3",
+      "label": "Serverless",
+      "capabilities": ["EnableServerless"]
+    },
+    {
+      "id": "K4",
+      "label": "Free tier, no keyspaces",
+      "enableFreeTier": true
+    },
+    {
+      "id": "K5",
+      "label": "Total throughput limit 4000 (3000 used)",
+      "totalThroughputLimit": 4000
+    },
+    {
+      "id": "K6",
+      "label": "Workload tag: Production",
+      "workloadType": "Production"
+    },
+    {
+      "id": "K7",
+      "label": "Empty scratch account"
+    }
+  ],
+  "keyspaces": {
+    "K1": [
+      {
+        "id": "shared_ks",
+        "throughput": 400
+      },
+      {
+        "id": "dedicated_ks",
+        "tables": [
+          {
+            "id": "existing_tbl",
+            "throughput": 400
+          }
+        ]
+      },
+      {
+        "id": "del_ks",
+        "tables": [
+          {
+            "id": "del_t1",
+            "throughput": 400
+          },
+          {
+            "id": "del_t2",
+            "throughput": 400
+          }
+        ]
+      },
+      {
+        "id": "del_ks2",
+        "tables": [
+          {
+            "id": "del_t3",
+            "throughput": 400
+          }
+        ]
+      }
+    ],
+    "K5": [
+      {
+        "id": "cap_ks",
+        "tables": [
+          {
+            "id": "cap_base",
+            "throughput": 2600
+          }
+        ]
+      },
+      {
+        "id": "cap_shared_ks",
+        "throughput": 400
+      }
+    ]
+  },
+  "scenarios": [
+    {
+      "id": "NK-01",
+      "title": "Valid id",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-keyspace",
+      "keyspaceId": "nk_ks01",
+      "expected": "✅ GET (404), then PUT …/cassandraKeyspaces/nk_ks01 with { \"properties\": { \"resource\": { \"id\": \"nk_ks01\" }, \"options\": {} } }. No keyspace throughput (keyspace throughput show → NotFound).\nExplorer: the panel closes, then the tree refreshes and shows nk_ks01. Console: \"Creating a new keyspace nk_ks01\" → \"Successfully created keyspace nk_ks01\".\nPortal: api-version=2025-10-15; the pane closes and the wrapper shows a success message."
+    },
+    {
+      "id": "NK-02",
+      "title": "Empty id",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-keyspace",
+      "keyspaceId": "",
+      "expected": "⛔ \"Keyspace id is required\" under the field after OK."
+    },
+    {
+      "id": "NK-03",
+      "title": "Forbidden characters and a trailing space",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-keyspace",
+      "variants": [
+        {
+          "label": "ks/03",
+          "keyspaceId": "ks/03"
+        },
+        {
+          "label": "ks#03",
+          "keyspaceId": "ks#03"
+        },
+        {
+          "label": "ks?03",
+          "keyspaceId": "ks?03"
+        },
+        {
+          "label": "ks\\03",
+          "keyspaceId": "ks\\03"
+        },
+        {
+          "label": "nk_ks03 (trailing space)",
+          "keyspaceId": "nk_ks03 "
+        }
+      ],
+      "expected": "⛔ for every value: \"May not end with space nor contain characters '\\' '/' '#' '?'\" under the field.\nPackage 0.7.0 (F1): New Keyspace trims the id like Add Table, so 'nk_ks03 ' is now accepted and created as nk_ks03. The four forbidden-character values are still blocked."
+    },
+    {
+      "id": "NK-04",
+      "title": "Leading space is kept",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-keyspace",
+      "keyspaceId": " nk_ks04",
+      "expected": "⚠ Finding F1 / [S]. The id pattern only forbids a trailing space, and New Keyspace does not trim (Explorer parity), unlike Add Table (Δ3). The PUT URL ends in cassandraKeyspaces/%20nk_ks04. Record the status and what the tree / DESCRIBE KEYSPACES shows. Expected by the plan's \"consistent id trimming\": created as nk_ks04, or blocked.\nPackage 0.7.0 (F1 fixed): the id is trimmed, so the PUT targets cassandraKeyspaces/nk_ks04 and the keyspace is created as nk_ks04."
+    },
+    {
+      "id": "NK-05",
+      "title": "Already exists (and a case variant)",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-keyspace",
+      "serviceDependent": true,
+      "variants": [
+        {
+          "label": "dedicated_ks",
+          "keyspaceId": "dedicated_ks"
+        },
+        {
+          "label": "DEDICATED_KS",
+          "keyspaceId": "DEDICATED_KS"
+        }
+      ],
+      "expected": "dedicated_ks: ⛔ GET returns the keyspace, no PUT; banner \"Create keyspace failed: keyspace with id dedicated_ks already exists\".\nDEDICATED_KS: [S] [SC7]. ARM names are usually case-insensitive, so expect the same \"already exists\" banner; record whether a second keyspace is created instead."
+    },
+    {
+      "id": "NK-06",
+      "title": "Names outside the CQL identifier rule",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-keyspace",
+      "serviceDependent": true,
+      "variants": [
+        {
+          "label": "nk-ks-06",
+          "keyspaceId": "nk-ks-06"
+        },
+        {
+          "label": "6nk_ks",
+          "keyspaceId": "6nk_ks"
+        },
+        {
+          "label": "nk.ks.06",
+          "keyspaceId": "nk.ks.06"
+        },
+        {
+          "label": "nk ks 06 (inner spaces)",
+          "keyspaceId": "nk ks 06"
+        }
+      ],
+      "expected": "Form: accepted with no warning. ⚠ Finding F2: plan §5.4 (C16) puts the non-blocking CQL-name warning on the keyspace id in both forms, but only Add Table shows it (AT-25).\nService: [S] for each value. Record which ARM accepts, and whether Add Table can later put a table into it from Explorer (CQL needs quoting for these names).\nPackage 0.7.0 (F2 fixed): each value now shows the non-blocking CQL-name warning (warning style) under Keyspace id; OK stays enabled."
+    },
+    {
+      "id": "NK-07",
+      "title": "Mixed case",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-keyspace",
+      "keyspaceId": "NkMixed07",
+      "serviceDependent": true,
+      "expected": "✅ Created over ARM. [SC7] Record the name shown in the tree, in az cosmosdb cassandra keyspace list and in DESCRIBE KEYSPACES (NkMixed07 or nkmixed07). AT-13 reuses this keyspace."
+    },
+    {
+      "id": "NK-08",
+      "title": "Long names",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-keyspace",
+      "serviceDependent": true,
+      "variants": [
+        {
+          "label": "48 × k",
+          "keyspaceId": "k",
+          "keyspaceIdRepeat": 48
+        },
+        {
+          "label": "49 × k",
+          "keyspaceId": "k",
+          "keyspaceIdRepeat": 49
+        },
+        {
+          "label": "255 × k",
+          "keyspaceId": "k",
+          "keyspaceIdRepeat": 255
+        },
+        {
+          "label": "256 × k (CQL-name warning)",
+          "keyspaceId": "k",
+          "keyspaceIdRepeat": 256
+        }
+      ],
+      "expected": "Form: all accepted (no length rule on this form). Service: [S] for each; record the longest name accepted. The tree and the delete panel's \"Keyspace Id:\" show long names without breaking the layout.\nPackage 0.7.0 (F2): 256 × k is over the 255-character CQL-name rule, so it shows the non-blocking warning."
+    },
+    {
+      "id": "AT-01",
+      "title": "New keyspace, all defaults",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "new",
+      "keyspaceId": "at_ks01",
+      "tableId": "users",
+      "expected": "✅ Estimate $0.48 hourly / $350.40 monthly (min $35.04).\nExplorer: a keyspace-list read, then two POST …/createordelete:\nCREATE KEYSPACE at_ks01 WITH REPLICATION = { 'class' : 'SimpleStrategy', 'replication_factor' : 3 };\nCREATE TABLE at_ks01.users (userid int, name text, email text, PRIMARY KEY (userid)) WITH cosmosdb_autoscale_max_throughput=4000;\nThe spinner stays until the tree refresh finishes, then the panel closes (Δ11).\nPortal: GET/PUT keyspace { resource: { id: \"at_ks01\" }, options: {} }, then PUT …/tables/users with resource.schema = columns userid int, name text, email text, partitionKeys: [{ name: \"userid\" }], no clusterKeys, and options: { autoscaleSettings: { maxThroughput: 4000 } }."
+    },
+    {
+      "id": "AT-02",
+      "title": "Manual minimum, inline primary key",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "new",
+      "keyspaceId": "at_ks02",
+      "tableId": "orders",
+      "schema": "(order_id uuid PRIMARY KEY, customer text, total decimal)",
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "expected": "✅ Estimate $0.032 hourly / $0.77 daily.\nExplorer: CREATE TABLE at_ks02.orders (order_id uuid PRIMARY KEY, customer text, total decimal) WITH cosmosdb_provisioned_throughput=400;\nPortal: partitionKeys: [{ name: \"order_id\" }], options: { throughput: 400 }."
+    },
+    {
+      "id": "AT-03",
+      "title": "Composite partition key and two clustering columns",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "new",
+      "keyspaceId": "at_ks03",
+      "tableId": "events",
+      "schema": "(tenant_id text, user_id text, event_time timestamp, event_id timeuuid, payload text, PRIMARY KEY ((tenant_id, user_id), event_time, event_id))",
+      "throughputMode": "autoscale",
+      "throughputValue": 1000,
+      "expected": "✅ Estimate $0.12 hourly / $87.60 monthly (min $8.76). DESCRIBE TABLE shows PRIMARY KEY ((tenant_id, user_id), event_time, event_id).\nExplorer: the text as typed +  WITH cosmosdb_autoscale_max_throughput=1000;.\nPortal: partitionKeys tenant_id, user_id; clusterKeys [{ event_time, Asc }, { event_id, Asc }]."
+    },
+    {
+      "id": "AT-04",
+      "title": "Existing keyspace without throughput",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "existing",
+      "keyspaceId": "dedicated_ks",
+      "tableId": "at_t04",
+      "throughputMode": "autoscale",
+      "throughputValue": 1000,
+      "expected": "✅ Prefix reads CREATE TABLE dedicated_ks..\nExplorer: a table-list read of dedicated_ks, then one POST (no keyspace statement): CREATE TABLE dedicated_ks.at_t04 (…) WITH cosmosdb_autoscale_max_throughput=1000;.\nPortal: GET …/tables/at_t04 (404), then one PUT for the table."
+    },
+    {
+      "id": "AT-05",
+      "title": "Shared keyspace, never expanded (Δ1) [SC3]",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "existing",
+      "keyspaceId": "shared_ks",
+      "tableId": "at_t05",
+      "dedicated": false,
+      "serviceDependent": true,
+      "expected": "✅ The table shares shared_ks's 400 RU/s: table throughput show → NotFound.\nExplorer: CREATE TABLE shared_ks.at_t05 (userid int, name text, email text, PRIMARY KEY (userid)); (no WITH). With the flag off, the old panel shows the throughput input here and creates a dedicated offer (CWF §16.4).\nPortal: options: {}. [SC3] Note what the ARM throughputSettings/default reads return for shared_ks (200) and dedicated_ks (404 expected)."
+    },
+    {
+      "id": "AT-06",
+      "title": "Shared keyspace with dedicated throughput [SC2]",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "existing",
+      "keyspaceId": "shared_ks",
+      "tableId": "at_t06",
+      "dedicated": true,
+      "throughputMode": "manual",
+      "throughputValue": 500,
+      "serviceDependent": true,
+      "expected": "✅ The throughput input appears only after ticking. Estimate $0.040 hourly / $0.96 daily. The table has its own manual 500 offer inside the shared keyspace.\nExplorer: … WITH cosmosdb_provisioned_throughput=500;.\nPortal: options: { throughput: 500 }. [SC2] Confirm with table throughput show that the offer exists."
+    },
+    {
+      "id": "AT-07",
+      "title": "New Table from a keyspace node (Explorer only, Δ2)",
+      "account": "K1",
+      "hosts": "explorer",
+      "workflow": "create-table",
+      "openFromKeyspace": "shared_ks",
+      "tableId": "at_t07",
+      "steps": "Simulates New Table from the shared_ks node: the form opens with Use existing → shared_ks preselected.",
+      "expected": "✅ As AT-05. Repeat from the dedicated_ks node (table at_t07b, Autoscale 1000): dedicated_ks preselected, no checkbox, throughput shown. With the flag off the old panel opens on \"Create new\" with no keyspace (CWF §16.3)."
+    },
+    {
+      "id": "AT-08",
+      "title": "Autoscale above 100K; the acknowledgement survives edits (Δ4)",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "new",
+      "keyspaceId": "at_ks08",
+      "tableId": "big_auto",
+      "throughputMode": "autoscale",
+      "throughputValue": 101000,
+      "steps": "Press OK unticked, tick the acknowledgement, change the table id to big_auto2, then press OK again.",
+      "expected": "First OK: ⛔ \"Please acknowledge the estimated monthly spend.\" After the id edit the box is still ticked (the old panel lost it, CWF §16.7). Second OK: ✅ Estimate $12.12 hourly / $8,847.60 monthly. Switching Manual ↔ Autoscale clears the acknowledgement. Delete the table after the test."
+    },
+    {
+      "id": "AT-09",
+      "title": "Manual above 100K",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "new",
+      "keyspaceId": "at_ks09",
+      "tableId": "big_manual",
+      "throughputMode": "manual",
+      "throughputValue": 100100,
+      "steps": "Press OK unticked, then tick the acknowledgement and press OK again.",
+      "expected": "Unticked: ⛔ \"Please acknowledge the estimated daily spend.\" Ticked: ✅ Estimate $8.01 hourly / $192.19 daily; Explorer WITH cosmosdb_provisioned_throughput=100100;. Delete after the test."
+    },
+    {
+      "id": "AT-10",
+      "title": "Exactly 100K (no acknowledgement boundary)",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "existing",
+      "keyspaceId": "dedicated_ks",
+      "tableId": "exactly_100k",
+      "throughputMode": "autoscale",
+      "throughputValue": 100000,
+      "expected": "✅ No acknowledgement checkbox appears. Estimate $12.00 hourly / $8,760.00 monthly. Delete after the test."
+    },
+    {
+      "id": "AT-11",
+      "title": "Leading and trailing spaces are trimmed (Δ3)",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "new",
+      "keyspaceId": "  at_ks11 ",
+      "tableId": "padded",
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "expected": "✅ No error and no CQL-name warning. Created as keyspace at_ks11, table padded. The read-only prefix shows the text as typed.\nExplorer: CREATE KEYSPACE at_ks11 …; and CREATE TABLE at_ks11.padded (…) …; (the old panel left the keyspace untrimmed in the table statement, CWF §16.5).\nPortal: PUT URLs end in cassandraKeyspaces/at_ks11 and …/tables/padded."
+    },
+    {
+      "id": "AT-12",
+      "title": "Collection, frozen and tuple types [SC1]",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "existing",
+      "keyspaceId": "dedicated_ks",
+      "tableId": "at_types",
+      "schema": "(id uuid PRIMARY KEY, tags set<text>, scores map<text, int>, history list<frozen<tuple<int, text>>>, created timestamp, active boolean, amount decimal, big varint, ip inet, day date, tod time, raw blob)",
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "serviceDependent": true,
+      "expected": "Explorer: ✅ sent as typed (valid CQL).\nPortal: parses; the PUT has the types without spaces (map<text,int>, list<frozen<tuple<int,text>>>). [S] [SC1] Record whether ARM creates it or which type it rejects (banner).\nRepeat with table at_counter, schema (id int PRIMARY KEY, hits counter): [S] in both hosts."
+    },
+    {
+      "id": "AT-13",
+      "title": "Quoted and mixed-case names [SC7]",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "existing",
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "serviceDependent": true,
+      "seed": [
+        {
+          "id": "NkMixed07",
+          "createdBy": "ARM"
+        }
+      ],
+      "variants": [
+        {
+          "label": "Quoted and mixed-case columns",
+          "keyspaceId": "dedicated_ks",
+          "tableId": "at_case",
+          "schema": "(\"UserId\" int, \"Display Name\" text, Email TEXT, PRIMARY KEY (\"UserId\"))"
+        },
+        {
+          "label": "Repeat: Use existing → NkMixed07, table t13b",
+          "keyspaceId": "NkMixed07",
+          "tableId": "t13b"
+        }
+      ],
+      "expected": "Explorer: ✅ sent as typed (valid CQL).\nPortal: column names UserId and Display Name keep their case (quoted); Email becomes email (unquoted, lower-cased); the type TEXT is sent as typed; partition key UserId. [S] [SC7] Record what DESCRIBE TABLE shows.\nRepeat with Keyspace Use existing → NkMixed07 (from NK-07), table t13b, default schema. Explorer: CREATE TABLE NkMixed07.t13b … is folded to nkmixed07 by CQL: [S], record whether it finds the keyspace (⚠ Finding F5). Portal: ✅ expected (ARM path).\nPlayground mock: ARM keeps NkMixed07's case and the mock Cassandra proxy folds the unquoted name in CREATE TABLE NkMixed07.t13b to nkmixed07, so Explorer reports that the keyspace does not exist (one possible real outcome for F5)."
+    },
+    {
+      "id": "AT-14",
+      "title": "Comments and line breaks",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "existing",
+      "keyspaceId": "dedicated_ks",
+      "tableId": "at_comments",
+      "schema": "(\n  -- partition key\n  device_id text,\n  // clustering column\n  reading_time timestamp,\n  /* value column */ reading double,\n  PRIMARY KEY (device_id, reading_time)\n)",
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "expected": "Portal: ✅ comments skipped; columns device_id, reading_time, reading; clusterKeys: [{ reading_time, Asc }].\nExplorer: the text, newlines and comments included, is sent as typed. [S] (CQL allows these comments); record the result."
+    },
+    {
+      "id": "AT-15",
+      "title": "Descending clustering order on a shared keyspace",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "existing",
+      "keyspaceId": "shared_ks",
+      "tableId": "at_desc_shared",
+      "schema": "(sensor_id text, reading_time timestamp, value double, PRIMARY KEY (sensor_id, reading_time)) WITH CLUSTERING ORDER BY (reading_time DESC)",
+      "dedicated": false,
+      "expected": "✅ DESCRIBE TABLE shows CLUSTERING ORDER BY (reading_time DESC).\nExplorer: the text as typed + ;.\nPortal: clusterKeys: [{ name: \"reading_time\", orderBy: \"Desc\" }], options: {}."
+    },
+    {
+      "id": "AT-16",
+      "title": "Everything empty",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "new",
+      "keyspaceId": "",
+      "tableId": "",
+      "schema": "",
+      "throughputMode": "autoscale",
+      "throughputValue": 0,
+      "steps": "The preset clears the autoscale max to 0 (an empty input); press OK.",
+      "expected": "⛔ After OK: \"Keyspace id is required\", \"Table id is required\" and \"Autoscale max RU/s must be a multiple of 1000 and at least 1000\" under the fields.\nPortal also: inline The table schema ends unexpectedly; expected \"(\". and the banner \"Fix the table schema before creating the table.\"\nExplorer: no schema message (the schema is not parsed) and no banner."
+    },
+    {
+      "id": "AT-17",
+      "title": "Forbidden characters",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "new",
+      "keyspaceId": "ks/17",
+      "tableId": "t#17",
+      "throughputMode": "autoscale",
+      "throughputValue": 4000,
+      "expected": "⛔ \"May not end with space nor contain characters '\\' '/' '#' '?'\" under both ids. Repeat with table ids a\\b, what?, / and keyspace ids #, ?: each is blocked the same way. A trailing space is not blocked here: it is trimmed (AT-11)."
+    },
+    {
+      "id": "AT-18",
+      "title": "Throughput out of range",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "new",
+      "keyspaceId": "at_ks18",
+      "tableId": "bad_ru",
+      "variants": [
+        {
+          "label": "Autoscale 999",
+          "throughputMode": "autoscale",
+          "throughputValue": 999
+        },
+        {
+          "label": "Autoscale 1500",
+          "throughputMode": "autoscale",
+          "throughputValue": 1500
+        },
+        {
+          "label": "Autoscale -1000",
+          "throughputMode": "autoscale",
+          "throughputValue": -1000
+        },
+        {
+          "label": "Autoscale 1e4 (10000)",
+          "throughputMode": "autoscale",
+          "throughputValue": 10000
+        },
+        {
+          "label": "Manual 399",
+          "throughputMode": "manual",
+          "throughputValue": 399
+        },
+        {
+          "label": "Manual 0",
+          "throughputMode": "manual",
+          "throughputValue": 0
+        },
+        {
+          "label": "Manual 450",
+          "throughputMode": "manual",
+          "throughputValue": 450
+        }
+      ],
+      "expected": "⛔ for every value; the message appears under the input after OK. Autoscale: \"Autoscale max RU/s must be a multiple of 1000 and at least 1000\" (1e4 becomes 1). Manual 399 / 0: \"Throughput must be at least 400 RU/s\"; 450: \"Throughput must be a multiple of 100\"."
+    },
+    {
+      "id": "AT-19",
+      "title": "Use existing with no keyspace selected (Δ9)",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "existing",
+      "keyspaceId": "",
+      "tableId": "orphan",
+      "throughputMode": "autoscale",
+      "throughputValue": 4000,
+      "expected": "⛔ Banner \"Please select an existing keyspace\". The prefix reads CREATE TABLE . (the old panel sent CREATE TABLE .orphan … to the proxy). Switching to Create new and back clears the selection."
+    },
+    {
+      "id": "AT-20",
+      "title": "Schema error matrix (Portal blocks, Explorer sends as typed)",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "existing",
+      "keyspaceId": "dedicated_ks",
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "serviceDependent": true,
+      "expected": "Portal: ⛔ the inline message from the table appears under the textarea as you type; OK shows the banner \"Fix the table schema before creating the table.\"; no PUT. (Plan §14.1 case 6 says \"OK disabled\"; the implementation keeps OK enabled and blocks on submit. ⚠ Finding F4.)\nExplorer: no inline message; the statement is sent as typed (C15) and the proxy decides. [S] for every row; expected result in the last column.\nPackage 0.7.0 (F4, decided): the Portal keeps OK enabled and blocks on submit with the banner, like the form's other errors.",
+      "variants": [
+        {
+          "label": "Row a: (userid int, name text)",
+          "tableId": "bad_a",
+          "schema": "(userid int, name text)",
+          "expected": "Portal: The table schema needs a PRIMARY KEY.\nExplorer: [S] error banner, no table"
+        },
+        {
+          "label": "Row b: (userid int, PRIMARY KEY (user_id))",
+          "tableId": "bad_b",
+          "schema": "(userid int, PRIMARY KEY (user_id))",
+          "expected": "Portal: Key column \"user_id\" is not defined in the column list.\nExplorer: [S] error"
+        },
+        {
+          "label": "Row c: (a int PRIMARY KEY, b text, PRIMARY KEY (a))",
+          "tableId": "bad_c",
+          "schema": "(a int PRIMARY KEY, b text, PRIMARY KEY (a))",
+          "expected": "Portal: The table schema defines the PRIMARY KEY more than once.\nExplorer: [S] error"
+        },
+        {
+          "label": "Row d: (a int, a text, PRIMARY KEY (a))",
+          "tableId": "bad_d",
+          "schema": "(a int, a text, PRIMARY KEY (a))",
+          "expected": "Portal: Column \"a\" is defined more than once.\nExplorer: [S] error"
+        },
+        {
+          "label": "Row e: (a int, b int, PRIMARY KEY (a, a))",
+          "tableId": "bad_e",
+          "schema": "(a int, b int, PRIMARY KEY (a, a))",
+          "expected": "Portal: Column \"a\" appears more than once in the PRIMARY KEY.\nExplorer: [S] error"
+        },
+        {
+          "label": "Row f: (a int, b int, c int, PRIMARY KEY (a, b)) WITH CLUSTERING ORDER BY (c DESC)",
+          "tableId": "bad_f",
+          "schema": "(a int, b int, c int, PRIMARY KEY (a, b)) WITH CLUSTERING ORDER BY (c DESC)",
+          "expected": "Portal: \"c\" in CLUSTERING ORDER BY is not a clustering column.\nExplorer: [S] error (also two WITH, AT-24)"
+        },
+        {
+          "label": "Row g: (a int, b int, c int, PRIMARY KEY (a, b, c)) WITH CLUSTERING ORDER BY (c DESC, b ASC)",
+          "tableId": "bad_g",
+          "schema": "(a int, b int, c int, PRIMARY KEY (a, b, c)) WITH CLUSTERING ORDER BY (c DESC, b ASC)",
+          "expected": "Portal: CLUSTERING ORDER BY must list the clustering columns in the order of the PRIMARY KEY.\nExplorer: [S] error"
+        },
+        {
+          "label": "Row h: (a int, b text STATIC, c int, PRIMARY KEY (a, c))",
+          "tableId": "bad_h",
+          "schema": "(a int, b text STATIC, c int, PRIMARY KEY (a, c))",
+          "expected": "Portal: Static columns (\"b\") cannot be created through Azure Resource Manager.\nExplorer: [S] ✅ expected (valid CQL)"
+        },
+        {
+          "label": "Row i: (a int PRIMARY KEY, b text) WITH default_time_to_live = 3600",
+          "tableId": "bad_i",
+          "schema": "(a int PRIMARY KEY, b text) WITH default_time_to_live = 3600",
+          "expected": "Portal: Table options (\"default_time_to_live\") are not supported here; only WITH CLUSTERING ORDER BY is. Set throughput with the throughput field.\nExplorer: [S] error (two WITH)"
+        },
+        {
+          "label": "Row j: (a int, b int, PRIMARY KEY (a, b)) WITH CLUSTERING ORDER BY (b DESC) AND compaction = { 'class' : 'SizeTieredCompactionStrategy' }",
+          "tableId": "bad_j",
+          "schema": "(a int, b int, PRIMARY KEY (a, b)) WITH CLUSTERING ORDER BY (b DESC) AND compaction = { 'class' : 'SizeTieredCompactionStrategy' }",
+          "expected": "Portal: Table options (\"compaction\") are not supported here; …\nExplorer: [S] error (two WITH)"
+        },
+        {
+          "label": "Row k: (a int PRIMARY KEY) WITH COMPACT STORAGE",
+          "tableId": "bad_k",
+          "schema": "(a int PRIMARY KEY) WITH COMPACT STORAGE",
+          "expected": "Portal: Table options (\"COMPACT\") are not supported here; …\nExplorer: [S] error"
+        },
+        {
+          "label": "Row l: (a int PRIMARY KEY); CREATE TABLE dedicated_ks.other (b int PRIMARY KEY)",
+          "tableId": "bad_l",
+          "schema": "(a int PRIMARY KEY); CREATE TABLE dedicated_ks.other (b int PRIMARY KEY)",
+          "expected": "Portal: Unexpected \"CREATE\"; expected the end of the table schema.\nExplorer: [S] error (two statements in one query)"
+        },
+        {
+          "label": "Row m: (a int PRIMARY KEY",
+          "tableId": "bad_m",
+          "schema": "(a int PRIMARY KEY",
+          "expected": "Portal: The table schema ends unexpectedly; expected \")\".\nExplorer: [S] error"
+        },
+        {
+          "label": "Row n: (\"Name text, PRIMARY KEY (x))",
+          "tableId": "bad_n",
+          "schema": "(\"Name text, PRIMARY KEY (x))",
+          "expected": "Portal: A quoted name is missing its closing double quote.\nExplorer: [S] error"
+        },
+        {
+          "label": "Row o: (a int PRIMARY KEY /* note)",
+          "tableId": "bad_o",
+          "schema": "(a int PRIMARY KEY /* note)",
+          "expected": "Portal: A comment is missing its closing \"*/\".\nExplorer: [S] error"
+        },
+        {
+          "label": "Row p: userid int PRIMARY KEY (no parentheses)",
+          "tableId": "bad_p",
+          "schema": "userid int PRIMARY KEY",
+          "expected": "Portal: Unexpected \"userid\"; expected \"(\".\nExplorer: [S] error"
+        }
+      ]
+    },
+    {
+      "id": "AT-21",
+      "title": "Already exists (Δ7) [SC7]",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "serviceDependent": true,
+      "variants": [
+        {
+          "label": "Row 1: Create new → dedicated_ks, table x21",
+          "keyspaceMode": "new",
+          "keyspaceId": "dedicated_ks",
+          "tableId": "x21"
+        },
+        {
+          "label": "Row 2: Use existing → dedicated_ks, table existing_tbl",
+          "keyspaceMode": "existing",
+          "keyspaceId": "dedicated_ks",
+          "tableId": "existing_tbl"
+        },
+        {
+          "label": "Row 3: Use existing → dedicated_ks, table EXISTING_TBL",
+          "keyspaceMode": "existing",
+          "keyspaceId": "dedicated_ks",
+          "tableId": "EXISTING_TBL"
+        }
+      ],
+      "expected": "Row 1: ⛔ banner \"Create keyspace failed: keyspace with id dedicated_ks already exists\". Explorer: only the keyspace-list read. Portal: keyspace GET (200) only.\nRow 2: ⛔ banner \"Create table failed: table with id existing_tbl already exists in keyspace dedicated_ks\".\nRow 3: [S] [SC7]. Explorer's pre-check compares names exactly, so it passes, and CREATE TABLE dedicated_ks.EXISTING_TBL (folded to existing_tbl) should be rejected by the service. The Portal GET may match case-insensitively and show the Row 2 banner. Record both. ⚠ Finding F5.\nPackage 0.7.0 (F5 fixed): Explorer's pre-check compares names case-insensitively, so row 3 now shows the row 2 banner without sending any CQL."
+    },
+    {
+      "id": "AT-22",
+      "title": "Partial success, then retry (Δ12)",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "new",
+      "keyspaceId": "at_ks22",
+      "tableId": "retry_me",
+      "schemaByHost": {
+        "explorer": "(a int, b text)",
+        "portal": "(a notatype PRIMARY KEY)"
+      },
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "steps": "After the partial-success banner, fix the schema (default schema) and press OK again; the form is on Use existing → at_ks22.",
+      "expected": "The keyspace is created, then the table fails. Banner: \"Keyspace at_ks22 was created, but creating table retry_me failed: {service message}\". The form switches to Use existing with at_ks22 selected.\nThen replace the schema with the default and press OK: ✅ only the table is created (Explorer: one POST, CREATE TABLE only; Portal: table GET + PUT only).\nPortal: [S] if ARM accepts notatype, the table is created instead; record it, delete the table and repeat with a type ARM rejected in AT-12 (SC1)."
+    },
+    {
+      "id": "AT-23",
+      "title": "Empty schema is sent as typed (Explorer only, C15)",
+      "account": "K1",
+      "hosts": "explorer",
+      "workflow": "create-table",
+      "keyspaceMode": "existing",
+      "keyspaceId": "dedicated_ks",
+      "tableId": "empty_schema",
+      "schema": "",
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "serviceDependent": true,
+      "expected": "[S] CREATE TABLE dedicated_ks.empty_schema  WITH cosmosdb_provisioned_throughput=400; is sent; expect the proxy's error in the banner and no table."
+    },
+    {
+      "id": "AT-24",
+      "title": "Known limitation: two `WITH` clauses (C15)",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "existing",
+      "keyspaceId": "dedicated_ks",
+      "tableId": "at_desc",
+      "schema": "(sensor_id text, reading_time timestamp, value double, PRIMARY KEY (sensor_id, reading_time)) WITH CLUSTERING ORDER BY (reading_time DESC)",
+      "throughputMode": "autoscale",
+      "throughputValue": 1000,
+      "serviceDependent": true,
+      "expected": "Explorer: [S] the statement contains … WITH CLUSTERING ORDER BY (reading_time DESC) WITH cosmosdb_autoscale_max_throughput=1000;, which is invalid CQL. Expected: the proxy's error in the banner, as with the old panel (plan §5.3). Workaround: AT-15.\nPortal: ✅ clusterKeys: [{ reading_time, Desc }], options: { autoscaleSettings: { maxThroughput: 1000 } }."
+    },
+    {
+      "id": "AT-25",
+      "title": "CQL-name warnings do not block submit (C16)",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "new",
+      "keyspaceId": "at-ks-25",
+      "tableId": "order-items",
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "serviceDependent": true,
+      "expected": "Under both ids: \"Cassandra names normally start with a letter and contain only letters, digits and underscores (at most 255 characters). The service may reject this name.\" OK stays enabled. ⚠ Finding F3: the keyspace warning uses the field's error style (red), the table warning does not; check how each looks.\nSubmit: [S]. Explorer: CREATE KEYSPACE at-ks-25 … is not a valid unquoted CQL name, so expect a proxy error before any keyspace exists. Portal: ARM may accept the keyspace and then reject the table, which gives the partial-success banner (AT-22). Record both.\nPackage 0.7.0 (F3 fixed): both notes use the warning style; neither input is marked invalid."
+    },
+    {
+      "id": "AT-26",
+      "title": "Long names",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "create-table",
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "serviceDependent": true,
+      "variants": [
+        {
+          "label": "Row 1: new keyspace 48 × k, table t26",
+          "keyspaceMode": "new",
+          "keyspaceId": "k",
+          "keyspaceIdRepeat": 48,
+          "tableId": "t26"
+        },
+        {
+          "label": "Row 2: new keyspace 49 × k, table t26",
+          "keyspaceMode": "new",
+          "keyspaceId": "k",
+          "keyspaceIdRepeat": 49,
+          "tableId": "t26"
+        },
+        {
+          "label": "Row 3: dedicated_ks, table 255 × t",
+          "keyspaceMode": "existing",
+          "keyspaceId": "dedicated_ks",
+          "tableId": "t",
+          "tableIdRepeat": 255
+        },
+        {
+          "label": "Row 4: dedicated_ks, table 256 × t",
+          "keyspaceMode": "existing",
+          "keyspaceId": "dedicated_ks",
+          "tableId": "t",
+          "tableIdRepeat": 256
+        }
+      ],
+      "expected": "Rows 1–3: no warning. Row 4: the CQL-name warning (over 255 characters); OK stays enabled. All rows: [S]; record the longest keyspace and table names each host can create. The prefix and the tree show long names without breaking the layout."
+    },
+    {
+      "id": "AT-27",
+      "title": "Proxy timeout (Explorer only, Δ5)",
+      "account": "K1",
+      "hosts": "explorer",
+      "workflow": "create-table",
+      "keyspaceMode": "existing",
+      "keyspaceId": "dedicated_ks",
+      "tableId": "slow_t",
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "proxyHang": true,
+      "steps": "The mock proxy never answers. The playground sets the proxy timeout to 5 s (Data Explorer: 60 s).",
+      "expected": "After about 60 s the request is cancelled and the banner reads \"The request is taking longer than expected and may still complete. Refresh to check whether the table was created.\" No hang. [S] Refresh and record whether the table exists. With Create new keyspace, the keyspace statement times out first (\"…whether the keyspace was created.\"). The old panel timed out only the keyspace statement."
+    },
+    {
+      "id": "AT-28",
+      "title": "Autoscale cost estimate",
+      "account": "K2",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "new",
+      "keyspaceId": "mr_ks01",
+      "tableId": "mr_auto",
+      "throughputMode": "autoscale",
+      "throughputValue": 1000,
+      "expected": "✅ Estimate $0.32 hourly / $233.60 monthly (min $23.36): multi-write autoscale price × 2 regions."
+    },
+    {
+      "id": "AT-29",
+      "title": "Manual cost estimate",
+      "account": "K2",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "existing",
+      "keyspaceId": "mr_ks01",
+      "tableId": "mr_manual",
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "seed": [
+        {
+          "id": "mr_ks01",
+          "tables": [
+            {
+              "id": "mr_auto",
+              "autoscale": 1000
+            }
+          ]
+        }
+      ],
+      "expected": "✅ Estimate $0.13 hourly / $3.07 daily."
+    },
+    {
+      "id": "NK-09",
+      "title": "Serverless keyspace",
+      "account": "K3",
+      "hosts": "both",
+      "workflow": "create-keyspace",
+      "keyspaceId": "sl_ks01",
+      "expected": "✅ Same as NK-01 (options: {})."
+    },
+    {
+      "id": "AT-30",
+      "title": "Serverless table in a new keyspace [SC6]",
+      "account": "K3",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "new",
+      "keyspaceId": "sl_ks02",
+      "tableId": "sl_t",
+      "serviceDependent": true,
+      "expected": "✅ No offer.\nExplorer: CREATE TABLE sl_ks02.sl_t (userid int, name text, email text, PRIMARY KEY (userid)); (no WITH).\nPortal: options: {}. [SC6] Record that the table PUT succeeds with empty options."
+    },
+    {
+      "id": "AT-31",
+      "title": "Serverless, existing keyspace, composite key",
+      "account": "K3",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "existing",
+      "keyspaceId": "sl_ks01",
+      "tableId": "sl_events",
+      "schema": "(tenant_id text, event_time timestamp, event_id timeuuid, body text, PRIMARY KEY (tenant_id, event_time, event_id))",
+      "seed": [
+        {
+          "id": "sl_ks01"
+        }
+      ],
+      "expected": "✅ Two clustering columns, both Asc (Portal clusterKeys)."
+    },
+    {
+      "id": "NK-10",
+      "title": "First keyspace on an empty free-tier account",
+      "account": "K4",
+      "hosts": "both",
+      "workflow": "create-keyspace",
+      "keyspaceId": "free_ks01",
+      "expected": "Before OK, an info bar: \"With free tier, you'll get the first 1000 RU/s and 25 GB of storage in this account for free. Billing will apply if you provision more than 1000 RU/s of manual throughput, or if the … scales beyond 1000 RU/s with autoscale.\" + Learn more. ✅ Created. The keyspace has no RU/s, so the account still counts as having no provisioned resource."
+    },
+    {
+      "id": "AT-32",
+      "title": "Free-tier default and the free-RU hint",
+      "account": "K4",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "existing",
+      "keyspaceId": "free_ks01",
+      "tableId": "free_t1",
+      "seed": [
+        {
+          "id": "free_ks01"
+        }
+      ],
+      "steps": "Switch to Manual, type 1100, read the hint, switch back to Autoscale (1000) and press OK.",
+      "expected": "The default is 1000 (not 4000). At Manual 1100, a hint under the input: \"The first 1000 RU/s in this account are free. Billing will apply to any throughput beyond 1000 RU/s.\" No hint at 1000. ✅ Created with autoscale 1000."
+    },
+    {
+      "id": "AT-33",
+      "title": "Free tier after a resource with RU/s exists",
+      "account": "K4",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "new",
+      "keyspaceId": "free_ks02",
+      "tableId": "free_t2",
+      "throughputMode": "manual",
+      "throughputValue": 1100,
+      "seed": [
+        {
+          "id": "free_ks01",
+          "tables": [
+            {
+              "id": "free_t1",
+              "autoscale": 1000
+            }
+          ]
+        }
+      ],
+      "expected": "✅ Allowed; no free-RU hint now (the account already has provisioned throughput). Open New Keyspace afterwards: the info bar now reads \"Your account currently has at least 1 keyspace or … with provisioned RU/s. Billing will apply …\"."
+    },
+    {
+      "id": "NK-11",
+      "title": "New keyspace on a capped account",
+      "account": "K5",
+      "hosts": "both",
+      "workflow": "create-keyspace",
+      "keyspaceId": "cap_ks00",
+      "expected": "✅ No throughput, so no cap check."
+    },
+    {
+      "id": "AT-34",
+      "title": "Exactly at the limit",
+      "account": "K5",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "new",
+      "keyspaceId": "cap_ks01",
+      "tableId": "cap_ok",
+      "throughputMode": "manual",
+      "throughputValue": 1000,
+      "expected": "✅ The total becomes exactly 4,000. Delete the table afterwards so the other cards start from 3,000 again (and before running the second host)."
+    },
+    {
+      "id": "AT-35",
+      "title": "Over the limit",
+      "account": "K5",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "new",
+      "keyspaceId": "cap_ks02",
+      "tableId": "cap_over",
+      "variants": [
+        {
+          "label": "Manual 1100",
+          "throughputMode": "manual",
+          "throughputValue": 1100
+        },
+        {
+          "label": "Autoscale 2000",
+          "throughputMode": "autoscale",
+          "throughputValue": 2000
+        }
+      ],
+      "expected": "⛔ OK is disabled, and this message shows immediately under the input (no OK needed): \"Your account is currently configured with a total throughput limit of 4000 RU/s. This update isn't possible because it would increase the total throughput to 4100 RU/s. Change total throughput limit in cost management.\" Autoscale 2000: 5000."
+    },
+    {
+      "id": "AT-36",
+      "title": "Shared keyspace on a capped account",
+      "account": "K5",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "existing",
+      "keyspaceId": "cap_shared_ks",
+      "tableId": "cap_shared_t",
+      "variants": [
+        {
+          "label": "Dedicated unticked",
+          "dedicated": false
+        },
+        {
+          "label": "Dedicated ticked, Manual 1100",
+          "dedicated": true,
+          "throughputMode": "manual",
+          "throughputValue": 1100
+        }
+      ],
+      "expected": "Unticked: ✅ no cap check (no new throughput). Ticked with Manual 1100 (on a fresh form): ⛔ cap error (\"…to 4100 RU/s…\") and OK disabled."
+    },
+    {
+      "id": "AT-37",
+      "title": "Production tag",
+      "account": "K6",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "new",
+      "keyspaceId": "prod_ks",
+      "tableId": "prod_t",
+      "workloadType": "Production",
+      "expected": "The default shows 10000. ✅ Estimate $1.20 hourly / $876.00 monthly. Switching to Manual sets 400; switching back sets 10000. Delete afterwards."
+    },
+    {
+      "id": "AT-38",
+      "title": "Learning / Development tag",
+      "account": "K6",
+      "hosts": "both",
+      "workflow": "create-table",
+      "keyspaceMode": "new",
+      "keyspaceId": "learn_ks",
+      "tableId": "learn_t",
+      "variants": [
+        {
+          "label": "Learning",
+          "workloadType": "Learning"
+        },
+        {
+          "label": "Development/Testing",
+          "workloadType": "Development/Testing"
+        }
+      ],
+      "expected": "The default shows 1000. ✅"
+    },
+    {
+      "id": "DT-01",
+      "title": "Delete a table; wrong id, then padded id (D8)",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "delete-table",
+      "target": {
+        "keyspaceId": "del_ks",
+        "tableId": "del_t1"
+      },
+      "steps": "Type del_t2 and press OK (blocked), then type ' del_t1 ' (spaces at both ends) and press OK.",
+      "expected": "Title \"Delete Table\", label \"Table Id:\", prompt \"Confirm by typing the table id\".\ndel_t2: ⛔ \"Input id del_t2 does not match the selected del_t1\".\ndel_t1: ✅ DELETE …/cassandraKeyspaces/del_ks/tables/del_t1; console \"Successfully deleted table del_t1\".\nExplorer: the table's tab closes, del_ks is selected and the tree refreshes.\nPortal: the pane closes and the wrapper shows a success message."
+    },
+    {
+      "id": "DT-02",
+      "title": "Portal pickers on empty lists (Portal only)",
+      "account": "K7",
+      "hosts": "portal",
+      "workflow": "delete-keyspace",
+      "variants": [
+        {
+          "label": "Delete keyspace (empty list)",
+          "workflow": "delete-keyspace"
+        },
+        {
+          "label": "Delete table (empty lists)",
+          "workflow": "delete-table"
+        }
+      ],
+      "expected": "Keyspace picker: \"There are no keyspaces in this account.\" Then create keyspace k7_ks (New keyspace) and open Delete table, pick k7_ks: \"There are no tables in this keyspace.\" OK stays unavailable until a target is picked; nothing is sent."
+    },
+    {
+      "id": "DT-03",
+      "title": "Table already deleted (D9)",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "delete-table",
+      "target": {
+        "keyspaceId": "del_ks2",
+        "tableId": "del_t3"
+      },
+      "steps": "Open the form, press 'Delete elsewhere' next to del_t3 in the inspector (the az CLI step), then type del_t3 and press OK.",
+      "expected": "✅ The DELETE returns 404 and the panel treats it as done: info \"Table del_t3 was already deleted\"; the panel closes; no error banner."
+    },
+    {
+      "id": "DK-01",
+      "title": "Delete a keyspace that has tables",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "delete-keyspace",
+      "target": {
+        "keyspaceId": "del_ks"
+      },
+      "steps": "Type del_ksx and press OK (blocked), then type del_ks and press OK.",
+      "expected": "Title \"Delete Keyspace\", label \"Keyspace Id:\", prompt \"Confirm by typing the Keyspace id (name)\".\ndel_ksx: ⛔ Input Keyspace name \"del_ksx\" does not match the selected Keyspace \"del_ks\".\ndel_ks: ✅ DELETE …/cassandraKeyspaces/del_ks; the keyspace and its tables are gone. Explorer closes their tabs and refreshes the tree."
+    },
+    {
+      "id": "DK-02",
+      "title": "Feedback box (last table, last keyspace)",
+      "account": "K7",
+      "hosts": "both",
+      "seed": [
+        {
+          "id": "k7_ks",
+          "tables": [
+            {
+              "id": "k7_t",
+              "throughput": 400
+            }
+          ]
+        }
+      ],
+      "variants": [
+        {
+          "label": "Delete Table k7_t",
+          "workflow": "delete-table",
+          "target": {
+            "keyspaceId": "k7_ks",
+            "tableId": "k7_t"
+          },
+          "feedback": "testing the feedback box"
+        },
+        {
+          "label": "Delete Keyspace k7_ks",
+          "workflow": "delete-keyspace",
+          "target": {
+            "keyspaceId": "k7_ks"
+          },
+          "feedback": "testing the feedback box"
+        }
+      ],
+      "workflow": "delete-table",
+      "steps": "Type the id and 'testing the feedback box' in the feedback box. Between the two runs, Reset the card (it re-creates k7_t).",
+      "expected": "Both deletes show \"Help us improve Azure Cosmos DB!\" with \"What is the reason why you are deleting this table?\" (table) or \"…this Keyspace?\" (keyspace). ✅ Both deleted; the feedback travels with the delete telemetry.\nNegative check: with a second keyspace in K7, or with k7_ks given shared throughput, the table delete shows no feedback box."
+    },
+    {
+      "id": "DK-03",
+      "title": "Keyspace already deleted (D9)",
+      "account": "K1",
+      "hosts": "both",
+      "workflow": "delete-keyspace",
+      "target": {
+        "keyspaceId": "del_ks2"
+      },
+      "steps": "Open the form, press 'Delete elsewhere' next to del_ks2 in the inspector, then type del_ks2 and press OK.",
+      "expected": "✅ Info \"Keyspace del_ks2 was already deleted\"; the panel closes; no error."
+    },
+    {
+      "id": "RT-01",
+      "title": "Entra ID, default flags: request shape",
+      "account": "K1",
+      "hosts": "explorer",
+      "session": "E",
+      "variants": [
+        {
+          "label": "NK-01 (nk_ks01_rt)",
+          "workflow": "create-keyspace",
+          "keyspaceId": "nk_ks01_rt"
+        },
+        {
+          "label": "AT-01 (at_ks01_rt.users)",
+          "workflow": "create-table",
+          "keyspaceMode": "new",
+          "keyspaceId": "at_ks01_rt",
+          "tableId": "users"
+        },
+        {
+          "label": "DT-01 (del_ks.del_t1)",
+          "workflow": "delete-table",
+          "target": {
+            "keyspaceId": "del_ks",
+            "tableId": "del_t1"
+          }
+        }
+      ],
+      "workflow": "create-keyspace",
+      "expected": "Proxy POST: headers authorization: Bearer … (the ARM token), x-ms-client-session-id, Content-Type: application/json; no x-ms-entraid-token and no x-ms-encrypted-auth-token. Body: accountName, cassandraEndpoint = <acct>.cassandra.cosmos.azure.com (no https://, no :443/), resourceId = the full ARM id, query.\nNew Keyspace, reads and deletes: ARM only.\n[SC10] Run AT-04's values once with the flag off (old panel) and once on: URL, body and headers must match (jQuery vs fetch). Run AT-23's values both ways too: the error banner text must match."
+    },
+    {
+      "id": "RT-02",
+      "title": "Cassandra data-plane RBAC",
+      "account": "K1",
+      "hosts": "explorer",
+      "session": "E-RBAC",
+      "variants": [
+        {
+          "label": "AT-04 (rbac_t)",
+          "workflow": "create-table",
+          "keyspaceMode": "existing",
+          "keyspaceId": "dedicated_ks",
+          "tableId": "rbac_t",
+          "throughputMode": "autoscale",
+          "throughputValue": 1000
+        },
+        {
+          "label": "NK-01 (rbac_ks)",
+          "workflow": "create-keyspace",
+          "keyspaceId": "rbac_ks"
+        }
+      ],
+      "workflow": "create-table",
+      "expected": "The proxy POSTs also carry x-ms-entraid-token. [S] Record the proxy result twice: right after page load, and after toggling the RBAC setting off and on. CWF §11.5: the first-load token may have the document-endpoint audience. New Keyspace still goes over ARM: ✅."
+    },
+    {
+      "id": "RT-03",
+      "title": "Cassandra connection string [SC8]",
+      "account": "K1",
+      "hosts": "explorer",
+      "session": "E-CS",
+      "seed": [
+        {
+          "id": "cs_ks02",
+          "createdBy": "SDK"
+        }
+      ],
+      "variants": [
+        {
+          "label": "AT-04 (cs_t)",
+          "workflow": "create-table",
+          "keyspaceMode": "existing",
+          "keyspaceId": "dedicated_ks",
+          "tableId": "cs_t",
+          "throughputMode": "autoscale",
+          "throughputValue": 1000
+        },
+        {
+          "label": "AT-01 (cs_ks01.users)",
+          "workflow": "create-table",
+          "keyspaceMode": "new",
+          "keyspaceId": "cs_ks01",
+          "tableId": "users"
+        },
+        {
+          "label": "NK-01 (cs_ks02)",
+          "workflow": "create-keyspace",
+          "keyspaceId": "cs_ks02"
+        },
+        {
+          "label": "NK-05 (dedicated_ks)",
+          "workflow": "create-keyspace",
+          "keyspaceId": "dedicated_ks"
+        },
+        {
+          "label": "DT-01 on dedicated_ks.existing_tbl",
+          "workflow": "delete-table",
+          "target": {
+            "keyspaceId": "dedicated_ks",
+            "tableId": "existing_tbl"
+          }
+        },
+        {
+          "label": "DK-01 on cs_ks02",
+          "workflow": "delete-keyspace",
+          "target": {
+            "keyspaceId": "cs_ks02"
+          }
+        }
+      ],
+      "workflow": "create-table",
+      "steps": "The preset seeds cs_ks02 for the DK-01 run; delete it before the NK-01 run, or Reset in between.",
+      "expected": "Add Table: ✅ POST …/api/connectionstring/cassandra/createordelete with x-ms-encrypted-auth-token and authorization both set to the access token, and resourceId: \"\". The keyspace list comes from the SDK (each read preceded by an authorizationtokens call).\nNew Keyspace: SDK POST dbs to the document endpoint. [S] [SC8] Record whether a Cassandra account accepts it. Duplicate (dedicated_ks): a 409 maps to \"Create keyspace failed: keyspace with id dedicated_ks already exists\".\nDeletes: SDK DELETE. [S] [SC8]."
+    },
+    {
+      "id": "RT-04",
+      "title": "Entra ID with `enableSDKoperations`",
+      "account": "K1",
+      "hosts": "explorer",
+      "session": "E-SDK",
+      "variants": [
+        {
+          "label": "NK-01 (sdk_ks)",
+          "workflow": "create-keyspace",
+          "keyspaceId": "sdk_ks"
+        },
+        {
+          "label": "AT-04 (sdk_t)",
+          "workflow": "create-table",
+          "keyspaceMode": "existing",
+          "keyspaceId": "dedicated_ks",
+          "tableId": "sdk_t",
+          "throughputMode": "autoscale",
+          "throughputValue": 1000
+        },
+        {
+          "label": "DT-01 on dedicated_ks.existing_tbl",
+          "workflow": "delete-table",
+          "target": {
+            "keyspaceId": "dedicated_ks",
+            "tableId": "existing_tbl"
+          }
+        }
+      ],
+      "workflow": "create-keyspace",
+      "expected": "RBAC off (account keys): New Keyspace over the SDK with the key, no ARM PUT ([S]: SQL-wire keyspace create on a Cassandra account); Add Table unchanged (proxy) ✅; delete over the SDK ([S]).\nRBAC on (Entra data-plane token): New Keyspace ⛔ \"Creating keyspaces is not supported with Microsoft Entra ID data-plane authorization. Sign in with an account that has Azure Resource Manager access, or use account keys.\" Delete panel ⛔ \"Deleting keyspaces or tables is not supported with Microsoft Entra ID data-plane authorization. …\"; nothing is sent. Add Table still uses the proxy: [S]."
+    },
+    {
+      "id": "RT-05",
+      "title": "Data Explorer inside the Portal",
+      "account": "K1",
+      "hosts": "explorer",
+      "session": "E",
+      "variants": [
+        {
+          "label": "AT-01 (at_ks01_ep.users)",
+          "workflow": "create-table",
+          "keyspaceMode": "new",
+          "keyspaceId": "at_ks01_ep",
+          "tableId": "users"
+        },
+        {
+          "label": "NK-01 (nk_ks01_ep)",
+          "workflow": "create-keyspace",
+          "keyspaceId": "nk_ks01_ep"
+        },
+        {
+          "label": "DT-01 (del_ks.del_t1)",
+          "workflow": "delete-table",
+          "target": {
+            "keyspaceId": "del_ks",
+            "tableId": "del_t1"
+          }
+        }
+      ],
+      "workflow": "create-table",
+      "steps": "The mock cannot tell Data Explorer inside the Portal from Explorer: it uses session E with the same routes.",
+      "expected": "The new panels open (the Portal forwarded feature.enableResourceManager). Proxy URL = the Portal-supplied endpoint (prod https://cdb-ms-prod-cp.cosmos.azure.com). ✅"
+    },
+    {
+      "id": "PM-01",
+      "title": "Portal: New Keyspace and Add Table as Reader",
+      "account": "K1",
+      "hosts": "portal",
+      "failWrites": true,
+      "variants": [
+        {
+          "label": "NK-01 (pm_ks01)",
+          "workflow": "create-keyspace",
+          "keyspaceId": "pm_ks01"
+        },
+        {
+          "label": "AT-04 (pm_t01)",
+          "workflow": "create-table",
+          "keyspaceMode": "existing",
+          "keyspaceId": "dedicated_ks",
+          "tableId": "pm_t01",
+          "throughputMode": "autoscale",
+          "throughputValue": 1000
+        }
+      ],
+      "workflow": "create-keyspace",
+      "expected": "Reads work. Each PUT returns 403 (AuthorizationFailed); a readable banner shows the ARM message, and nothing is created. No hang."
+    },
+    {
+      "id": "PM-02",
+      "title": "Explorer: New Keyspace as Reader",
+      "account": "K1",
+      "hosts": "explorer",
+      "failWrites": true,
+      "workflow": "create-keyspace",
+      "keyspaceId": "pm_ks02",
+      "expected": "ARM PUT 403 → readable banner; nothing created."
+    },
+    {
+      "id": "PM-03",
+      "title": "Explorer: Add Table as Reader (proxy, Δ8)",
+      "account": "K1",
+      "hosts": "explorer",
+      "failWrites": true,
+      "workflow": "create-table",
+      "keyspaceMode": "existing",
+      "keyspaceId": "dedicated_ks",
+      "tableId": "pm_t03",
+      "throughputMode": "autoscale",
+      "throughputValue": 1000,
+      "expected": "[S] Add Table is authorized by the proxy on the data plane, not by Azure RBAC (CWF §13.2), so it may succeed for a Reader; record it. If the proxy returns 403: the banner shows the proxy message, the console logs CreateTableCassandra with status 403, and Explorer raises its ForbiddenError notification (in E-P the Portal shows it). The old panel never raised it (CWF §16.10)."
+    },
+    {
+      "id": "PM-04",
+      "title": "Delete as Reader",
+      "account": "K1",
+      "hosts": "both",
+      "failWrites": true,
+      "variants": [
+        {
+          "label": "DT-01 on dedicated_ks.existing_tbl",
+          "workflow": "delete-table",
+          "target": {
+            "keyspaceId": "dedicated_ks",
+            "tableId": "existing_tbl"
+          }
+        },
+        {
+          "label": "DK-01 on dedicated_ks",
+          "workflow": "delete-keyspace",
+          "target": {
+            "keyspaceId": "dedicated_ks"
+          }
+        }
+      ],
+      "workflow": "delete-table",
+      "expected": "⛔ (403) \"You do not have permission to delete this table. Deleting keyspaces and tables requires Azure Resource Manager access (for example, the DocumentDB Account Contributor or Cosmos DB Operator role). {ARM message}\" (keyspace: \"…delete this keyspace…\"). Nothing deleted; the panel stays open."
+    },
+    {
+      "id": "GT-01",
+      "title": "Explorer, flag off (regression)",
+      "account": "K1",
+      "hosts": "explorer",
+      "workflow": "create-keyspace",
+      "notSimulated": "Feature gating is decided by the hosts; run it in Data Explorer.",
+      "expected": "The old panels open: Fluent v8 controls, native radio buttons, no \"Loading\" spinner; New Table from a keyspace node opens on \"Create new\". ✅ They still work as before (CWF §6)."
+    },
+    {
+      "id": "GT-02",
+      "title": "Explorer, flag on, other APIs",
+      "account": "K1",
+      "hosts": "explorer",
+      "workflow": "create-keyspace",
+      "notSimulated": "Feature gating is decided by the hosts; run it in Data Explorer.",
+      "expected": "NoSQL: the NoSQL resource-manager panels. Mongo / Gremlin / Table: the old panels. No Cassandra panel appears on any of them."
+    },
+    {
+      "id": "GT-03",
+      "title": "Portal menu",
+      "account": "K1",
+      "hosts": "portal",
+      "workflow": "create-keyspace",
+      "notSimulated": "The resource menu belongs to the Portal; run it in the side-loaded Portal.",
+      "expected": "Flag off: no \"Manage keyspaces / tables (preview)\". Flag on, NoSQL account: only \"Manage databases / containers (preview)\". Flag on, K1: \"Manage keyspaces / tables (preview)\" is the last item of its group. Record the group heading (plan §13.1 [Obs]). The item opens the wrapper with four buttons."
+    }
+  ]
+}

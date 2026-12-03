@@ -164,6 +164,12 @@ async function getAccountRequestDimension(
             hours.set(timestamp, counts);
         }
     }
+    for (const hour of incompleteHours) {
+        if (!hours.has(hour)) {
+            hours.set(hour, new Map());
+        }
+    }
+
     return [...hours]
         .sort(([a], [b]) => a - b)
         .map(([hourStart, counts]) => ({

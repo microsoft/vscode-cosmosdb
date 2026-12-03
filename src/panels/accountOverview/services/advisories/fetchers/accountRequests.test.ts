@@ -120,6 +120,48 @@ describe('account request metric collection', () => {
         ]);
     });
 
+    it('keeps a fully conflicted hour in coverage without inventing counts or grading it', async () => {
+        const previous = '2026-11-09T10:00:00.000Z';
+        const client = mockClient({
+            TotalRequests: {
+                value: [
+                    {
+                        name: { value: 'TotalRequests' },
+                        timeseries: [
+                            { ...series('StatusCode', '429', 120), data: [{ timeStamp: previous, count: 120 }] },
+                            { ...series('StatusCode', '429', 200), data: [{ timeStamp: previous, count: 200 }] },
+                            series('StatusCode', '200', 1000),
+                        ],
+                    },
+                ],
+            },
+        });
+        const hours = await getServerlessRequestCounts(client, 'account', 'db', 'items', now);
+        const report = analyzeDerivedAdvisories(
+            {
+                weeklyRuPercents: [],
+                hasManualThroughput: false,
+                partitions: [],
+                storage: [],
+                indexing: [],
+                serverlessThrottling: [{ databaseId: 'db', containerId: 'items', hours, observationEnd: now }],
+            },
+            DEFAULT_ADVISORY_THRESHOLDS,
+        );
+
+        expect(hours).toEqual([
+            { hourStart: Date.parse(previous), counts: {}, incomplete: true },
+            { hourStart: Date.parse(timeStamp), counts: { 200: 1000 } },
+        ]);
+        expect(report.advisories).toEqual([]);
+        expect(report.observations ?? []).toEqual([]);
+        expect(report.detectorCoverage.find(({ rule }) => rule === 'ServerlessThrottling')).toMatchObject({
+            status: 'partial',
+            evaluatedCount: 1,
+            insufficientDataCount: 1,
+        });
+    });
+
     it('uses the same observation for the 429-only operation split', async () => {
         const client = mockClient({
             TotalRequests: {
@@ -171,7 +213,9 @@ describe('account request metric collection', () => {
                 ],
             },
         });
-        expect(await getAccountRequestStatusCounts(client, 'account', now)).toEqual([]);
+        expect(await getAccountRequestStatusCounts(client, 'account', now)).toEqual([
+            { hourStart: Date.parse(timeStamp), counts: {}, incomplete: true },
+        ]);
         expect(await getAccountRequestStatusCounts(mockClient({}), 'account', now)).toEqual([]);
     });
 

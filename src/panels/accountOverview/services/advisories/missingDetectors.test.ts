@@ -13,7 +13,7 @@ import { paidContinuousBackupDetector } from './detectors/PaidContinuousBackupDe
 import { perRegionAutoscaleCandidateDetector } from './detectors/PerRegionAutoscaleCandidateDetector';
 import { reservedCapacityCandidateDetector } from './detectors/ReservedCapacityCandidateDetector';
 import { throttlingByOperationDetector } from './detectors/ThrottlingByOperationDetector';
-import { computeDerivedAdvisories } from './engine';
+import { analyzeDerivedAdvisories, computeDerivedAdvisories } from './engine';
 import { DETECTORS } from './registry';
 
 const config: AccountConfigInput = {
@@ -65,18 +65,19 @@ describe('native DX-019 paid continuous retention', () => {
         expect(configurationFailures(input).some((failure) => failure.rule === 'PaidContinuousBackup')).toBe(missing);
     });
 
-    it.each<[string | undefined, string | undefined]>([
-        ['Continuous30Days', 'Medium'],
-        ['cOnTiNuOuS35DaYs', 'Medium'],
-        ['Continuous7Days', undefined],
-        ['Unknown', undefined],
-        [undefined, undefined],
-    ])('evaluates tier %s without inventing a paid tier', (continuousTier, severity) => {
-        const result = paidContinuousBackupDetector.evaluate({
+    it.each<[string | undefined, boolean]>([
+        ['Continuous30Days', true],
+        ['cOnTiNuOuS35DaYs', true],
+        ['Continuous7Days', false],
+        ['Unknown', false],
+        [undefined, false],
+    ])('only reviews verified paid tiers, without grading %s', (continuousTier, review) => {
+        const result = paidContinuousBackupDetector.evaluateResult({
             ...config,
             backupPolicy: { type: 'Continuous', continuousTier },
         });
-        expect(result?.severity).toBe(severity);
+        expect(result.advisory).toBeUndefined();
+        expect(Boolean(result.observation)).toBe(review);
     });
 
     it.each([
@@ -86,24 +87,43 @@ describe('native DX-019 paid continuous retention', () => {
         { backupPolicy: { type: 'Periodic', continuousTier: 'Continuous30Days' } },
         { backupPolicy: undefined },
     ])('does not infer non-production paid retention: %j', (overrides) => {
-        expect(paidContinuousBackupDetector.evaluate({ ...config, ...overrides })).toBeUndefined();
+        expect(paidContinuousBackupDetector.evaluateResult({ ...config, ...overrides }).observation).toBeUndefined();
     });
 
     it('keeps retention review separate from a savings estimate or disabling PITR', () => {
-        const result = paidContinuousBackupDetector.evaluate(config);
-        expect(result).toMatchObject({
-            severity: 'Medium',
-            agentKitRule: null,
-            actionEligibility: 'requiresValidation',
-            evidence: { continuousTier: 'continuous30days', inferredEnvironment: 'dev' },
-        });
-        expect(result?.suggestedAction).toContain('Older restore points would be lost');
-        expect(result?.suggestedAction).toContain('Do not revert to periodic');
-        expect(result?.evidence).not.toHaveProperty('savings');
+        const result = paidContinuousBackupDetector.evaluateResult(config);
+        expect(result.advisory).toBeUndefined();
+        expect(result.observation?.description).toContain('Older restore points would be lost');
+        expect(result.observation?.description).toContain('Do not switch to periodic backup');
+        expect(result.observation?.backupStorageEstimate).toBeUndefined();
     });
 });
 
 describe('native DX-020 non-429 errors', () => {
+    it('grades service responses in their own hour and reports lookup misses separately', () => {
+        const hourStart = Date.UTC(2026, 11, 1, 10);
+        const result = analyzeDerivedAdvisories(
+            {
+                weeklyRuPercents: [],
+                hasManualThroughput: false,
+                partitions: [],
+                storage: [],
+                indexing: [],
+                accountResponseHours: [
+                    { hourStart, counts: { 200: 590, 404: 400, 503: 10 } },
+                    { hourStart: hourStart + 3_600_000, counts: { 200: 1_000_000 } },
+                ],
+            },
+            DEFAULT_ADVISORY_THRESHOLDS,
+        );
+        expect(result.advisories.filter(({ rule }) => rule === 'NonThrottlingErrors')).toMatchObject([
+            { severity: 'Low', agentKitRule: null, evidence: { totalRequests: 1_000, serviceErrors: 10 } },
+        ]);
+        const details = result.observations?.find(({ rule }) => rule === 'NonThrottlingErrors')?.description;
+        expect(details).toMatch(/HTTP 404: 400 \(40\.00%\)/);
+        expect(details).toMatch(/HTTP 503: 10 \(1\.00%\)/);
+    });
+
     it.each<[number, string | undefined]>([
         [9, undefined],
         [10, 'Low'],
@@ -117,12 +137,11 @@ describe('native DX-020 non-429 errors', () => {
     });
 
     it('includes 429s in the denominator but not the hard-error numerator', () => {
-        const result = nonThrottlingErrorsDetector.evaluate({ statusCounts: { 200: 590, 429: 400, 404: 10 } });
+        const result = nonThrottlingErrorsDetector.evaluate({ statusCounts: { 200: 580, 429: 400, 404: 10, 503: 10 } });
         expect(result?.evidence).toMatchObject({
             totalRequests: 1000,
-            totalErrors: 10,
+            serviceErrors: 10,
             errorRatePercent: 1,
-            status404RatePercent: 1,
         });
         expect(nonThrottlingErrorsDetector.evaluate({ statusCounts: { 200: 600, 429: 400 } })).toBeUndefined();
     });
@@ -138,18 +157,13 @@ describe('native DX-020 non-429 errors', () => {
         expect(nonThrottlingErrorsDetector.evaluate({ statusCounts })).toBeUndefined();
     });
 
-    it.each<[number, string | null, string]>([
-        [404, 'sdk-conditional-create-etag', 'Only if code or traces confirm'],
-        [409, 'sdk-conditional-create-etag', 'Upsert can overwrite'],
-        [412, 'sdk-etag-concurrency', 'expected concurrency protection'],
-        [401, null, 'Increasing throughput is not a general remedy'],
-        [403, null, 'do not identify a missing role'],
-        [500, null, '5xx can be service-side'],
-    ])('uses only conditional guidance for dominant %s', (status, agentKitRule, action) => {
-        const result = nonThrottlingErrorsDetector.evaluate({ statusCounts: { 200: 900, [status]: 100 } });
-        expect(result).toMatchObject({ agentKitRule, evidence: { dominantStatus: status } });
-        expect(result?.suggestedAction).toContain(action);
-        expect(result?.rationale).toContain('do not identify an application, container, operation or item');
+    it.each([401, 403, 404, 409, 412])('keeps HTTP %s descriptive without proposing a fix', (status) => {
+        const result = nonThrottlingErrorsDetector.evaluateResult(
+            { statusCounts: { 200: 900, [status]: 100 } },
+            Date.UTC(2026, 11, 1, 10),
+        );
+        expect(result.advisory).toBeUndefined();
+        expect(result.observation?.description).toContain(`HTTP ${status}: 100 (10.00%)`);
     });
 
     it('does not select a minority mapped error over a dominant service failure', () => {
@@ -166,81 +180,44 @@ describe('native DX-020 non-429 errors', () => {
 });
 
 describe('native DX-021 throttled operation investigation', () => {
-    it.each<[number, string | undefined]>([
-        [99, undefined],
-        [100, 'Low'],
-        [499, 'Low'],
-        [500, 'Medium'],
-        [1999, 'Medium'],
-        [2000, 'High'],
-    ])('grades %s throttles in 10,000 requests', (throttles, severity) => {
-        const result = throttlingByOperationDetector.evaluate({
-            statusCounts: { 200: 10_000 - throttles, 429: throttles },
-            throttledOperationCounts: { Create: throttles },
+    it('reports the hour with the most HTTP 429s first and never issues a graded finding', () => {
+        const [headline, other] = throttlingByOperationDetector.evaluateHours(
+            [
+                { hourStart: 0, counts: { 200: 4, 429: 1 } },
+                { hourStart: 3_600_000, counts: { 200: 1995, 429: 5 } },
+            ],
+            [
+                { hourStart: 0, counts: { Query: 1 } },
+                { hourStart: 3_600_000, counts: { Read: 2, Create: 3 } },
+            ],
+        );
+        expect(headline.advisory).toBeUndefined();
+        expect(headline.observation?.throttling).toMatchObject({
+            totalThrottled: 5,
+            throttleRatePercent: 0.25,
+            operationShares: [
+                { operation: 'Create', count: 3, percent: 60 },
+                { operation: 'Read', count: 2, percent: 40 },
+            ],
         });
-        expect(result?.severity).toBe(severity);
-    });
-
-    it.each([
-        ['Create', 'write', 'sdk-ingestion-rate-control'],
-        ['ExecuteBatch', 'write', 'sdk-ingestion-rate-control'],
-        [' head ', 'read', 'partition-avoid-hotspots'],
-        ['Read', 'read', 'partition-avoid-hotspots'],
-        ['ReadFeed', 'query', 'query-avoid-cross-partition'],
-        ['QueryPlan', 'query', 'query-avoid-cross-partition'],
-        ['ExecuteStoredProcedure', 'execute', 'monitoring-ru-consumption'],
-        ['ExecuteJavaScript', 'execute', 'monitoring-ru-consumption'],
-        ['NewOperation', 'other', 'monitoring-throttling'],
-        ['constructor', 'other', 'monitoring-throttling'],
-    ])('classifies %s without claiming root cause', (operation, category, agentKitRule) => {
-        const result = throttlingByOperationDetector.evaluate({
-            statusCounts: { 200: 900, 429: 100 },
-            throttledOperationCounts: { [operation]: 100 },
+        expect(other.observation?.throttling).toMatchObject({
+            totalThrottled: 1,
+            operationShares: [{ operation: 'Query', count: 1, percent: 100 }],
         });
-        expect(result).toMatchObject({
-            agentKitRule,
-            evidence: { dominantCategory: category, dominantSharePercent: 100 },
-        });
-        expect(result?.rationale).toContain('does not prove a root cause');
-    });
-
-    it('selects the dominant individual operation, not the combined category', () => {
-        const result = throttlingByOperationDetector.evaluate({
-            statusCounts: { 200: 8700, 429: 1300 },
-            throttledOperationCounts: { Create: 400, Upsert: 400, Read: 500, invalid: NaN, zero: 0 },
-        });
-        expect(result).toMatchObject({
-            agentKitRule: 'partition-avoid-hotspots',
-            evidence: { dominantOperation: 'Read', dominantCategory: 'read' },
-        });
-        expect(result?.evidence?.writeSharePercent).toBeCloseTo((800 / 1300) * 100);
-        expect(result?.evidence?.readSharePercent).toBeCloseTo((500 / 1300) * 100);
-    });
-
-    it.each<{ counts: Record<string, number> | undefined }>([
-        { counts: undefined },
-        { counts: {} },
-        { counts: { Create: 0 } },
-        { counts: { Create: NaN } },
-        { counts: { ' ': 100 } },
-    ])('does not invent an operation breakdown: %j', ({ counts: throttledOperationCounts }) => {
-        expect(
-            throttlingByOperationDetector.evaluate({
-                statusCounts: { 200: 800, 429: 200 },
-                throttledOperationCounts,
-            }),
-        ).toBeUndefined();
     });
 
     it.each<Record<string, number> | undefined>([undefined, {}, { Query: 50 }, { Query: 200 }])(
         'preserves 429s without partial attribution: %j',
         (counts) => {
-            const result = throttlingByOperationDetector.evaluateResult({
-                statusCounts: { 200: 900, 429: 100 },
-                throttledOperationCounts: counts,
-            });
+            const result = throttlingByOperationDetector.evaluateResult(
+                {
+                    statusCounts: { 200: 900, 429: 100 },
+                    throttledOperationCounts: counts,
+                },
+                0,
+            );
 
-            expect(result).toEqual({
+            expect(result).toMatchObject({
                 rootCause: 'insufficient_data',
                 observations: { totalRequests: 1000, totalThrottled: 100, throttleRatePercent: 10 },
                 abstentionReason: !counts?.Query
@@ -250,56 +227,51 @@ describe('native DX-021 throttled operation investigation', () => {
                       : 'inconsistent_operation_breakdown',
                 attributedThrottled: counts?.Query ?? 0,
             });
+            expect(result.observation?.throttling?.operationShares).toBeUndefined();
         },
     );
-
-    it('reports measured throttling below the 1% alert gate', () => {
-        expect(throttlingByOperationDetector.evaluateResult({ statusCounts: { 200: 9901, 429: 99 } })).toEqual({
-            rootCause: 'below_throttle_threshold',
-            observations: { totalRequests: 10_000, totalThrottled: 99, throttleRatePercent: 0.99 },
-        });
-    });
-
-    it('requires 1,000 requests and escapes literal operation markup', () => {
-        expect(
-            throttlingByOperationDetector.evaluate({
-                statusCounts: { 200: 899, 429: 100 },
-                throttledOperationCounts: { Create: 100 },
-            }),
-        ).toBeUndefined();
-        const result = throttlingByOperationDetector.evaluate({
-            statusCounts: { 200: 900, 429: 100 },
-            throttledOperationCounts: { 'op`name': 100 },
-        });
-        expect(result?.rationale).toContain('op\\`name');
-    });
 });
 
 describe('native DX-022 and DX-023 configuration reviews', () => {
     it.each([
-        { regions: 0, serverless: true, enabled: undefined, rootCause: 'serverless', missing: false },
-        { regions: 1, serverless: false, enabled: undefined, rootCause: 'single_region', missing: false },
-        { regions: 1, serverless: undefined, enabled: undefined, rootCause: 'unknown', missing: false },
-        { regions: 2, serverless: undefined, enabled: false, rootCause: 'unknown', missing: true },
-        { regions: 2, serverless: false, enabled: undefined, rootCause: 'unknown', missing: true },
-        { regions: 2, serverless: false, enabled: true, rootCause: 'already_enabled', missing: false },
-        { regions: 2, serverless: false, enabled: false, rootCause: 'prpa_candidate', missing: false },
-        { regions: 0, serverless: false, enabled: true, rootCause: 'unknown', missing: true },
-        { regions: 1.5, serverless: false, enabled: false, rootCause: 'unknown', missing: true },
-        { regions: NaN, serverless: false, enabled: false, rootCause: 'unknown', missing: true },
+        { regions: 0, serverless: true, enabled: undefined, offer: undefined, rootCause: 'serverless', missing: false },
+        { regions: 1, serverless: false, enabled: false, offer: true, rootCause: 'prpa_candidate', missing: false },
+        { regions: 4, serverless: false, enabled: false, offer: true, rootCause: 'prpa_candidate', missing: false },
+        {
+            regions: 2,
+            serverless: false,
+            enabled: false,
+            offer: false,
+            rootCause: 'no_autoscale_offers',
+            missing: false,
+        },
+        { regions: 2, serverless: false, enabled: false, offer: undefined, rootCause: 'unknown', missing: true },
+        { regions: 2, serverless: false, enabled: undefined, offer: true, rootCause: 'unknown', missing: true },
+        {
+            regions: 2,
+            serverless: false,
+            enabled: true,
+            offer: undefined,
+            rootCause: 'already_enabled',
+            missing: false,
+        },
+        { regions: 2, serverless: undefined, enabled: false, offer: true, rootCause: 'unknown', missing: true },
     ])(
-        'preserves regional classification and coverage for %j',
-        ({ regions, serverless, enabled, rootCause, missing }) => {
+        'requires a verified autoscale offer and disabled dynamic scaling for %j',
+        ({ regions, serverless, enabled, offer, rootCause, missing }) => {
             const input = {
                 ...config,
                 regionCount: regions,
                 isServerless: serverless,
                 perRegionPerPartitionAutoscaleEnabled: enabled,
             };
-            expect(perRegionAutoscaleCandidateDetector.evaluateResult(input).rootCause).toBe(rootCause);
-            expect(configurationFailures(input).some((failure) => failure.rule === 'PerRegionAutoscaleCandidate')).toBe(
-                missing,
-            );
+            const result = perRegionAutoscaleCandidateDetector.evaluateResult(input, offer);
+            expect(result.rootCause).toBe(rootCause);
+            expect(result.advisory?.severity).toBe(rootCause === 'prpa_candidate' ? 'High' : undefined);
+            expect(result.advisory?.costEstimate).toBeUndefined();
+            expect(
+                configurationFailures(input, offer).some((failure) => failure.rule === 'PerRegionAutoscaleCandidate'),
+            ).toBe(missing);
         },
     );
 
@@ -310,40 +282,20 @@ describe('native DX-022 and DX-023 configuration reviews', () => {
         ]);
     });
 
-    it.each<[number, boolean | undefined, boolean | undefined, string | undefined]>([
-        [1, false, false, undefined],
-        [2, false, false, 'Low'],
-        [3, false, false, 'Low'],
-        [2, true, false, undefined],
-        [2, false, true, undefined],
-        [2, false, undefined, undefined],
-        [0, false, false, undefined],
-        [NaN, false, false, undefined],
-        [1.5, false, false, undefined],
-        [2, undefined, false, undefined],
-    ])('evaluates regions=%s, serverless=%s, feature=%s', (regionCount, isServerless, enabled, severity) => {
-        expect(
-            perRegionAutoscaleCandidateDetector.evaluate({
-                ...config,
-                regionCount,
-                isServerless,
-                perRegionPerPartitionAutoscaleEnabled: enabled,
-            })?.severity,
-        ).toBe(severity);
-    });
-
-    it.each<[number | undefined, string | undefined]>([
-        [undefined, undefined],
-        [NaN, undefined],
-        [Infinity, undefined],
-        [-1, undefined],
-        [2999, undefined],
-        [3000, 'Low'],
-        [250_000, 'Low'],
-    ])('keeps baseline %s unknown/below-threshold or constant Low', (baseline, severity) => {
-        expect(reservedCapacityCandidateDetector.evaluate(baseline, false)?.severity).toBe(severity);
-        expect(reservedCapacityCandidateDetector.evaluate(baseline, true)).toBeUndefined();
-        expect(reservedCapacityCandidateDetector.evaluate(baseline, undefined)).toBeUndefined();
+    it.each([
+        { baseline: undefined, review: false },
+        { baseline: NaN, review: false },
+        { baseline: Infinity, review: false },
+        { baseline: -1, review: false },
+        { baseline: 400, review: true },
+        { baseline: 3000, review: true },
+        { baseline: 250_000, review: true },
+    ])('keeps reservation reviews ungraded for $baseline configured RU/s', ({ baseline, review }) => {
+        const result = reservedCapacityCandidateDetector.evaluateResult(baseline, false);
+        expect(result.advisory).toBeUndefined();
+        expect(result.observation?.description.includes('Cost Management') ?? false).toBe(review);
+        expect(reservedCapacityCandidateDetector.evaluateResult(baseline, true).observation).toBeUndefined();
+        expect(reservedCapacityCandidateDetector.evaluateResult(baseline, undefined).observation).toBeUndefined();
     });
 
     it('reports missing configuration without treating missing feature state as off', () => {
@@ -357,13 +309,12 @@ describe('native DX-022 and DX-023 configuration reviews', () => {
             { rule: 'PaidContinuousBackup', reason: 'noData' },
             { rule: 'PerRegionAutoscaleCandidate', reason: 'noData' },
         ]);
-        expect(configurationFailures(config)).toEqual([]);
+        expect(configurationFailures(config, true)).toEqual([]);
         expect(
-            configurationFailures({
-                ...config,
-                accountName: 'account-prod',
-                backupPolicy: { type: 'Continuous' },
-            }),
+            configurationFailures(
+                { ...config, accountName: 'account-prod', backupPolicy: { type: 'Continuous' } },
+                false,
+            ),
         ).toEqual([]);
     });
 
@@ -378,20 +329,16 @@ describe('native DX-022 and DX-023 configuration reviews', () => {
                 storage: [],
                 indexing: [],
                 accountConfig: config,
+                hasVerifiedAutoscaleOffer: true,
                 scopeProvisionedRuTotal: 5000,
-                accountRequests: {
-                    statusCounts: { 200: 800, 404: 100, 429: 100 },
-                    throttledOperationCounts: { Create: 100 },
-                },
+                accountResponseHours: [{ hourStart: 0, counts: { 200: 700, 500: 100, 404: 100, 429: 100 } }],
+                accountThrottledOperationHours: [{ hourStart: 0, counts: { Create: 100 } }],
             },
             DEFAULT_ADVISORY_THRESHOLDS,
         );
         expect(results.map((result) => result.rule).sort()).toEqual([
             'NonThrottlingErrors',
-            'PaidContinuousBackup',
             'PerRegionAutoscaleCandidate',
-            'ReservedCapacityCandidate',
-            'ThrottlingByOperation',
         ]);
         expect(results.every((result) => result.scope === undefined && result.rationale.length <= 500)).toBe(true);
     });

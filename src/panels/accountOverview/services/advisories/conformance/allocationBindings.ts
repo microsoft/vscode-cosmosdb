@@ -26,12 +26,18 @@ export async function evaluateAllocationCase(world: World, detector: string): Pr
             { resource: { throughput: 4000 } },
             { dedicated: { resource: { throughput: 1000 } }, ...(mixed.unresolved && { unknown: {} }) },
         );
-        world.advisory = world.collected.advisories.find((finding) => finding.rule === 'MultiRegionWriteAntipattern');
-        assert.ok(world.advisory, 'The configuration finding must survive offer acquisition.');
-        const configuredRu = world.advisory.evidence?.configuredPerRegionRu;
-        assert.ok(configuredRu === undefined || typeof configuredRu === 'number');
-        world.result = multiRegionWriteAntipatternDetector.evaluateResult(world.account, configuredRu);
-        assert.deepEqual(world.advisory, world.result.advisory);
+        const review = world.collected.observations?.find((item) => item.rule === 'MultiRegionWriteAntipattern');
+        assert.ok(review, 'The configuration review must survive offer acquisition.');
+        assert.equal(
+            world.collected.advisories.some((item) => item.rule === 'MultiRegionWriteAntipattern'),
+            false,
+        );
+        world.result = multiRegionWriteAntipatternDetector.evaluateResult(
+            world.account,
+            review.regionalCapacity?.configuredPerRegionRu,
+        );
+        assert.equal(world.result.observations?.regionalCapacityQuantified, !mixed.unresolved);
+        assert.deepEqual(review, world.result.observation);
         return true;
     }
 
@@ -48,9 +54,10 @@ export async function evaluateAllocationCase(world: World, detector: string): Pr
             metricFilters.push(options?.filter);
             return metricResponse(name, [Array<number>(input.samples).fill(input.peaks[0])]);
         });
-        assert.deepEqual(metricFilters, [
-            "CollectionName eq 'dedicated' and DatabaseName eq 'db' and PhysicalPartitionId eq '*'",
-        ]);
+        assert.deepEqual(
+            [...new Set(metricFilters)],
+            ["CollectionName eq 'dedicated' and DatabaseName eq 'db' and PhysicalPartitionId eq '*'"],
+        );
         assert.ok(
             world.collected.metricSource.failures.some(
                 (failure) =>
@@ -84,6 +91,20 @@ export async function evaluateAllocationCase(world: World, detector: string): Pr
 }
 
 export const allocationBindings: readonly Binding[] = [
+    {
+        type: 'Outcome',
+        pattern: /^no recoverable capacity is reported$/,
+        execute(world) {
+            assert.ok(mixedAutoscale.has(world));
+            assert.ok(world.collected);
+            assert.equal(
+                world.collected.advisories.some(
+                    (item) => item.rule === 'AutoscaleMaxOverProvisioned' && item.scope === 'db',
+                ),
+                false,
+            );
+        },
+    },
     {
         type: 'Context',
         pattern: /^the shared members are batch and api, with a dedicated sibling$/,
@@ -122,6 +143,14 @@ export const allocationBindings: readonly Binding[] = [
         execute(world) {
             assert.equal(observed(world, 'clientWriteFailover'), 'not_assessed');
             assert.equal(world.advisory?.evidence?.clientWriteFailover, 'not_assessed');
+        },
+    },
+    {
+        type: 'Outcome',
+        pattern:
+            /^the recommendation says to disable multi-region writes before adding another region and explains the billing risk$/,
+        execute(world) {
+            assert.match(world.advisory?.suggestedAction ?? '', /disable them before adding another region.+billing/i);
         },
     },
     {

@@ -11,18 +11,19 @@ import {
     type InventoryThroughputOffer,
     type ThroughputMode,
 } from '../inventory';
-import { getPartitionStorageSeries, type PartitionStorageResult } from '../partitionHealth';
 import { captureReadDiagnostics, readRequest } from '../readDiagnostics';
 import { getContainerCreatedAt, getKnownResourceAgeDays, getSystemCreatedAt } from '../resourceAge';
-import { getRuTrends, getThrottleRate } from '../ruTrends';
-import { classifyUnavailable, containerKey } from '../shared';
+import { classifyUnavailable, containerKey, parseMonitorTimestamp } from '../shared';
+import { DAY } from '../units';
 import { configurationFailures, offerScope } from './core/helpers';
+import { type ModeComparison } from './core/modeComparison';
 import { summarizeRequestStatuses } from './core/requestMetrics';
 import { DIAGNOSTIC_POLICY } from './core/thresholds';
+import { throughputHistory, type HourlyThroughputHistory } from './core/throughputHistory';
 import {
     type AccountConfigInput,
     type ContainerStorageInput,
-    type AccountRequestMetricsInput,
+    type ContainerStorageHistory,
     type CrossPartitionInput,
     type ConsistencyReadRuInput,
     type CostFailureKind,
@@ -30,37 +31,43 @@ import {
     type DerivedAdvisory,
     type DerivedAdvisoryRule,
     type DerivedAdvisoryThresholds,
+    type DerivedObservation,
     type DetectorCoverage,
     type IdleContainerInput,
     type IndexingUsageInput,
     type LogsSourceStatus,
+    type LogicalStorageEvidence,
+    type LogicalStorageSample,
     type MetricSourceStatus,
     type ScopedCapacityThrottling,
     type PartitionMergeInput,
     type PartitionSaturationInput,
-    type ServerlessCandidateInput,
     type ServerlessThrottlingInput,
     type SharedThroughputInput,
     type UncontrolledIngestionInput,
-    type UnattributedThrottlingObservation,
 } from './core/types';
 import { enrichAdvisoryCosts } from './costEstimates';
 import { completeDetectorCoverage } from './coverage';
 import { expensiveConsistencyDetector } from './detectors/ExpensiveConsistencyDetector';
 import { throttlingByOperationDetector } from './detectors/ThrottlingByOperationDetector';
 import { analyzeDerivedAdvisories } from './engine';
-import { classifyCostFailure, type CostContext } from './fetchers/costManagement';
+import { classifyCostFailure, MULTI_WRITE_METER, throughputMeter, type CostContext } from './fetchers/costManagement';
+import { getAdvisoryLogExports } from './fetchers/diagnosticSettings';
 import {
     getIndexingBatch,
     indexingGroups,
     INDEXING_METRICS,
     INDEXING_RECOVERY_LIMIT,
+    latestPairedIndexingSizes,
     validIndexingIdentity,
 } from './fetchers/indexingBatch';
 import {
     fetchConsistencyReadRu,
     fetchCrossPartitionShapes,
+    fetchIngestionIntervals,
+    fetchLogicalStorage,
     fetchSharedThroughputTraffic,
+    fetchSharedTrafficIntervals,
     fetchUncontrolledIngestion,
     logWindow,
     probeCdbLogs,
@@ -71,17 +78,26 @@ import {
 } from './fetchers/logs';
 import { type LogsDiagnostic, type LogsDiagnosticReporter } from './fetchers/logsDiagnostics';
 import {
-    getAccountConsumedRuShape,
     getAccountRequestStatusCounts,
     getAutoscaleUtilization,
-    getContainerIdlePeak,
+    getContainerIdleEvidence,
     getContainerIndexingMetric,
     getContainerIndexingUsage,
     getContainerMergeStoragePeak,
     getContainerPartitionCount,
+    getContainerStorageHistory,
+    getOfferRequestHours,
+    getServerlessRequestCounts,
     getThrottledOperationCounts,
+    readOfferHourlyHistory,
 } from './fetchers/metrics';
 import { getRegionalPartitionEvidence, partitionCoverage } from './fetchers/partitionEvidence';
+import {
+    compareServerlessPrices,
+    readServerlessConsumption,
+    serverlessEligibility,
+    type ServerlessEconomics,
+} from './fetchers/serverlessEconomics';
 
 // ─── Server-side orchestration ──────────────────────────────────────────────────
 
@@ -90,11 +106,8 @@ const AGE_GATED_RULES: readonly DerivedAdvisoryRule[] = [
     'OverProvisioning',
     'AutoscaleCandidate',
     'IdleContainer',
-    'SustainedThrottlingInRegion',
-    'HotPartitionRisk',
     'AutoscaleMaxOverProvisioned',
     'AutoscaleToManualCandidate',
-    'StorageSkewRisk',
 ];
 
 const INVENTORY_DEPENDENT_RULES: readonly DerivedAdvisoryRule[] = [
@@ -154,8 +167,8 @@ export interface CollectedDerivedAdvisories {
     metricSource: MetricSourceStatus;
     costSource?: CostSourceStatus;
     detectorCoverage: DetectorCoverage[];
-    throttlingObservation?: UnattributedThrottlingObservation;
     capacityThrottling?: ScopedCapacityThrottling[];
+    observations?: DerivedObservation[];
 }
 
 /** The Tier-2 inputs gathered from Log Analytics plus the coverage status the card surfaces. */
@@ -206,6 +219,34 @@ async function capture<T>(
     return { ...captured.result, failures: captured.diagnostics.map(({ reason }) => reason) };
 }
 
+async function collectLogicalStorage(
+    enabled: boolean | undefined,
+    accountId: string,
+    now: number,
+    logs: LogsQueryExecutor | undefined,
+    onDiagnostic?: LogsDiagnosticReporter,
+): Promise<(databaseId: string, containerId: string) => LogicalStorageEvidence> {
+    if (enabled === undefined) {
+        return () => ({ state: 'unknown' });
+    }
+    if (!enabled) {
+        return () => ({ state: 'disabled' });
+    }
+    if (!logs) {
+        return () => ({ state: 'unavailable' });
+    }
+    const { value: samples } = await capture<ReadonlyMap<string, LogicalStorageSample>>(() =>
+        fetchLogicalStorage(logs, accountId, now, onDiagnostic),
+    );
+    if (!samples) {
+        return () => ({ state: 'unavailable' });
+    }
+    return (databaseId, containerId) => {
+        const sample = samples.get(containerKey(databaseId, containerId));
+        return sample ? { state: 'sample', sample, observationEnd: now } : { state: 'noSamples' };
+    };
+}
+
 function isDedicatedContainerOffer(row: InventoryContainerRow): boolean {
     return row.offerLevel === 'container' && row.throughputRU !== undefined && row.throughputRU > 0;
 }
@@ -220,17 +261,6 @@ function scopeOf(row: { databaseId: string; containerId?: string }): string {
 
 function rowAgeDays(row: InventoryContainerRow, accountCreatedAt: string | undefined, now: number): number | undefined {
     return getKnownResourceAgeDays(row.resourceCreatedAt ?? row.offerCreatedAt, accountCreatedAt, now);
-}
-
-function lookupRowAgeDays(
-    rowsByScope: ReadonlyMap<string, InventoryContainerRow>,
-    databaseId: string,
-    containerId: string,
-    accountCreatedAt: string | undefined,
-    now: number,
-): number | undefined {
-    const row = rowsByScope.get(containerKey(databaseId, containerId));
-    return row ? rowAgeDays(row, accountCreatedAt, now) : undefined;
 }
 
 /**
@@ -255,7 +285,73 @@ export async function collectDerivedAdvisories(
 
     const now = Date.now();
     const effectiveAccountConfig = accountConfig && { ...accountConfig, isServerless };
-    const metricFailures = configurationFailures(effectiveAccountConfig);
+    const costContext = params.costContext;
+    const billingMeter = costContext && throughputMeter(costContext);
+    const regions = costContext?.locationNames ?? [];
+    const scaling = accountConfig?.perRegionPerPartitionAutoscaleEnabled;
+    const zoneStatus =
+        costContext?.zoneRedundancyByLocation ??
+        (regions.length === 1 && costContext?.zoneRedundantRegionCount !== undefined
+            ? [costContext.zoneRedundantRegionCount === 1]
+            : []);
+    const multiWrite = billingMeter === MULTI_WRITE_METER;
+    const comparisonTerms =
+        billingMeter &&
+        (regions.length === 1 || scaling !== undefined) &&
+        (multiWrite || (zoneStatus.length === regions.length && zoneStatus.every((zone) => typeof zone === 'boolean')))
+            ? {
+                  manualFactors: regions.map((_, i) => (!multiWrite && zoneStatus[i] ? 1.25 : 1)),
+                  autoscaleFactor: multiWrite ? 1 : 1.5,
+                  modelGlobalPeak: false,
+              }
+            : undefined;
+    const emptyHistory = () => throughputHistory(now, []);
+    async function compareOffer(
+        row: InventoryThroughputOffer,
+        history: HourlyThroughputHistory,
+        createdAt: number | undefined,
+        manual: boolean,
+    ): Promise<ModeComparison | undefined> {
+        const { databaseId, containerId, throughputRU: capacity } = row;
+        if (!containerId || !costContext) {
+            return undefined;
+        }
+        if (!comparisonTerms) {
+            return { regions: [history] };
+        }
+        const offer = { databaseId, containerId, now, createdAt, capacity };
+        const regionalHistories = await mapInBatches(regions, async (region) => {
+            if (regions.length === 1 && (manual || scaling !== false)) {
+                return history;
+            }
+            const evidenceRegion = regions.length === 1 ? undefined : region;
+            const result = await capture(() =>
+                manual || scaling === false
+                    ? readOfferHourlyHistory(
+                          monitorClient,
+                          accountId,
+                          manual ? 'NormalizedRUConsumption' : 'ProvisionedThroughput',
+                          offer,
+                          evidenceRegion,
+                      )
+                    : getAutoscaleUtilization(monitorClient, accountId, databaseId, containerId, capacity, {
+                          now,
+                          createdAt,
+                          region: evidenceRegion,
+                      }).then((result) => result.hourlyHistory),
+            );
+            const value = result.value;
+            if (!value) {
+                recordMetricFailure(manual ? 'AutoscaleCandidate' : 'AutoscaleToManualCandidate', result, scopeOf(row));
+            }
+            return value ?? emptyHistory();
+        });
+        return {
+            regions: regionalHistories,
+            terms: { ...comparisonTerms, modelGlobalPeak: manual && scaling === false },
+        };
+    }
+    const metricFailures: MetricSourceStatus['failures'] = [];
     const ageFailures: MetricSourceStatus['failures'] = [];
     const metricCoverageFailures: MetricSourceStatus['failures'] = [];
     const accountReadPromise = capture(() =>
@@ -346,8 +442,22 @@ export async function collectDerivedAdvisories(
     const offerTargets = [...uniqueOffers.values()];
     const manualTargets = offerTargets.filter((offer) => offer.offerThroughputMode === 'manual');
     const autoscaleTargets = offerTargets.filter((offer) => offer.offerThroughputMode === 'autoscale');
+    const inventoryTargetsKnown =
+        inventory.value?.throughputInventoryComplete === true && invalidOfferScopes.size === 0;
+    const hasVerifiedAutoscaleOffer = autoscaleTargets.length > 0 ? true : inventoryTargetsKnown ? false : undefined;
+    metricFailures.push(...configurationFailures(effectiveAccountConfig, hasVerifiedAutoscaleOffer, inventory.reason));
     const serverlessTargets = rows.filter(isServerlessContainer);
+    const storageGrowthTargets = [
+        ...offerTargets.flatMap(({ databaseId, containerId }) =>
+            containerId === undefined ? [] : [{ databaseId, containerId }],
+        ),
+        ...serverlessTargets,
+    ];
     const logTargets = rows.filter((row) => isDedicatedContainerOffer(row) || isServerlessContainer(row));
+    const logExports =
+        dedicatedTargets.length || (logsClient && logTargets.length)
+            ? capture(() => getAdvisoryLogExports(monitorClient, accountId, now))
+            : undefined;
     const rowsByScope = new Map(rows.map((row) => [scopeOf(row), row]));
     const sharedContainerIds = (offer: InventoryThroughputOffer): string[] | undefined =>
         offer.offerLevel === 'database'
@@ -362,89 +472,80 @@ export async function collectDerivedAdvisories(
             now,
         );
     const idleResourceAgeDays = (offer: InventoryThroughputOffer): number | undefined => {
-        const createdAge = getKnownResourceAgeDays(offer.resourceCreatedAt, undefined, now);
+        const { bucketMs } = DIAGNOSTIC_POLICY.idle.observation;
+        const closedEnd = Math.floor(now / bucketMs) * bucketMs;
+        const createdAge = getKnownResourceAgeDays(offer.resourceCreatedAt, undefined, closedEnd);
         if (createdAge !== undefined) {
             return createdAge;
         }
-        const existenceAge = getKnownResourceAgeDays(offer.resourceExistedAt, undefined, now);
+        const existenceAge = getKnownResourceAgeDays(offer.resourceExistedAt, undefined, closedEnd);
         if (existenceAge !== undefined && existenceAge >= DIAGNOSTIC_POLICY.idle.minResourceAgeDays) {
             return existenceAge;
         }
         // The container lookup can return a retained write, not necessarily a creation event.
         return offer.offerLevel === 'container'
-            ? getKnownResourceAgeDays(rowsByScope.get(scopeOf(offer))?.resourceCreatedAt, undefined, now)
+            ? getKnownResourceAgeDays(rowsByScope.get(scopeOf(offer))?.resourceCreatedAt, undefined, closedEnd)
             : undefined;
     };
-    const scopeProvisionedRuTotal =
-        inventory.value?.throughputInventoryComplete !== true || invalidOfferScopes.size > 0
-            ? undefined
-            : offerTargets.reduce<number | undefined>((sum, offer) => (sum ?? 0) + offer.throughputRU, undefined);
+    const scopeProvisionedRuTotal = inventoryTargetsKnown
+        ? offerTargets.reduce<number | undefined>((sum, offer) => (sum ?? 0) + offer.throughputRU, undefined)
+        : undefined;
     if (!isServerless && scopeProvisionedRuTotal === undefined) {
         recordMetricFailure('ReservedCapacityCandidate', inventory, undefined, inventory.reason ?? 'noData');
     }
 
     const statusResult = await accountRequestsPromise;
-    const statuses = statusResult.value && summarizeRequestStatuses(statusResult.value);
-    let accountRequests: AccountRequestMetricsInput | undefined;
-    let throttlingObservation: UnattributedThrottlingObservation | undefined;
-    if (!statusResult.value || !statuses || !Number.isFinite(statuses.totalRequests) || statuses.totalRequests === 0) {
+    const accountResponseHours = statusResult.value ?? [];
+    const hourlyStatuses = accountResponseHours.map(({ counts }) => summarizeRequestStatuses(counts));
+    const operationResult = hourlyStatuses.some(({ totalThrottled }) => totalThrottled > 0)
+        ? await capture(() => getThrottledOperationCounts(monitorClient, accountId, now))
+        : undefined;
+    if (!hourlyStatuses.some(({ totalRequests }) => Number.isSafeInteger(totalRequests) && totalRequests > 0)) {
         for (const rule of ['NonThrottlingErrors', 'ThrottlingByOperation'] as const) {
             recordMetricFailure(rule, statusResult);
         }
-    } else {
-        accountRequests = { statusCounts: statusResult.value };
-        let operations: CollectResult<Record<string, number>> | undefined;
-        if (
-            statuses.totalRequests >= DIAGNOSTIC_POLICY.accountRequests.minRequests &&
-            (100 * statuses.totalThrottled) / statuses.totalRequests >=
-                DIAGNOSTIC_POLICY.throttlingByOperation.ratePercent
-        ) {
-            operations = await capture(() => getThrottledOperationCounts(monitorClient, accountId, now));
-            accountRequests.throttledOperationCounts = operations.value;
-        }
-        const { rootCause, observations } = throttlingByOperationDetector.evaluateResult(accountRequests);
-        if (rootCause === 'insufficient_data' && operations) {
-            recordMetricFailure('ThrottlingByOperation', operations);
-        }
-        if (rootCause !== 'decomposed' && observations && observations.totalThrottled > 0) {
-            throttlingObservation = { ...observations, attributionIncomplete: rootCause === 'insufficient_data' };
-        }
+    } else if (
+        operationResult &&
+        throttlingByOperationDetector
+            .evaluateHours(accountResponseHours, operationResult.value)
+            .some(({ rootCause }) => rootCause === 'insufficient_data')
+    ) {
+        recordMetricFailure('ThrottlingByOperation', operationResult);
+    }
+    if (accountResponseHours.some(({ incomplete }) => incomplete)) {
+        recordMetricFailure('NonThrottlingErrors', statusResult);
     }
 
-    const manualObservation = DIAGNOSTIC_POLICY.overProvisioning.observation;
     const saturationObservation = DIAGNOSTIC_POLICY.partitionSaturation.observation;
-    const storageObservation = DIAGNOSTIC_POLICY.storageGrowth.observation;
     const storageSkewObservation = DIAGNOSTIC_POLICY.storageSkew.observation;
-    const serverlessThrottleObservation = DIAGNOSTIC_POLICY.serverlessThrottling.observation;
 
     const manualThroughput = (
         await mapInBatches(manualTargets, async (row) => {
-            const captured = await captureReadDiagnostics(
-                () =>
-                    getRuTrends(
-                        monitorClient,
-                        accountId,
-                        manualObservation.timeRange,
-                        row.databaseId,
-                        row.containerId,
-                        manualObservation,
-                        sharedContainerIds(row),
-                    ),
-                ['NormalizedRUConsumption'],
+            const createdAt = parseMonitorTimestamp(
+                row.resourceCreatedAt ?? rowsByScope.get(scopeOf(row))?.resourceCreatedAt,
             );
-            return { row, result: captured.result, failures: captured.diagnostics.map(({ reason }) => reason) };
+            const result = await capture(() =>
+                readOfferHourlyHistory(monitorClient, accountId, 'NormalizedRUConsumption', {
+                    databaseId: row.databaseId,
+                    containerId: row.containerId,
+                    capacity: row.throughputRU,
+                    now,
+                    createdAt,
+                }),
+            );
+            const history = result.value ?? emptyHistory();
+            return { row, result, history, modeComparison: await compareOffer(row, history, createdAt, true) };
         })
-    ).flatMap(({ row, result, failures }) => {
+    ).flatMap(({ row, result, history, modeComparison }) => {
         const scope = scopeOf(row);
-        if (!result.available) {
-            const reason = result.reason ?? 'noData';
-            recordMetricFailure('OverProvisioning', { failures }, scope, reason);
-            recordMetricFailure('AutoscaleCandidate', { failures }, scope, reason);
-            return [];
+        const ruPercents = [...history.percentByHour.values()];
+        if (!ruPercents.length) {
+            recordMetricFailure('OverProvisioning', result, scope);
+            recordMetricFailure('AutoscaleCandidate', result, scope);
+            if (!modeComparison?.regions.some((region) => region.percentByHour.size)) {
+                return [];
+            }
         }
-        const ruPercents = result.points
-            .map((point) => point.ruPercent)
-            .filter((value): value is number => value !== undefined);
         return row.throughputRU === undefined
             ? []
             : [
@@ -452,7 +553,9 @@ export async function collectDerivedAdvisories(
                       databaseId: row.databaseId,
                       containerId: row.containerId,
                       ruPercents,
-                      peakPercent: result.peakPercent,
+                      hourlyHistory: history,
+                      modeComparison,
+                      peakPercent: ruPercents.length ? Math.max(...ruPercents) : undefined,
                       provisionedRu: row.throughputRU,
                       resourceAgeDays: offerAgeDays(row),
                   },
@@ -463,7 +566,7 @@ export async function collectDerivedAdvisories(
         await mapInBatches(offerTargets, async (row) => ({
             row,
             result: await capture(() =>
-                getContainerIdlePeak(
+                getContainerIdleEvidence(
                     monitorClient,
                     accountId,
                     row.databaseId,
@@ -475,7 +578,7 @@ export async function collectDerivedAdvisories(
         }))
     ).flatMap(({ row, result }) => {
         const resourceAgeDays = idleResourceAgeDays(row);
-        if (result.value === undefined) {
+        if (result.value?.peakRuPerBucket === undefined) {
             recordMetricFailure('IdleContainer', result, scopeOf(row));
             if (result.reason) {
                 return [];
@@ -496,7 +599,7 @@ export async function collectDerivedAdvisories(
             {
                 databaseId: row.databaseId,
                 containerId: row.containerId,
-                peakRuPerBucket: result.value,
+                ...result.value,
                 throughputMode: row.throughputMode,
                 provisionedRu: row.throughputRU,
                 resourceAgeDays,
@@ -538,46 +641,81 @@ export async function collectDerivedAdvisories(
                 throw error;
             }
         });
-    for (const group of indexingGroups(indexingTargets)) {
-        if (indexingRejected) {
-            for (const row of group) {
-                recordMetricFailure('IndexingCostRisk', indexingRejected, scopeOf(row));
-                indexing.push(indexingInput(row));
+    const groups = indexingGroups(indexingTargets);
+    for (let offset = 0; offset < groups.length; offset += 4) {
+        const reads = await Promise.all(
+            groups.slice(offset, offset + 4).map(async (group) => {
+                if (indexingRejected) {
+                    return { group, skipped: indexingRejected };
+                }
+                const [row] = group;
+                if (group.length === 1) {
+                    const exact = await readIndexing(() =>
+                        getContainerIndexingUsage(monitorClient, accountId, row.databaseId, row.containerId, now),
+                    );
+                    return { group, exact };
+                }
+                const batch = await readIndexing(() =>
+                    getIndexingBatch(
+                        monitorClient,
+                        accountId,
+                        row.databaseId,
+                        group.map(({ containerId }) => containerId),
+                        now,
+                    ),
+                );
+                return { group, batch };
+            }),
+        );
+        for (const { group, skipped, exact, batch } of reads) {
+            const [first] = group;
+            if (skipped) {
+                for (const row of group) {
+                    recordMetricFailure('IndexingCostRisk', skipped, scopeOf(row));
+                    indexing.push(indexingInput(row));
+                }
+                continue;
             }
-            continue;
-        }
-        if (group.length > 1) {
-            const database = group[0].databaseId;
-            const batch = await readIndexing(() =>
-                getIndexingBatch(
-                    monitorClient,
-                    accountId,
-                    database,
-                    group.map((row) => row.containerId),
-                    now,
-                ),
-            );
+            if (exact) {
+                const { indexUsageBytes, dataUsageBytes } = exact.value ?? {};
+                if (
+                    indexUsageBytes === undefined ||
+                    !Number.isFinite(indexUsageBytes) ||
+                    indexUsageBytes < 0 ||
+                    dataUsageBytes === undefined ||
+                    !Number.isFinite(dataUsageBytes) ||
+                    dataUsageBytes <= 0
+                ) {
+                    recordMetricFailure('IndexingCostRisk', exact, scopeOf(first));
+                } else {
+                    indexing.push({ ...indexingInput(first), indexUsageBytes, dataUsageBytes });
+                }
+                continue;
+            }
+            if (!batch) {
+                throw new Error('Expected an indexing read for every unskipped group.');
+            }
             for (const row of group) {
                 if (!batch.value) {
                     recordMetricFailure('IndexingCostRisk', batch, scopeOf(row));
                     indexing.push(indexingInput(row));
                     continue;
                 }
-                const sizes = batch.value.get(row.containerId) ?? {};
+                const histories = batch.value.get(row.containerId) ?? {};
                 for (const metric of INDEXING_METRICS) {
-                    if (sizes[metric] === undefined && remainingRecovery > 0) {
+                    if (!histories[metric]?.size && remainingRecovery > 0) {
                         remainingRecovery--;
                         const exact = await readIndexing(() =>
                             getContainerIndexingMetric(
                                 monitorClient,
                                 accountId,
-                                database,
+                                row.databaseId,
                                 row.containerId,
                                 metric,
                                 now,
                             ),
                         );
-                        sizes[metric] = exact.value;
+                        histories[metric] = exact.value;
                         if (exact.reason) {
                             recordMetricFailure('IndexingCostRisk', exact, scopeOf(row));
                             if (exact.reason === 'rbac') {
@@ -586,30 +724,19 @@ export async function collectDerivedAdvisories(
                         }
                     }
                 }
+                const sizes = latestPairedIndexingSizes(histories);
+                if (
+                    sizes.indexUsageBytes === undefined ||
+                    sizes.dataUsageBytes === undefined ||
+                    sizes.dataUsageBytes <= 0
+                ) {
+                    recordMetricFailure('IndexingCostRisk', indexingRejected ?? { failures: [] }, scopeOf(row));
+                }
                 indexing.push({
                     ...indexingInput(row),
-                    indexUsageBytes: sizes.IndexUsage,
-                    dataUsageBytes: sizes.DataUsage,
+                    ...sizes,
                 });
             }
-            continue;
-        }
-        const [row] = group;
-        const result = await readIndexing(() =>
-            getContainerIndexingUsage(monitorClient, accountId, row.databaseId, row.containerId, now),
-        );
-        if (
-            !result.value ||
-            result.value.indexUsageBytes === undefined ||
-            !Number.isFinite(result.value.indexUsageBytes) ||
-            result.value.indexUsageBytes < 0 ||
-            result.value.dataUsageBytes === undefined ||
-            !Number.isFinite(result.value.dataUsageBytes) ||
-            result.value.dataUsageBytes <= 0
-        ) {
-            recordMetricFailure('IndexingCostRisk', result, scopeOf(row));
-        } else {
-            indexing.push({ ...indexingInput(row), ...result.value });
         }
     }
 
@@ -624,44 +751,38 @@ export async function collectDerivedAdvisories(
         (accountCreation.value?.locations ?? accountCreation.value?.readLocations ?? []).map(
             (location) => location.locationName ?? '',
         );
+    const logicalStorage = dedicatedTargets.length
+        ? logExports?.then(({ value }) =>
+              collectLogicalStorage(value?.logicalStorage, accountId, now, logsClient, params.onLogsDiagnostic),
+          )
+        : undefined;
     const partitionSignals = await mapInBatches(offerTargets, async (row) => {
         const { containerId } = row;
-        const [partition, throttle, growth, skew] = await Promise.all([
+        const createdAt = parseMonitorTimestamp(
+            row.resourceCreatedAt ?? rowsByScope.get(scopeOf(row))?.resourceCreatedAt,
+        );
+        const [partition, throttle, skew] = await Promise.all([
             capture(() =>
                 getRegionalPartitionEvidence(
                     monitorClient,
                     accountId,
                     'NormalizedRUConsumption',
                     saturationObservation,
-                    row,
+                    createdAt === undefined ? row : { ...row, createdAt },
                     configuredRegions,
                     now,
+                    true,
                 ),
             ),
             capture(() =>
-                getThrottleRate(
+                getOfferRequestHours(
                     monitorClient,
                     accountId,
-                    saturationObservation.timeRange,
                     row.databaseId,
-                    row.containerId,
-                    saturationObservation,
-                    sharedContainerIds(row),
+                    row.containerId ? [row.containerId] : (sharedContainerIds(row) ?? []),
                     now,
                 ),
             ),
-            containerId === undefined
-                ? undefined
-                : capture(() =>
-                      getPartitionStorageSeries(
-                          monitorClient,
-                          accountId,
-                          storageObservation.timeRange,
-                          row.databaseId,
-                          containerId,
-                          storageObservation,
-                      ),
-                  ),
             containerId === undefined
                 ? undefined
                 : capture(() =>
@@ -676,52 +797,49 @@ export async function collectDerivedAdvisories(
                       ),
                   ),
         ]);
-        return { row, partition, throttle, growth, skew };
+        return { row, partition, throttle, skew };
     });
 
     const partitions: PartitionSaturationInput[] = [];
-    const storage: PartitionStorageResult[] = [];
     const storageSkew: ContainerStorageInput[] = [];
     const incompletePartitionCoverage = new Set<DerivedAdvisoryRule>();
-    for (const { row, partition, throttle, growth, skew } of partitionSignals) {
+    const logical = await logicalStorage;
+    for (const { row, partition, throttle, skew } of partitionSignals) {
         const scope = scopeOf(row);
         const ageDays = offerAgeDays(row);
         const regionalEvidence = partition.value ?? { regions: [] };
         if (!partitionCoverage(regionalEvidence).coverageComplete) {
+            const topologyFailure = configuredRegions.length === 0 ? accountCreation.reason : undefined;
             for (const rule of ['SustainedThrottlingInRegion', 'HotPartitionRisk'] as const) {
                 incompletePartitionCoverage.add(rule);
-                recordMetricFailure(rule, partition, scope, partition.reason ?? partition.failures[0] ?? 'noData');
+                recordMetricFailure(
+                    rule,
+                    partition,
+                    scope,
+                    partition.reason ?? partition.failures[0] ?? topologyFailure ?? 'noData',
+                );
             }
         }
-        if (throttle.reason) {
+        if (throttle.reason || throttle.value?.some(({ incomplete }) => incomplete)) {
             recordMetricFailure('SustainedThrottlingInRegion', throttle, scope);
-            recordMetricFailure('HotPartitionRisk', throttle, scope, throttle.reason, false);
+            recordMetricFailure('HotPartitionRisk', throttle, scope, throttle.reason ?? 'noData', false);
         }
         const input: PartitionSaturationInput = {
             databaseId: row.databaseId,
             containerId: row.containerId,
             regionalEvidence,
+            hourlyPressure: { now, requests: throttle.value ?? [] },
             maxP99: 0,
             minP99: 0,
             partitionCount: 0,
-            throttleRatePercent: throttle.value?.ratePercent,
-            throttledRequests: throttle.value?.throttledRequests,
-            totalRequests: throttle.value?.totalRequests,
             throughputMode: row.throughputMode,
             provisionedRu: row.throughputRU,
             resourceAgeDays: ageDays,
         };
         partitions.push(input);
 
-        if (row.containerId === undefined || !growth || !skew) {
+        if (row.containerId === undefined || !skew) {
             continue;
-        }
-        if (growth.reason) {
-            recordMetricFailure('StorageGrowthRisk', growth, scope);
-        } else if (!growth.value?.available) {
-            recordMetricFailure('StorageGrowthRisk', growth, scope, growth.value?.reason ?? 'noData');
-        } else {
-            storage.push(growth.value);
         }
 
         const skewEvidence = skew.value ?? { regions: [] };
@@ -735,7 +853,29 @@ export async function collectDerivedAdvisories(
             partitions: [],
             resourceAgeDays: ageDays,
             regionalEvidence: skewEvidence,
+            logicalStorage: logical?.(row.databaseId, row.containerId),
         });
+    }
+
+    const storageHistories: ContainerStorageHistory[] = [];
+    const growthReads = await mapInBatches(storageGrowthTargets, async (row) => ({
+        row,
+        growth: await capture(() =>
+            getContainerStorageHistory(monitorClient, accountId, row.databaseId, row.containerId, now),
+        ),
+    }));
+
+    for (const { row, growth } of growthReads) {
+        if (!growth.value?.size) {
+            recordMetricFailure('StorageGrowthRisk', growth, scopeOf(row));
+        } else {
+            storageHistories.push({
+                databaseId: row.databaseId,
+                containerId: row.containerId,
+                hourlyBytes: growth.value,
+                observationEnd: now,
+            });
+        }
     }
 
     const partitionMerges: PartitionMergeInput[] = (
@@ -760,7 +900,7 @@ export async function collectDerivedAdvisories(
                 count.value !== 1,
             );
         }
-        if (count.value === undefined || (storage.value === undefined && count.value !== 1)) {
+        if (count.value === undefined) {
             return [];
         }
         return [
@@ -781,9 +921,11 @@ export async function collectDerivedAdvisories(
         rows.filter((row) => row.offerLevel === 'container').map((row) => row.databaseId),
     );
     const autoscaleUtilizations = (
-        await mapInBatches(autoscaleTargets, async (row) => ({
-            row,
-            result:
+        await mapInBatches(autoscaleTargets, async (row) => {
+            const createdAt = parseMonitorTimestamp(
+                row.resourceCreatedAt ?? rowsByScope.get(scopeOf(row))?.resourceCreatedAt,
+            );
+            const result =
                 row.offerLevel === 'database' && databasesWithDedicatedOffers.has(row.databaseId)
                     ? { reason: 'noData' as const, failures: [] }
                     : await capture(() =>
@@ -793,28 +935,40 @@ export async function collectDerivedAdvisories(
                               row.databaseId,
                               row.containerId,
                               row.throughputRU,
+                              {
+                                  now,
+                                  createdAt,
+                              },
                           ),
-                      ),
-        }))
-    ).flatMap(({ row, result }) => {
+                      );
+            const history = result.value?.hourlyHistory ?? emptyHistory();
+            return { row, result, history, modeComparison: await compareOffer(row, history, createdAt, false) };
+        })
+    ).flatMap(({ row, result, history, modeComparison }) => {
         const scope = scopeOf(row);
         if (result.reason) {
             recordMetricFailure('AutoscaleMaxOverProvisioned', result, scope);
             recordMetricFailure('AutoscaleToManualCandidate', result, scope);
-            return [];
+        } else if (result.failures.length) {
+            recordMetricFailure('AutoscaleMaxOverProvisioned', result, scope, result.failures[0]);
+            recordMetricFailure('AutoscaleToManualCandidate', result, scope, result.failures[0]);
         }
-        if (!result.value || result.value.sampleCount < DIAGNOSTIC_POLICY.autoscaleUtilization.minSamples) {
+        if (!result.value || result.value.sampleCount === 0) {
             addMetricFailure(metricFailures, 'AutoscaleMaxOverProvisioned', 'noData', scope);
             addMetricFailure(metricFailures, 'AutoscaleToManualCandidate', 'noData', scope);
-            return [];
+            if (!modeComparison) {
+                return [];
+            }
         }
         return [
             {
                 databaseId: row.databaseId,
                 containerId: row.containerId,
-                peakPercent: result.value.peakPercent,
-                avgPercent: result.value.avgPercent,
-                sampleCount: result.value.sampleCount,
+                peakPercent: result.value?.peakPercent ?? 0,
+                avgPercent: result.value?.avgPercent ?? 0,
+                sampleCount: result.value?.sampleCount ?? 0,
+                hourlyHistory: history,
+                modeComparison,
                 configuredMaxRu: row.throughputRU,
                 resourceAgeDays: offerAgeDays(row),
             },
@@ -825,14 +979,7 @@ export async function collectDerivedAdvisories(
         await mapInBatches(serverlessTargets, async (row) => ({
             row,
             result: await capture(() =>
-                getThrottleRate(
-                    monitorClient,
-                    accountId,
-                    serverlessThrottleObservation.timeRange,
-                    row.databaseId,
-                    row.containerId,
-                    serverlessThrottleObservation,
-                ),
+                getServerlessRequestCounts(monitorClient, accountId, row.databaseId, row.containerId, now),
             ),
         }))
     ).flatMap(({ row, result }) => {
@@ -841,27 +988,75 @@ export async function collectDerivedAdvisories(
             recordMetricFailure('ServerlessThrottling', result, scope);
             return [];
         }
+        if (result.value?.some(({ incomplete }) => incomplete)) {
+            recordMetricFailure('ServerlessThrottling', result, scope);
+        }
         return result.value
             ? [
                   {
                       databaseId: row.databaseId,
                       containerId: row.containerId,
-                      totalRequests: result.value.totalRequests,
-                      throttleRatePercent: result.value.ratePercent,
+                      hours: result.value,
+                      observationEnd: now,
                   } satisfies ServerlessThrottlingInput,
               ]
             : [];
     });
 
-    const serverlessShape = isServerless
-        ? undefined
-        : await capture(() => getAccountConsumedRuShape(monitorClient, accountId));
-    if (serverlessShape?.reason) {
-        recordMetricFailure('ServerlessCandidate', serverlessShape);
+    const compatibility = serverlessEligibility(
+        accountCreation.value,
+        accountConfig,
+        isServerless,
+        offers,
+        inventoryTargetsKnown,
+    );
+    let serverlessEconomics: ServerlessEconomics;
+    let serverlessCostFailure: ReturnType<typeof classifyCostFailure> | undefined;
+    if (compatibility !== 'compatible') {
+        serverlessEconomics = { state: compatibility };
+    } else {
+        const read = await capture(() => readServerlessConsumption(monitorClient, accountId, now));
+        if (!read.value) {
+            recordMetricFailure('ServerlessCandidate', read);
+            serverlessEconomics = { state: 'insufficient_data', observedRu: 0, measuredHours: 0, comparisonHours: 0 };
+        } else {
+            const { comparisonHours, measuredHours, observedRu, ...window } = read.value;
+            const measured = { comparisonHours, measuredHours, observedRu };
+            serverlessEconomics = {
+                ...measured,
+                state: !measuredHours
+                    ? 'insufficient_data'
+                    : comparisonHours < 720
+                      ? 'incomplete_history'
+                      : 'pricing_unavailable',
+            };
+            if (
+                comparisonHours === 720 &&
+                costContext &&
+                regions.length === 1 &&
+                costContext.zoneRedundantRegionCount === 0
+            ) {
+                try {
+                    const bill = await compareServerlessPrices(cosmosClient, costContext, accountId, {
+                        ...window,
+                        ...measured,
+                    });
+                    if (bill) {
+                        const favorable = bill.actual - bill.alternative > Math.max(1, bill.actual) * 1e-10;
+                        serverlessEconomics = {
+                            ...measured,
+                            bill,
+                            state: favorable ? 'serverless_candidate' : 'not_cheaper',
+                        };
+                    } else {
+                        serverlessCostFailure = 'invalidData';
+                    }
+                } catch (error) {
+                    serverlessCostFailure = classifyCostFailure(error);
+                }
+            }
+        }
     }
-    const serverless: ServerlessCandidateInput | undefined = serverlessShape?.value
-        ? { ...serverlessShape.value, isServerless }
-        : undefined;
 
     const logs = await collectTier2Logs(
         logsClient,
@@ -874,9 +1069,10 @@ export async function collectDerivedAdvisories(
         effectiveAccountConfig !== undefined &&
             expensiveConsistencyDetector.evaluate(effectiveAccountConfig) !== undefined,
         params.logsClientFailure,
+        { now, queryHistorySince: (await logExports)?.value?.queryHistorySince, inventoryTargetsKnown },
     );
 
-    const { advisories, detectorCoverage, capacityThrottling } = analyzeDerivedAdvisories(
+    const { advisories, detectorCoverage, capacityThrottling, observations } = analyzeDerivedAdvisories(
         {
             manualThroughput,
             serverlessThrottling,
@@ -891,23 +1087,14 @@ export async function collectDerivedAdvisories(
                     ? undefined
                     : manualTargets.reduce<number | undefined>((sum, row) => (sum ?? 0) + row.throughputRU, undefined),
             partitions,
-            storage: storage.map((result) => ({
-                databaseId: result.databaseId,
-                containerId: result.containerId,
-                partitions: result.partitions,
-                resourceAgeDays: lookupRowAgeDays(
-                    rowsByScope,
-                    result.databaseId,
-                    result.containerId,
-                    accountCreatedAt,
-                    now,
-                ),
-            })),
+            storage: [],
+            storageHistories,
             indexing,
             idleContainers,
             partitionMerges,
             autoscaleUtilizations,
-            serverless,
+            hasVerifiedAutoscaleOffer,
+            serverlessEconomics,
             scopeProvisionedRuTotal,
             manualRegionalCapacityRu:
                 scopeProvisionedRuTotal !== undefined &&
@@ -918,7 +1105,8 @@ export async function collectDerivedAdvisories(
                     : undefined,
             accountConfig: effectiveAccountConfig,
             consistencyReadRu: logs.consistencyReadRu,
-            accountRequests,
+            accountResponseHours,
+            accountThrottledOperationHours: operationResult?.value,
             crossPartition: logs.crossPartition,
             ingestion: logs.ingestion,
             sharedThroughput: logs.sharedThroughput,
@@ -937,7 +1125,6 @@ export async function collectDerivedAdvisories(
         const unknownAutoscaleAges = new Set(
             autoscaleTargets.map(scopeOf).filter((scope) => unknownOfferAges.has(scope)),
         );
-        const unknownHotPartitionAges = new Set(unknownOfferAges);
         const unknownStorageAges = new Set(
             dedicatedTargets.filter((row) => rowAgeDays(row, accountCreatedAt, now) === undefined).map(scopeOf),
         );
@@ -947,16 +1134,13 @@ export async function collectDerivedAdvisories(
             const unknownAges =
                 failure.rule === 'StorageSkewRisk'
                     ? unknownStorageAges
-                    : failure.rule === 'HotPartitionRisk'
-                      ? unknownHotPartitionAges
-                      : failure.rule === 'OverProvisioning' || failure.rule === 'AutoscaleCandidate'
-                        ? unknownManualAges
-                        : failure.rule === 'AutoscaleMaxOverProvisioned' ||
-                            failure.rule === 'AutoscaleToManualCandidate'
-                          ? unknownAutoscaleAges
-                          : failure.rule === 'IdleContainer'
-                            ? unknownIdleAges
-                            : unknownOfferAges;
+                    : failure.rule === 'OverProvisioning' || failure.rule === 'AutoscaleCandidate'
+                      ? unknownManualAges
+                      : failure.rule === 'AutoscaleMaxOverProvisioned' || failure.rule === 'AutoscaleToManualCandidate'
+                        ? unknownAutoscaleAges
+                        : failure.rule === 'IdleContainer'
+                          ? unknownIdleAges
+                          : unknownOfferAges;
             const needsAge = failure.scope === undefined ? unknownAges.size > 0 : unknownAges.has(failure.scope);
 
             if (needsAge) {
@@ -967,8 +1151,6 @@ export async function collectDerivedAdvisories(
     }
 
     const metricSource = { available: metricFailures.length === 0, failures: metricFailures };
-    const inventoryTargetsKnown =
-        inventory.value?.throughputInventoryComplete === true && invalidOfferScopes.size === 0;
     const targetCounts: Partial<Record<DerivedAdvisoryRule, number>> = {
         ServerlessCandidate: isServerless ? 0 : 1,
         ...(inventory.value && {
@@ -980,7 +1162,7 @@ export async function collectDerivedAdvisories(
             OverProvisioning: manualTargets.length,
             AutoscaleCandidate: manualTargets.length,
             IdleContainer: offerTargets.length,
-            StorageGrowthRisk: offerTargets.filter((offer) => offer.containerId !== undefined).length,
+            StorageGrowthRisk: storageGrowthTargets.length,
             StorageSkewRisk: offerTargets.filter((offer) => offer.containerId !== undefined).length,
             PartitionMergeCandidate: dedicatedTargets.length,
             AutoscaleMaxOverProvisioned: autoscaleTargets.length,
@@ -992,8 +1174,9 @@ export async function collectDerivedAdvisories(
             SharedThroughputStarvation: offerTargets.filter((offer) => offer.offerLevel === 'database').length,
         }),
     };
-    const costSource = await enrichAdvisoryCosts({
+    const enrichedCosts = await enrichAdvisoryCosts({
         advisories,
+        observations,
         cosmosClient,
         monitorClient,
         context: params.costContext,
@@ -1002,6 +1185,12 @@ export async function collectDerivedAdvisories(
         inventoryCostFailure: inventory.costFailure,
         now,
     });
+    const costSource: CostSourceStatus | undefined = serverlessCostFailure
+        ? {
+              available: false,
+              failures: [...(enrichedCosts?.failures ?? []), { operation: 'throughput', kind: serverlessCostFailure }],
+          }
+        : enrichedCosts;
 
     return {
         advisories,
@@ -1019,8 +1208,8 @@ export async function collectDerivedAdvisories(
             ],
         }),
         ...(costSource && { costSource }),
-        ...(throttlingObservation && { throttlingObservation }),
         ...(capacityThrottling && { capacityThrottling }),
+        ...(observations && { observations }),
     };
 }
 
@@ -1032,7 +1221,12 @@ export async function collectDerivedAdvisories(
 export async function collectTier2Logs(
     logsClient: LogsQueryExecutor | undefined,
     accountId: string,
-    scanTargets: readonly { databaseId: string; containerId: string }[],
+    scanTargets: readonly {
+        databaseId: string;
+        containerId: string;
+        resourceCreatedAt?: string;
+        resourceExistedAt?: string;
+    }[],
     rows: readonly {
         databaseId: string;
         containerId?: string;
@@ -1045,6 +1239,7 @@ export async function collectTier2Logs(
     sharedMembers: readonly { databaseId: string; containerId: string }[] = [],
     includeConsistencyReadRu = false,
     clientFailure?: Pick<LogsDiagnostic, 'kind' | 'reason'>,
+    queryReport?: { now: number; queryHistorySince?: number; inventoryTargetsKnown?: boolean },
 ): Promise<Tier2Logs> {
     const empty = { crossPartition: [], ingestion: [], sharedThroughput: [] };
     const failures: NonNullable<LogsSourceStatus['failures']> = [];
@@ -1087,7 +1282,7 @@ export async function collectTier2Logs(
         return { ...empty, logSource: coverage() };
     }
 
-    const now = Date.now();
+    const now = queryReport?.now ?? Date.now();
     const timespan = logWindow(now);
     const [dataPlane, queryRuntime] = await Promise.all([
         selectDataPlaneSource(logsClient, accountId, timespan, report),
@@ -1118,37 +1313,51 @@ export async function collectTier2Logs(
     }
 
     const [crossPartitionResults, ingestionResults, sharedResults, consistencyReadRu] = await Promise.all([
-        mapInBatches(hasQueryData ? scanTargets : [], (row) =>
-            fetchCrossPartitionShapes(
+        mapInBatches(hasQueryData ? scanTargets : [], async (row) => {
+            const created = parseMonitorTimestamp(row.resourceCreatedAt);
+            const existed = created ?? parseMonitorTimestamp(row.resourceExistedAt);
+            const scopedTimespan =
+                created !== undefined && created > timespan.startTime.getTime() && created < now
+                    ? { ...timespan, startTime: new Date(created) }
+                    : timespan;
+            const input = await fetchCrossPartitionShapes(
                 logsClient,
                 accountId,
                 row.databaseId,
                 row.containerId,
-                timespan,
+                scopedTimespan,
                 report,
                 dataPlaneSource !== 'CDBDataPlaneRequests' || hasRequestData,
-            ).catch(() => undefined),
-        ),
+            ).catch(() => undefined);
+            if (input && queryReport) {
+                input.verifiedHistory =
+                    existed !== undefined &&
+                    existed <= now - DAY &&
+                    queryReport.queryHistorySince !== undefined &&
+                    queryReport.queryHistorySince <= now - DAY;
+            }
+            return input;
+        }),
         mapInBatches(hasRequestData ? ingestionTargets : [], (row) =>
-            fetchUncontrolledIngestion(
+            (queryReport ? fetchIngestionIntervals : fetchUncontrolledIngestion)(
                 logsClient,
                 accountId,
                 row.databaseId,
                 row.containerId,
                 dataPlaneTimespan,
                 report,
-                dataPlaneSource,
+                dataPlaneSource!,
             ).catch(() => undefined),
         ),
         mapInBatches(hasRequestData ? [...sharedDatabases] : [], ([databaseId, sharedRu]) =>
-            fetchSharedThroughputTraffic(
+            (queryReport ? fetchSharedTrafficIntervals : fetchSharedThroughputTraffic)(
                 logsClient,
                 accountId,
                 databaseId,
                 sharedRu,
                 dataPlaneTimespan,
                 report,
-                dataPlaneSource,
+                dataPlaneSource!,
             ).catch(() => undefined),
         ),
         includeConsistencyReadRu && dataPlaneSource && hasRequestData
@@ -1165,9 +1374,13 @@ export async function collectTier2Logs(
             .filter((result): result is SharedThroughputInput => result !== undefined)
             .map((result) => ({
                 ...result,
-                sharedContainerIds: sharedMembers
-                    .filter((member) => member.databaseId === result.databaseId)
-                    .map((member) => member.containerId),
+                sharedContainerIds:
+                    queryReport?.inventoryTargetsKnown === false
+                        ? undefined
+                        : sharedMembers
+                              .filter((member) => member.databaseId === result.databaseId)
+                              .map((member) => member.containerId),
+                observationEnd: now,
             })),
         consistencyReadRu,
         logSource: coverage(),

@@ -43,12 +43,9 @@ describe('diagnostic result types', () => {
         expectTypeOf<
             Extract<AdvisoryEvaluation<'IdleContainer'>, { rootCause: 'insufficient_data' | 'active' }>['observations']
         >().toEqualTypeOf<undefined>();
-        expectTypeOf<
-            Extract<
-                AdvisoryEvaluation<'StorageGrowthRisk'>,
-                { rootCause: 'rapid_growth' | 'at_or_over_limit' }
-            >['observations']
-        >().toEqualTypeOf<{ daysToLimit: number }>();
+        expectTypeOf<AdvisoryEvaluation<'StorageGrowthRisk'>['rootCause']>().toEqualTypeOf<
+            'insufficient_data' | 'storage_observed' | 'retention_review'
+        >();
     });
 });
 
@@ -299,15 +296,17 @@ describe('configuration and indexing adoption', () => {
             dataUsageBytes: 100,
             userExcludedPathCount: 0,
         };
-        expect(detector.evaluate({ ...input, indexingMode: 'none' }, 0.3)).toBeUndefined();
-        expect(detector.evaluate({ ...input, dataUsageBytes: NaN }, 0.3)).toBeUndefined();
-        expect(detector.evaluate({ ...input, indexUsageBytes: Infinity }, 0.3)).toBeUndefined();
+        expect(detector.evaluateResult({ ...input, indexingMode: 'none' }, 0.3).rootCause).toBe('indexing_disabled');
+        expect(detector.evaluateResult({ ...input, dataUsageBytes: NaN }, 0.3).rootCause).toBe('insufficient_data');
+        expect(detector.evaluateResult({ ...input, indexUsageBytes: Infinity }, 0.3).rootCause).toBe(
+            'insufficient_data',
+        );
     });
 
     it.each([
-        ['Strong', 1, 'Medium'],
+        ['Strong', 1, 'High'],
         ['Strong', 2, 'Medium'],
-        ['BoundedStaleness', 1, undefined],
+        ['BoundedStaleness', 1, 'High'],
         ['BoundedStaleness', 2, 'Low'],
         ['Strong', 0, undefined],
         ['Strong', NaN, undefined],
@@ -332,12 +331,12 @@ describe('configuration and indexing adoption', () => {
     );
 
     it.each([
-        [0.3, undefined],
-        [0.31, 'Low'],
-        [1, 'Low'],
-        [1.01, 'Medium'],
-    ] as const)('uses ratio %s with user exclusions as evidence, not a veto', (ratio, severity) => {
-        const result = new IndexingCostRiskDetector().evaluate(
+        [0.3, false],
+        [0.31, true],
+        [1, true],
+        [1.01, true],
+    ] as const)('uses ratio %s with user exclusions as evidence, not a veto', (ratio, review) => {
+        const result = new IndexingCostRiskDetector().evaluateResult(
             {
                 databaseId: 'db',
                 containerId: 'items',
@@ -347,8 +346,10 @@ describe('configuration and indexing adoption', () => {
             },
             0.3,
         );
-        expect(result?.severity).toBe(severity);
-        expect(result?.evidence?.userExcludedPathCount).toBe(severity ? 2 : undefined);
+        expect(result.advisory).toBeUndefined();
+        expect(result.observation !== undefined).toBe(review);
+        expect(result.observation?.description.includes('review threshold') ?? false).toBe(review);
+        expect(result.observations?.userExcludedPathCount).toBe(2);
     });
 });
 
@@ -397,6 +398,7 @@ describe('shared offer ownership', () => {
                         throughputMode: 'shared',
                         provisionedRu: 4000,
                         peakRuPerBucket: 0,
+                        completeZeroWindow: true,
                         resourceAgeDays: 30,
                     },
                 ],

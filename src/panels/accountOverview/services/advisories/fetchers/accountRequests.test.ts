@@ -5,9 +5,11 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { mockClient, throwingClient } from '../../testFixtures';
+import { DEFAULT_ADVISORY_THRESHOLDS } from '../core/thresholds';
+import { analyzeDerivedAdvisories } from '../engine';
 import { getAccountRequestStatusCounts, getThrottledOperationCounts } from './metrics';
 
-const now = Date.parse('2026-11-09T12:00:00.000Z');
+const now = Date.parse('2026-11-09T12:15:00.000Z');
 const timeStamp = '2026-11-09T11:00:00.000Z';
 const series = (dimension: string, value: string, count: number) => ({
     metadatavalues: [{ name: { value: dimension }, value }],
@@ -15,11 +17,12 @@ const series = (dimension: string, value: string, count: number) => ({
 });
 
 describe('account request metric collection', () => {
-    it('reads one account-only seven-day hourly status breakdown and sums regional/bucket counts', async () => {
+    it('sums same-hour regional counts without mixing hours or including the open hour', async () => {
         const client = mockClient({
             TotalRequests: {
                 value: [
                     {
+                        name: { value: 'TotalRequests' },
                         timeseries: [
                             series('StatusCode', '200', 900),
                             series('statuscode', '200', 100),
@@ -29,6 +32,7 @@ describe('account request metric collection', () => {
                                 data: [
                                     { timeStamp, count: 10 },
                                     { timeStamp: '2026-11-09T10:00:00.000Z', count: 20 },
+                                    { timeStamp: '2026-11-09T12:00:00.000Z', count: 500 },
                                 ],
                             },
                         ],
@@ -37,7 +41,10 @@ describe('account request metric collection', () => {
             },
         });
         const list = vi.spyOn(client.metrics, 'list');
-        expect(await getAccountRequestStatusCounts(client, 'account', now)).toEqual({ 200: 1000, 429: 50, 404: 30 });
+        expect(await getAccountRequestStatusCounts(client, 'account', now)).toEqual([
+            { hourStart: Date.parse('2026-11-09T10:00:00.000Z'), counts: { 404: 20 } },
+            { hourStart: Date.parse(timeStamp), counts: { 200: 1000, 429: 50, 404: 10 } },
+        ]);
         expect(list).toHaveBeenCalledExactlyOnceWith('account', {
             metricnames: 'TotalRequests',
             aggregation: 'Count',
@@ -51,11 +58,18 @@ describe('account request metric collection', () => {
     it('uses the same observation for the 429-only operation split', async () => {
         const client = mockClient({
             TotalRequests: {
-                value: [{ timeseries: [series('OperationType', 'Create', 30), series('OperationType', 'Read', 20)] }],
+                value: [
+                    {
+                        name: { value: 'TotalRequests' },
+                        timeseries: [series('OperationType', 'Create', 30), series('OperationType', 'Read', 20)],
+                    },
+                ],
             },
         });
         const list = vi.spyOn(client.metrics, 'list');
-        expect(await getThrottledOperationCounts(client, 'account', now)).toEqual({ Create: 30, Read: 20 });
+        expect(await getThrottledOperationCounts(client, 'account', now)).toEqual([
+            { hourStart: Date.parse(timeStamp), counts: { Create: 30, Read: 20 } },
+        ]);
         expect(list).toHaveBeenCalledExactlyOnceWith(
             'account',
             expect.objectContaining({
@@ -72,6 +86,7 @@ describe('account request metric collection', () => {
             TotalRequests: {
                 value: [
                     {
+                        name: { value: 'TotalRequests' },
                         timeseries: [
                             series('StatusCode', '200', -1),
                             series('StatusCode', '404', Infinity),
@@ -91,8 +106,64 @@ describe('account request metric collection', () => {
                 ],
             },
         });
-        expect(await getAccountRequestStatusCounts(client, 'account', now)).toEqual({});
-        expect(await getAccountRequestStatusCounts(mockClient({}), 'account', now)).toEqual({});
+        expect(await getAccountRequestStatusCounts(client, 'account', now)).toEqual([]);
+        expect(await getAccountRequestStatusCounts(mockClient({}), 'account', now)).toEqual([]);
+    });
+
+    it('retains known counts without grading the affected hour or suppressing a separate valid hour', async () => {
+        const previous = '2026-11-09T10:00:00.000Z';
+        const client = mockClient({
+            TotalRequests: {
+                value: [
+                    {
+                        name: { value: 'TotalRequests' },
+                        timeseries: [
+                            {
+                                ...series('StatusCode', '200', 900),
+                                data: [
+                                    { timeStamp, count: 900 },
+                                    { timeStamp: previous, count: 990 },
+                                ],
+                            },
+                            {
+                                ...series('StatusCode', '503', 100),
+                                data: [
+                                    { timeStamp, count: 100 },
+                                    { timeStamp: previous, count: 10 },
+                                ],
+                            },
+                            series('StatusCode', '201', -1),
+                            series('StatusCode', '429', 300),
+                        ],
+                    },
+                ],
+            },
+        });
+        const hours = await getAccountRequestStatusCounts(client, 'account', now);
+        const report = analyzeDerivedAdvisories(
+            {
+                weeklyRuPercents: [],
+                hasManualThroughput: false,
+                partitions: [],
+                storage: [],
+                indexing: [],
+                accountResponseHours: hours,
+                serverlessThrottling: [{ databaseId: 'db', containerId: 'items', hours, observationEnd: now }],
+            },
+            DEFAULT_ADVISORY_THRESHOLDS,
+        );
+
+        expect(report.advisories.map(({ rule, severity }) => ({ rule, severity }))).toEqual([
+            { rule: 'NonThrottlingErrors', severity: 'Low' },
+        ]);
+        expect(
+            report.observations?.find(
+                ({ rule, intervalStart }) => rule === 'NonThrottlingErrors' && intervalStart === Date.parse(timeStamp),
+            )?.description,
+        ).toMatch(/HTTP 503: 100.*total number of attempts is not verified/);
+        expect(report.observations?.find(({ rule }) => rule === 'ServerlessThrottling')?.description).toMatch(
+            /observed 300 HTTP 429 responses.*total number of attempts is not verified/,
+        );
     });
 
     it.each([getAccountRequestStatusCounts, getThrottledOperationCounts])(
@@ -104,6 +175,7 @@ describe('account request metric collection', () => {
             const response = {
                 value: [
                     {
+                        name: { value: 'TotalRequests' },
                         errorCode: 'InternalServerError',
                         errorMessage: 'Incomplete response',
                         timeseries: [series('StatusCode', '200', 1000)],
@@ -116,11 +188,15 @@ describe('account request metric collection', () => {
     );
 
     it('rejects potentially truncated responses instead of claiming complete totals', async () => {
-        const client = mockClient({
-            TotalRequests: {
-                value: [{ timeseries: Array.from({ length: 1000 }, () => series('OperationType', 'Create', 1)) }],
-            },
-        });
+        const response = {
+            value: [
+                {
+                    name: { value: 'TotalRequests' },
+                    timeseries: Array.from({ length: 1000 }, () => series('OperationType', 'Create', 1)),
+                },
+            ],
+        };
+        const client = mockClient({ TotalRequests: response });
         await expect(getThrottledOperationCounts(client, 'account', now)).rejects.toThrow('may be truncated');
     });
 });

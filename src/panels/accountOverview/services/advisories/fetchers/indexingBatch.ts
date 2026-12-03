@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { type MonitorClient } from '@azure/arm-monitor';
+import { type MonitorClient, type Response as MetricsResponse } from '@azure/arm-monitor';
 import { readMetrics } from '../../readDiagnostics';
 import { escapeODataLiteral, parseMonitorTimestamp, pickPointValue } from '../../shared';
 import { DIAGNOSTIC_POLICY } from '../core/thresholds';
@@ -11,6 +11,8 @@ import { DIAGNOSTIC_POLICY } from '../core/thresholds';
 export const INDEXING_RECOVERY_LIMIT = 8;
 export const INDEXING_METRICS = ['IndexUsage', 'DataUsage'] as const;
 export type IndexingMetric = (typeof INDEXING_METRICS)[number];
+export type IndexingHistory = ReadonlyMap<number, number>;
+type IndexingHistories = Partial<Record<IndexingMetric, IndexingHistory>>;
 const MAX_MEMBERS = 50;
 const MAX_FILTER_LENGTH = 3500;
 
@@ -66,8 +68,8 @@ export async function getIndexingBatch(
     database: string,
     containers: readonly string[],
     now: number,
-): Promise<Map<string, Partial<Record<IndexingMetric, number>>>> {
-    const { windowMs, interval, bucketMs } = DIAGNOSTIC_POLICY.indexing.observation;
+): Promise<Map<string, IndexingHistories>> {
+    const { windowMs, interval } = DIAGNOSTIC_POLICY.indexing.observation;
     const start = now - windowMs;
     const timespan = `${new Date(start).toISOString()}/${new Date(now).toISOString()}`;
     const filter = filterFor(database, containers);
@@ -92,7 +94,19 @@ export async function getIndexingBatch(
         },
         [database, ...containers],
     );
-    const cells = new Map<string, Partial<Record<IndexingMetric, number>>>();
+    return parseIndexingHistories(response, database, containers, now, top);
+}
+
+export function parseIndexingHistories(
+    response: MetricsResponse,
+    database: string,
+    containers: readonly string[],
+    now: number,
+    top: number,
+): Map<string, IndexingHistories> {
+    const { windowMs, interval, bucketMs } = DIAGNOSTIC_POLICY.indexing.observation;
+    const start = now - windowMs;
+    const cells = new Map<string, IndexingHistories>();
     const reported = response.timespan?.split('/').map((stamp) => Date.parse(stamp));
     if (
         (response.interval !== interval && response.interval !== 'PT300S') ||
@@ -108,7 +122,10 @@ export async function getIndexingBatch(
         if (matching.length !== 1 || matching[0].unit !== 'Bytes' || (matching[0].timeseries?.length ?? 0) >= top) {
             continue;
         }
-        const byMember = new Map<string, number | undefined>();
+        if (matching[0].errorCode && matching[0].errorCode !== 'Success') {
+            throw new Error(matching[0].errorMessage ?? matching[0].errorCode);
+        }
+        const byMember = new Map<string, IndexingHistory | undefined>();
         let ambiguous = false;
         for (const series of matching[0].timeseries ?? []) {
             const dimensions = series.metadatavalues ?? [];
@@ -147,9 +164,16 @@ export async function getIndexingBatch(
                         Number.isFinite(timestamp) &&
                         (i === 0 || timestamp - samples[i - 1].timestamp === bucketMs),
                 );
-            const latest = complete ? samples.findLast(({ value }) => value !== undefined)?.value : undefined;
-            byMember.set(member, latest !== undefined && latest >= 0 ? latest : undefined);
+            byMember.set(
+                member,
+                complete
+                    ? new Map(
+                          samples.flatMap(({ timestamp, value }) => (value === undefined ? [] : [[timestamp, value]])),
+                      )
+                    : undefined,
+            );
         }
+
         if (!ambiguous) {
             for (const [member, value] of byMember) {
                 if (value !== undefined) {
@@ -159,4 +183,16 @@ export async function getIndexingBatch(
         }
     }
     return cells;
+}
+
+export function latestPairedIndexingSizes(histories: IndexingHistories): {
+    indexUsageBytes?: number;
+    dataUsageBytes?: number;
+} {
+    const { IndexUsage: index, DataUsage: data } = histories;
+    if (!index?.size || !data?.size) {
+        return {};
+    }
+    const latest = [...index.keys()].findLast((timestamp) => data.has(timestamp));
+    return latest === undefined ? {} : { indexUsageBytes: index.get(latest), dataUsageBytes: data.get(latest) };
 }

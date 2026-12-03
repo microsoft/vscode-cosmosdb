@@ -8,6 +8,7 @@ import {
     type DerivedAdvisoryInputs,
     type DerivedAdvisoryRule,
     type DerivedAdvisoryThresholds,
+    type DerivedObservation,
     type DetectorCoverage,
     type ScopedCapacityThrottling,
     type UtilizationBand,
@@ -22,6 +23,7 @@ export interface DetectorContext {
 /** Only classifications and the optional finding are needed to summarize an evaluation. */
 export type DetectorEvaluation = {
     advisory?: DerivedAdvisory;
+    observation?: DerivedObservation;
     capacityThrottling?: ScopedCapacityThrottling;
 } & ({ rootCause: string } | { band: UtilizationBand });
 
@@ -29,6 +31,7 @@ export interface DetectorAnalysis {
     advisories: DerivedAdvisory[];
     coverage: DetectorCoverage;
     capacityThrottling?: ScopedCapacityThrottling[];
+    observations?: DerivedObservation[];
 }
 
 /**
@@ -58,6 +61,7 @@ export abstract class Detector {
         const evaluations = this.evaluateInputs(ctx);
         const advisories: DerivedAdvisory[] = [];
         const capacityThrottling: ScopedCapacityThrottling[] = [];
+        const observations: DerivedObservation[] = [];
         const coverage: DetectorCoverage = {
             rule: this.rule,
             status: 'insufficientData',
@@ -69,6 +73,9 @@ export abstract class Detector {
         };
 
         for (const evaluation of evaluations) {
+            if (evaluation.observation) {
+                observations.push(evaluation.observation);
+            }
             if (evaluation.capacityThrottling) {
                 capacityThrottling.push(evaluation.capacityThrottling);
             }
@@ -100,6 +107,11 @@ export abstract class Detector {
             coverage.status = 'notApplicable';
         }
 
-        return { advisories, coverage, ...(capacityThrottling.length > 0 && { capacityThrottling }) };
+        return {
+            advisories,
+            coverage,
+            ...(capacityThrottling.length > 0 && { capacityThrottling }),
+            ...(observations.length > 0 && { observations }),
+        };
     }
 }

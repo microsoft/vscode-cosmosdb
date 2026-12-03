@@ -10,9 +10,79 @@ import { DIAGNOSTIC_POLICY } from '../core/thresholds';
 import {
     type AdvisoryEvaluation,
     type DerivedAdvisory,
+    type DerivedObservation,
     type ServerlessCandidateInput,
     type ServerlessCandidateThresholds,
 } from '../core/types';
+import { type ServerlessEconomics } from '../fetchers/serverlessEconomics';
+
+function evaluateServerlessEconomics(input: ServerlessEconomics): DetectorEvaluation {
+    const { state } = input;
+    let description: string;
+    if (!('observedRu' in input)) {
+        description =
+            state === 'not_applicable'
+                ? l10n.t('Serverless cost evaluation is not applicable to this account configuration.')
+                : l10n.t(
+                      'Serverless compatibility could not be verified from the account configuration and throughput inventory.',
+                  );
+    } else if (state === 'insufficient_data') {
+        description = l10n.t('No usable account-total consumed RU measurements were available.');
+    } else {
+        description = l10n.t('Observed {ru} RU across {hours} hourly account measurements.', {
+            ru: input.observedRu.toLocaleString(),
+            hours: input.measuredHours,
+        });
+        if (input.bill) {
+            const { currency, actual, alternative, start, end } = input.bill;
+            description +=
+                ' ' +
+                l10n.t(
+                    'From {start} through {end} (exclusive, UTC): provisioned throughput cost was {currency} {actual}; estimated serverless throughput cost at regional rates was {currency} {alternative}.',
+                    {
+                        currency,
+                        actual: actual.toLocaleString(),
+                        alternative: alternative.toLocaleString(),
+                        start: new Date(start).toISOString().slice(0, 10),
+                        end: new Date(end).toISOString().slice(0, 10),
+                    },
+                );
+        } else if (state === 'incomplete_history') {
+            description +=
+                ' ' +
+                l10n.t('Only {hours} of 720 comparison hours were measured across the last 30 complete UTC dates.', {
+                    hours: input.comparisonHours,
+                });
+        } else {
+            description += ' ' + l10n.t('Comparable daily pricing was unavailable.');
+        }
+    }
+    const observation: DerivedObservation = {
+        rule: 'ServerlessCandidate',
+        description,
+        serverlessEconomicsState: state,
+    };
+    return {
+        rootCause: state === 'eligibility_unverified' ? 'insufficient_data' : state,
+        observation,
+        ...(state === 'serverless_candidate' && {
+            advisory: {
+                id: 'ServerlessCandidate',
+                rule: 'ServerlessCandidate',
+                severity: 'Low',
+                title: l10n.t('Evaluate serverless throughput costs'),
+                rationale: description,
+                suggestedAction: l10n.t(
+                    'Evaluate application fit, partition burst capacity and actual billing terms. This historical throughput comparison does not price storage, networking or future demand.',
+                ),
+                thresholdReference: l10n.t(
+                    'Threshold: strictly lower throughput cost across 30 fully measured UTC billing dates',
+                ),
+                actionEligibility: 'requiresValidation',
+            },
+        }),
+    };
+}
 
 /**
  * ServerlessCandidate (CODA DX-014): the account's total consumed throughput is **low and sporadic** — a small
@@ -75,12 +145,15 @@ function evaluateServerlessCandidate(
 
 export class ServerlessCandidateDetector extends Detector {
     readonly rule = 'ServerlessCandidate' as const;
-    protected readonly notApplicableRootCauses = ['already_serverless'];
+    protected readonly notApplicableRootCauses = ['already_serverless', 'not_applicable'];
     evaluateResult = evaluateServerlessCandidate;
     evaluate = (...args: Parameters<typeof evaluateServerlessCandidate>) =>
         evaluateServerlessCandidate(...args).advisory;
     protected evaluateInputs(ctx: DetectorContext): DetectorEvaluation[] {
         const { inputs, thresholds } = ctx;
+        if (inputs.serverlessEconomics) {
+            return [evaluateServerlessEconomics(inputs.serverlessEconomics)];
+        }
         if (!inputs.serverless) {
             return [];
         }

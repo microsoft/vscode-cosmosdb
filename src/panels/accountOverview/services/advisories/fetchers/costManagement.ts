@@ -25,6 +25,8 @@ export interface CostContext {
     multiRegionWritesEnabled?: boolean;
     writeRegionCount?: number;
     zoneRedundantRegionCount?: number;
+    /** In configured-location order; absent entries are unknown. */
+    zoneRedundancyByLocation?: readonly (boolean | undefined)[];
     freeTier?: boolean;
     isServerless?: boolean;
     abortSignal?: AbortSignal;
@@ -39,6 +41,7 @@ export function throughputMeter(context: CostContext): ThroughputMeter | undefin
     if (
         context.freeTier !== false ||
         context.isServerless !== false ||
+        context.writeLocationNames !== undefined ||
         regionNames.length === 0 ||
         regionNames.includes('') ||
         new Set(regionNames).size !== regionNames.length
@@ -151,6 +154,105 @@ const responseSchema = z.object({
         rows: z.array(z.array(z.unknown())),
     }),
 });
+
+export async function getDailyServerlessCosts(
+    client: CosmosDBManagementClient,
+    context: CostContext,
+    accountId: string,
+    start: number,
+    end: number,
+) {
+    const dimension = (name: string, values: string[]) => ({ dimensions: { name, operator: 'In', values } });
+    const region = context.locationNames[0];
+    const meterRows = async (serverless: boolean) => {
+        const meter = serverless ? '1M RUs' : STANDARD_METER;
+        const payload = await readCostArmJson(
+            client,
+            context,
+            `/subscriptions/${encodeURIComponent(context.subscriptionId)}/providers/Microsoft.CostManagement/query?api-version=2023-11-01`,
+            {
+                type: 'AmortizedCost',
+                timeframe: 'Custom',
+                timePeriod: { from: new Date(start).toISOString(), to: new Date(end - 1).toISOString() },
+                dataset: {
+                    granularity: 'Daily',
+                    aggregation: {
+                        totalCost: { name: 'Cost', function: 'Sum' },
+                        usage: { name: 'UsageQuantity', function: 'Sum' },
+                    },
+                    grouping: ['MeterCategory', 'Meter'].map((name) => ({ type: 'Dimension', name })),
+                    filter: {
+                        and: [
+                            dimension('MeterCategory', ['Azure Cosmos DB']),
+                            dimension('Meter', [meter]),
+                            serverless
+                                ? dimension('ResourceLocation', [
+                                      ...new Set([region, region.toLowerCase().replace(/\s+/g, '')]),
+                                  ])
+                                : dimension('ResourceId', [accountId]),
+                        ],
+                    },
+                },
+            },
+        );
+        const parsed = responseSchema.safeParse(payload);
+        if (!parsed.success || typeof parsed.data.properties.nextLink === 'string') {
+            throw new CostEvidenceError('invalidData');
+        }
+        const { columns, rows } = parsed.data.properties;
+        const indexes = new Map(columns.map(({ name }, i) => [name, i]));
+        if (
+            indexes.size !== columns.length ||
+            !['UsageDate', 'Cost', 'UsageQuantity', 'Currency', 'MeterCategory', 'Meter'].every((key) =>
+                indexes.has(key),
+            )
+        ) {
+            throw new CostEvidenceError('invalidData');
+        }
+        const output = new Map<number, { cost: number; usage: number; currency: string }>();
+        for (const row of rows) {
+            const value = (name: string) => row[indexes.get(name)!];
+            const rawDate = String(value('UsageDate'));
+            if (row.length !== columns.length || !/^\d{8}$/.test(rawDate)) {
+                throw new CostEvidenceError('invalidData');
+            }
+            const date = Date.parse(`${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6)}T00:00:00Z`);
+            const cost = value('Cost');
+            const usage = value('UsageQuantity');
+            const currency = value('Currency');
+            if (
+                !(date >= start && date < end) ||
+                new Date(date).toISOString().slice(0, 10).replace(/-/g, '') !== rawDate ||
+                output.has(date) ||
+                value('MeterCategory') !== 'Azure Cosmos DB' ||
+                value('Meter') !== meter ||
+                typeof cost !== 'number' ||
+                !Number.isFinite(cost) ||
+                cost < 0 ||
+                typeof usage !== 'number' ||
+                !Number.isFinite(usage) ||
+                usage <= 0 ||
+                (serverless && cost === 0) ||
+                typeof currency !== 'string' ||
+                !/^[A-Z]{3}$/.test(currency)
+            ) {
+                throw new CostEvidenceError('invalidData');
+            }
+            output.set(date, { cost, usage, currency });
+        }
+        if (output.size !== (end - start) / DAY) {
+            throw new CostEvidenceError('noData');
+        }
+        return output;
+    };
+    const [provisioned, serverless] = await Promise.all([meterRows(false), meterRows(true)]);
+    const currencies = new Set([...provisioned.values(), ...serverless.values()].map(({ currency }) => currency));
+    const [currency] = currencies;
+    if (!currency || currencies.size !== 1) {
+        throw new CostEvidenceError('invalidData');
+    }
+    return { currency, provisioned, serverless };
+}
 
 /** CODA's account-first bill rate; only valid account evidence without a usable rate permits subscription fallback. */
 export async function getThroughputRate(

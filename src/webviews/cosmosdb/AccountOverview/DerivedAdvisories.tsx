@@ -246,21 +246,21 @@ function ruleMeta(rule: DerivedAdvisoryRule): { name: string; description: strin
             return {
                 name: l10n.t('Autoscale candidates'),
                 description: l10n.t(
-                    'Bursty workloads that sit idle between spikes would usually cost less on autoscale than on fixed manual throughput.',
+                    'Measured hourly demand and regional billing terms indicate autoscale could cost less at the same capacity.',
                 ),
             };
         case 'StorageGrowthRisk':
             return {
-                name: l10n.t('Storage growth risk'),
+                name: l10n.t('Container storage growth'),
                 description: l10n.t(
-                    'A physical partition has reached the 50 GiB split ceiling or is on track to reach it soon.',
+                    'Measured container data size and changes support retention planning, not a forecast of partition limits.',
                 ),
             };
         case 'StorageSkewRisk':
             return {
-                name: l10n.t('Storage skew'),
+                name: l10n.t('Logical partition storage'),
                 description: l10n.t(
-                    'One physical partition holds far more data than its siblings and will hit the split ceiling long before them.',
+                    'A recent logical-key size sample is close to the default limit. Verify the applicable limit and remaining headroom.',
                 ),
             };
         case 'IndexingCostRisk':
@@ -309,14 +309,14 @@ function ruleMeta(rule: DerivedAdvisoryRule): { name: string; description: strin
             return {
                 name: l10n.t('Autoscale to manual candidates'),
                 description: l10n.t(
-                    'Autoscale containers running at a steady load would usually be cheaper on fixed manual throughput.',
+                    'Measured hourly provisioning and regional billing terms indicate manual throughput could cost less at the same capacity.',
                 ),
             };
         case 'ServerlessCandidate':
             return {
                 name: l10n.t('Serverless candidates'),
                 description: l10n.t(
-                    'The account consumption pattern is intermittent enough that serverless may cost less than provisioned throughput.',
+                    'Measured account consumption at regional serverless rates would have cost less than provisioned throughput for the same dates.',
                 ),
             };
         case 'ServerlessThrottling':
@@ -325,9 +325,7 @@ function ruleMeta(rule: DerivedAdvisoryRule): { name: string; description: strin
                 description:
                     l10n.t('A serverless container is throttling requests.') +
                     ' ' +
-                    l10n.t(
-                        'There is no provisioned RU/s setting to raise; consider provisioned capacity for sustained demand.',
-                    ),
+                    l10n.t('Investigate the affected hours; serverless has no provisioned RU/s setting to raise.'),
             };
         case 'CrossPartitionQuery':
             return {
@@ -345,16 +343,16 @@ function ruleMeta(rule: DerivedAdvisoryRule): { name: string; description: strin
             };
         case 'UncontrolledIngestion':
             return {
-                name: l10n.t('Uncontrolled ingestion'),
+                name: l10n.t('Throttling during write activity'),
                 description: l10n.t(
-                    'Write-dominant bursts drive throttling, indicating ingestion is not paced against provisioned throughput.',
+                    'Writes accounted for most measured RU in the same interval that an operation group was throttled. Timing alone does not establish cause.',
                 ),
             };
         case 'SharedThroughputStarvation':
             return {
-                name: l10n.t('Shared-throughput starvation'),
+                name: l10n.t('Shared-pool contention'),
                 description: l10n.t(
-                    'Containers in a shared-throughput database compete for one RU pool and starve each other under load.',
+                    'Recurring differences in RU consumption and throttling between the same shared containers suggest contention.',
                 ),
             };
         case 'PaidContinuousBackup':
@@ -368,21 +366,21 @@ function ruleMeta(rule: DerivedAdvisoryRule): { name: string; description: strin
             return {
                 name: l10n.t('Non-throttling errors'),
                 description: l10n.t(
-                    'Account request errors excluding 429 warrant investigation. Status counts alone do not establish an application defect or identify its source.',
+                    'Only service error responses (HTTP 5xx) are graded, independently in each completed hour. Other error statuses are shown separately in Telemetry observations.',
                 ),
             };
         case 'ThrottlingByOperation':
             return {
                 name: l10n.t('Throttling by operation'),
                 description: l10n.t(
-                    'See which operation contributes the most 429s. Operation mix guides investigation but does not prove a root cause.',
+                    'See which operations received HTTP 429 responses in each observed hour. Operation shares do not indicate the cause.',
                 ),
             };
         case 'PerRegionAutoscaleCandidate':
             return {
                 name: l10n.t('Per-region autoscale review'),
                 description: l10n.t(
-                    'Multi-region provisioned accounts with independent scaling disabled may benefit if autoscale usage and uneven demand justify it.',
+                    'Dynamic scaling lets each region and physical partition scale independently on provisioned autoscale offers, including in single-region accounts.',
                 ),
             };
         case 'ReservedCapacityCandidate':
@@ -747,6 +745,7 @@ export const DerivedAdvisories = ({
 }) => {
     const styles = useStyles();
     const { reportEvent } = useDashboardActions();
+    const { announce } = useAnnounce();
 
     const rootRef = useRef<HTMLDivElement>(null);
     // Card buttons keyed by rule, so focus can return to the section when the open group's last advisory is dismissed.
@@ -833,17 +832,29 @@ export const DerivedAdvisories = ({
             </Tooltip>
         ) : null;
 
-    const throttling = result?.available ? result.throttlingObservation : undefined;
     const capacityThrottling = result?.available ? result.capacityThrottling : undefined;
+    const observations = result?.available ? result.observations : undefined;
+    const throttlingObservations = useMemo(
+        () =>
+            observations?.filter(({ rule }) =>
+                ['ThrottlingByOperation', 'ServerlessThrottling', 'SustainedThrottlingInRegion'].includes(rule),
+            ) ?? [],
+        [observations],
+    );
+    const throttlingCount = (capacityThrottling?.length ?? 0) + throttlingObservations.length;
+    const throttlingSignature = throttlingCount ? JSON.stringify([capacityThrottling, throttlingObservations]) : '';
+    const previousThrottling = useRef(throttlingSignature);
+
+    useEffect(() => {
+        if (active && throttlingCount > 0 && previousThrottling.current !== throttlingSignature) {
+            announce(l10n.t('Throttling observations updated ({count}).', { count: throttlingCount }), {
+                polite: true,
+            });
+        }
+        previousThrottling.current = throttlingSignature;
+    }, [active, announce, throttlingCount, throttlingSignature]);
     const formatRate = (percent: number): string =>
         (percent / 100).toLocaleString(undefined, { style: 'percent', maximumSignificantDigits: 3 });
-    const throttlingSummary = throttling
-        ? l10n.t('HTTP 429s over the last seven days: {throttled} of {total} requests ({rate}).', {
-              throttled: throttling.totalThrottled.toLocaleString(),
-              total: throttling.totalRequests.toLocaleString(),
-              rate: formatRate(throttling.throttleRatePercent),
-          })
-        : undefined;
 
     let body: ReactNode;
     if (loading && !result) {
@@ -896,14 +907,6 @@ export const DerivedAdvisories = ({
                 {active && result?.available && result.costSource?.available === false && (
                     <CostCoverageNotice source={result.costSource} />
                 )}
-                <output>
-                    {throttlingSummary && (
-                        <Text>
-                            {throttlingSummary}
-                            {throttling?.attributionIncomplete && ` ${l10n.t('Operation attribution is incomplete.')}`}
-                        </Text>
-                    )}
-                </output>
                 {!!capacityThrottling?.length && (
                     <details>
                         <summary>
@@ -919,6 +922,23 @@ export const DerivedAdvisories = ({
                                         rate: formatRate(item.throttleRatePercent),
                                     })}
                                     {item.explanation && ` ${item.explanation}`}
+                                </li>
+                            ))}
+                        </ul>
+                    </details>
+                )}
+                {!!observations?.length && (
+                    <details>
+                        <summary>{l10n.t('Telemetry observations ({count})', { count: observations.length })}</summary>
+                        <ul>
+                            {observations.map(({ rule, scope, intervalStart, description, backupStorageEstimate }) => (
+                                <li key={JSON.stringify([rule, scope, intervalStart])}>
+                                    {scope ? `${scope}: ${description}` : description}
+                                    {backupStorageEstimate && (
+                                        <div className={styles.detailDescription}>
+                                            <CostEstimateDetails estimate={backupStorageEstimate} />
+                                        </div>
+                                    )}
                                 </li>
                             ))}
                         </ul>
@@ -1001,7 +1021,7 @@ const CostEstimateDetails = ({ estimate }: { estimate: NonNullable<DerivedAdviso
             <Text weight="semibold">{l10n.t('Estimated backup storage at retail prices: {amount}', { amount })}</Text>
             <Text>
                 {l10n.t(
-                    'Retail-price scenario for removing paid continuous-backup retention, not customer-bill savings. Discounts, restore charges and future storage changes are excluded. Confirm recovery requirements before changing retention.',
+                    'Estimated storage cost at retail prices, not customer-bill savings. Discounts, restore charges and future storage changes are excluded. Confirm recovery requirements before changing retention.',
                 )}
             </Text>
             <Text>
@@ -1100,7 +1120,16 @@ const MetricCoverageNotice = ({
         unsupported: l10n.t('Not supported for this account'),
         logAnalyticsDisabled: l10n.t('Required table unavailable'),
     };
-    const failures = new Map((source?.failures ?? []).map((failure) => [`${failure.rule}:${failure.reason}`, failure]));
+    const failures = new Map(
+        (source?.failures ?? []).map((failure) => [
+            JSON.stringify([
+                failure.rule,
+                failure.reason,
+                failure.rule === 'IndexingCostRisk' ? failure.scope : undefined,
+            ]),
+            failure,
+        ]),
+    );
     return (
         <CollapsibleNotice
             title={l10n.t('Incomplete workload analysis')}
@@ -1120,7 +1149,11 @@ const MetricCoverageNotice = ({
             </div>
             <ul>
                 {[...failures].map(([key, failure]) => (
-                    <li key={key}>{`${ruleMeta(failure.rule).name}: ${reasons[failure.reason]}`}</li>
+                    <li key={key}>
+                        {failure.rule === 'IndexingCostRisk' && failure.scope
+                            ? `${ruleMeta(failure.rule).name} (${failure.scope}): ${reasons[failure.reason]}`
+                            : `${ruleMeta(failure.rule).name}: ${reasons[failure.reason]}`}
+                    </li>
                 ))}
             </ul>
             <div>
@@ -1145,6 +1178,7 @@ const PartialCoverageNotice = ({ source }: { source: DerivedAdvisoriesResult['lo
         probeQueryRuntime: l10n.t('QueryRuntimeStatistics availability'),
         crossPartition: l10n.t('Query fan-out'),
         crossPartitionRu: l10n.t('Query RU evidence'),
+        logicalStorage: l10n.t('Logical partition storage evidence'),
         consistencyReadRu: l10n.t('Consistency read RU evidence'),
         ingestionSummary: l10n.t('Ingestion totals'),
         ingestionBurst: l10n.t('Ingestion bursts'),

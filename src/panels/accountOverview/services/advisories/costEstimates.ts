@@ -7,7 +7,12 @@ import { type CosmosDBManagementClient } from '@azure/arm-cosmosdb';
 import { type MonitorClient } from '@azure/arm-monitor';
 import { type InventoryContainerRow } from '../inventory';
 import { roundMonthlySavings } from './core/helpers';
-import { type CostFailureKind, type CostSourceStatus, type DerivedAdvisory } from './core/types';
+import {
+    type CostFailureKind,
+    type CostSourceStatus,
+    type DerivedAdvisory,
+    type DerivedObservation,
+} from './core/types';
 import { getBackupCostEstimate } from './fetchers/backupCost';
 import {
     classifyCostFailure,
@@ -31,12 +36,6 @@ export function recoverableCapacity(advisory: DerivedAdvisory): number | undefin
         case 'AutoscaleMaxOverProvisioned':
             value = advisory.evidence?.recoverableIdleFloorRu;
             break;
-        case 'MultiRegionWriteAntipattern':
-            value =
-                advisory.evidence?.regionalCapacityQuantified === true
-                    ? advisory.evidence.removableExtraRegionRu
-                    : undefined;
-            break;
         default:
             return undefined;
     }
@@ -48,10 +47,6 @@ function billedUnitsPerHour(advisory: DerivedAdvisory, ru: number, context: Cost
     if (!meter) {
         return undefined;
     }
-    // DX-008 reports capacity already summed across the copies that could be removed.
-    if (advisory.rule === 'MultiRegionWriteAntipattern') {
-        return meter === MULTI_WRITE_METER ? ru / 100 : undefined;
-    }
     const mode =
         advisory.rule === 'OverProvisioning'
             ? 'manual'
@@ -62,9 +57,6 @@ function billedUnitsPerHour(advisory: DerivedAdvisory, ru: number, context: Cost
         return undefined;
     }
     const regions = context.locationNames.length;
-    if (regions === 0 || context.writeLocationNames !== undefined) {
-        return undefined;
-    }
 
     if (meter === MULTI_WRITE_METER) {
         return (ru / 100) * regions;
@@ -80,6 +72,7 @@ function billedUnitsPerHour(advisory: DerivedAdvisory, ru: number, context: Cost
 
 interface CostEnrichmentParams {
     advisories: DerivedAdvisory[];
+    observations?: readonly DerivedObservation[];
     cosmosClient: CosmosDBManagementClient;
     monitorClient: MonitorClient;
     context?: CostContext;
@@ -114,7 +107,7 @@ async function collectAdvisoryCosts(params: CostEnrichmentParams): Promise<CostS
         const ru = recoverableCapacity(advisory);
         return ru === undefined ? [] : [{ advisory, ru }];
     });
-    const backup = advisories.find((advisory) => advisory.rule === 'PaidContinuousBackup' && !advisory.supersededBy);
+    const backup = params.observations?.find((observation) => observation.rule === 'PaidContinuousBackup');
     if (capacity.length === 0 && !backup) {
         return undefined;
     }
@@ -168,7 +161,7 @@ async function collectAdvisoryCosts(params: CostEnrichmentParams): Promise<CostS
             failures.push({ operation: 'backup', kind: params.inventoryCostFailure });
         } else {
             try {
-                backup.costEstimate = await getBackupCostEstimate(
+                backup.backupStorageEstimate = await getBackupCostEstimate(
                     cosmosClient,
                     monitorClient,
                     context,

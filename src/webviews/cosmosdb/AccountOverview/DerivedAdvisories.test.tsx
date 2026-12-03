@@ -20,6 +20,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_ADVISORY_THRESHOLDS } from '../../../panels/accountOverview/services/advisories/core/thresholds';
+import { analyzeDerivedAdvisories } from '../../../panels/accountOverview/services/advisories/engine';
 import { type DerivedAdvisoriesResult, type DerivedAdvisoryRule } from '../../api/types';
 import { CollapsibleNotice } from './CollapsibleNotice';
 import { DashboardActionsProvider } from './DashboardChrome';
@@ -73,27 +75,104 @@ function expandNotice(title: string) {
     return notice;
 }
 
-it.each([
-    { totalThrottled: 99, throttleRatePercent: 0.99, attributionIncomplete: false },
-    { totalThrottled: 1000, throttleRatePercent: 10, attributionIncomplete: true },
-])('shows observed HTTP 429s without creating an operation advisory: %j', (observation) => {
-    showCoverage(undefined, { throttlingObservation: { totalRequests: 10_000, ...observation } });
+it('shows measured zero usage without a retirement recommendation when 30 days are not verified', async () => {
+    const result = analyzeDerivedAdvisories(
+        {
+            weeklyRuPercents: [],
+            hasManualThroughput: true,
+            manualThroughput: [],
+            partitions: [],
+            storage: [],
+            indexing: [],
+            idleContainers: [
+                {
+                    databaseId: 'db',
+                    containerId: 'new-orders',
+                    throughputMode: 'dedicated',
+                    provisionedRu: 1000,
+                    resourceAgeDays: 2,
+                    peakRuPerBucket: 0,
+                },
+            ],
+        },
+        DEFAULT_ADVISORY_THRESHOLDS,
+    );
+    showCoverage(undefined, result);
 
-    const status = screen.getByText(/^HTTP 429s over the last seven days:/);
-    const percent = (observation.throttleRatePercent / 100).toLocaleString(undefined, {
-        style: 'percent',
-        maximumSignificantDigits: 3,
-    });
+    await userEvent.setup().click(screen.getByText('Telemetry observations (1)'));
+    expect(screen.getByText(/no RU consumption was measured/i)).toBeVisible();
+    expect(screen.getByText(/30 consecutive days/i)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /provisioned offer looks idle/i })).not.toBeInTheDocument();
+    expect(screen.getByText('No advisories from your telemetry right now.')).toBeVisible();
+});
+
+it('shows HTTP 429s by observed hour without creating an operation advisory', async () => {
+    const result = analyzeDerivedAdvisories(
+        {
+            weeklyRuPercents: [],
+            hasManualThroughput: false,
+            partitions: [],
+            storage: [],
+            indexing: [],
+            accountResponseHours: [{ hourStart: Date.UTC(2026, 0, 1, 10), counts: { 200: 1995, 429: 5 } }],
+        },
+        DEFAULT_ADVISORY_THRESHOLDS,
+    );
+    showCoverage(undefined, result);
+    const summary = screen.getByText('Telemetry observations (1)');
+    expect(summary).toHaveAccessibleName('Telemetry observations (1)');
+    await userEvent.setup().click(summary);
+    const status = screen.getByText(/5 of 2000 attempts returned HTTP 429 \(0\.25%\)/);
     expect(status).toBeVisible();
-    expect(status).toHaveTextContent(
-        `${observation.totalThrottled.toLocaleString()} of ${(10_000).toLocaleString()} requests (${percent}).`,
-    );
-    expect(screen.getAllByRole('status')).toContain(status.closest('output'));
-    expect(status.textContent?.includes('Operation attribution is incomplete.')).toBe(
-        observation.attributionIncomplete,
-    );
+    expect(status).toHaveTextContent('Operation attribution is unavailable for this hour.');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /throttling by operation/i })).not.toBeInTheDocument();
+});
+
+it('announces new and changed throttling observations without repeating hidden or unchanged results', () => {
+    const announce = vi.fn();
+    const announcer = { announce };
+    const view = (count: number, active = true) => (
+        <FluentProvider theme={webLightTheme}>
+            <AnnounceProvider value={announcer}>
+                <DashboardActionsProvider value={{ openUrl: vi.fn(), showOutput: vi.fn(), reportEvent: vi.fn() }}>
+                    <DerivedAdvisories
+                        active={active}
+                        result={{
+                            available: true,
+                            generatedAt: 0,
+                            advisories: [],
+                            observations:
+                                count > 0
+                                    ? [
+                                          {
+                                              rule: 'ThrottlingByOperation',
+                                              description: `${count} observed HTTP 429 responses.`,
+                                          },
+                                      ]
+                                    : [],
+                        }}
+                        loading={false}
+                        dismissedIds={new Set()}
+                        onDismiss={vi.fn()}
+                    />
+                </DashboardActionsProvider>
+            </AnnounceProvider>
+        </FluentProvider>
+    );
+    const { rerender } = render(view(0));
+    expect(announce).not.toHaveBeenCalled();
+    rerender(view(5));
+    expect(announce).toHaveBeenCalledExactlyOnceWith('Throttling observations updated (1).', { polite: true });
+    expect(screen.getByText('Telemetry observations (1)')).toHaveAccessibleName('Telemetry observations (1)');
+    announce.mockClear();
+    rerender(view(5));
+    expect(announce).not.toHaveBeenCalled();
+    rerender(view(10));
+    expect(announce).toHaveBeenCalledExactlyOnceWith('Throttling observations updated (1).', { polite: true });
+    announce.mockClear();
+    rerender(view(15, false));
+    expect(announce).not.toHaveBeenCalled();
 });
 
 it('shows resource-level throttling details without a capacity recommendation', async () => {
@@ -596,16 +675,11 @@ describe('metric coverage and actionable findings', () => {
         showCoverage(
             { available: true },
             {
-                advisories: [
+                observations: [
                     {
-                        id: 'backup',
                         rule: 'PaidContinuousBackup',
-                        severity: 'Low',
-                        title: 'Backup',
-                        rationale: 'Configuration observation.',
-                        suggestedAction: 'Review.',
-                        thresholdReference: 'Policy.',
-                        costEstimate: {
+                        description: 'Review continuous backup retention.',
+                        backupStorageEstimate: {
                             basis: 'azureRetailPrice',
                             currency: 'USD',
                             monthlyAmount: 0.001,
@@ -626,9 +700,9 @@ describe('metric coverage and actionable findings', () => {
                 ],
             },
         );
-        await user.click(screen.getByRole('button', { name: /^Paid continuous backup\./ }));
-        await user.click(screen.getByRole('button', { name: 'Account-wide' }));
-        const detail = screen.getByRole('region', { name: 'Account-wide' });
+        await user.click(screen.getByText('Telemetry observations (1)'));
+        const detail = screen.getByText('Review continuous backup retention.').closest('li');
+        expect(detail).toBeVisible();
         expect(detail).toHaveTextContent('Estimated backup storage at retail prices: Less than 0.01 USD per month');
         expect(detail).toHaveTextContent('not customer-bill savings');
         expect(detail).toHaveTextContent('Discounts, restore charges and future storage changes are excluded.');
@@ -1148,7 +1222,7 @@ describe('metric coverage and actionable findings', () => {
         expect(button).toHaveAccessibleName(/^Serverless throttling/);
         expect(button).toHaveTextContent(
             'A serverless container is throttling requests. ' +
-                'There is no provisioned RU/s setting to raise; consider provisioned capacity for sustained demand.',
+                'Investigate the affected hours; serverless has no provisioned RU/s setting to raise.',
         );
         await userEvent.setup().click(button);
         expect(screen.getByRole('dialog')).toHaveTextContent('Consider provisioned capacity.');

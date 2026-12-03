@@ -5,8 +5,7 @@
 
 import * as l10n from '@vscode/l10n';
 import { Detector, type DetectorContext, type DetectorEvaluation } from '../core/Detector';
-import { DIAGNOSTIC_POLICY } from '../core/thresholds';
-import { type AdvisoryEvaluation, type DerivedAdvisory } from '../core/types';
+import { type AdvisoryEvaluation } from '../core/types';
 
 export class ReservedCapacityCandidateDetector extends Detector {
     readonly rule = 'ReservedCapacityCandidate' as const;
@@ -19,39 +18,30 @@ export class ReservedCapacityCandidateDetector extends Detector {
         if (isServerless === true) {
             return { rootCause: 'serverless' };
         }
-        if (isServerless !== false || provisionedRu === undefined || !Number.isFinite(provisionedRu)) {
+        if (
+            isServerless !== false ||
+            provisionedRu === undefined ||
+            !Number.isFinite(provisionedRu) ||
+            provisionedRu < 0
+        ) {
             return { rootCause: 'unknown' };
         }
-        if (provisionedRu < DIAGNOSTIC_POLICY.reservedCapacity.minBaselineRu) {
-            return { rootCause: 'below_baseline' };
-        }
-        const advisory: DerivedAdvisory = {
-            id: this.rule,
-            rule: this.rule,
-            severity: 'Low',
-            title: l10n.t('Review reserved-capacity coverage'),
-            rationale: l10n.t(
-                'Distinct provisioned offers total `{ru} RU/s` (manual allocations plus autoscale maxima). This is a configuration proxy, not a measured stable billable baseline. Low severity describes the review advisory, not utilization or potential savings.',
-                { ru: provisionedRu },
-            ),
-            suggestedAction: l10n.t(
-                'Review eligible usage, existing reservation coverage, negotiated rates and future demand in Cost Management before considering a one- or three-year commitment. This check does not establish that reservations are absent or quantify a discount.',
-            ),
-            thresholdReference: l10n.t(
-                'Threshold: at least `{ru} RU/s` of provisioned capacity; constant Low severity',
-                {
-                    ru: DIAGNOSTIC_POLICY.reservedCapacity.minBaselineRu,
-                },
-            ),
-            evidence: { provisionedRu },
-            actionEligibility: 'requiresValidation',
-            agentKitRule: null,
+        return {
+            rootCause: 'reservation_review',
+            observation: {
+                rule: this.rule,
+                description:
+                    l10n.t(
+                        'Configured offers total {ru} RU/s across manual allocations and autoscale maxima. This is not a measured billable baseline.',
+                        { ru: provisionedRu.toLocaleString() },
+                    ) +
+                    ' ' +
+                    l10n.t(
+                        'Review eligible usage, existing reservation coverage, and future demand in Cost Management before considering a commitment.',
+                    ),
+            },
         };
-        return { rootCause: 'reserved_candidate', advisory };
     };
-
-    evaluate = (provisionedRu: number | undefined, isServerless: boolean | undefined) =>
-        this.evaluateResult(provisionedRu, isServerless).advisory;
 
     protected evaluateInputs(ctx: DetectorContext): DetectorEvaluation[] {
         return [this.evaluateResult(ctx.inputs.scopeProvisionedRuTotal, ctx.inputs.accountConfig?.isServerless)];

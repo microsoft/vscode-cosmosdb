@@ -13,6 +13,7 @@ import { GB, iso, mockClient } from '../testFixtures';
 import { DAY, HOUR } from '../units';
 import { collectDerivedAdvisories } from './collect';
 import { DEFAULT_ADVISORY_THRESHOLDS } from './core/thresholds';
+import { throughputHistory } from './core/throughputHistory';
 import {
     DERIVED_ADVISORY_RULES,
     type DerivedAdvisoryInputs,
@@ -65,11 +66,11 @@ function partition(overrides: Partial<PartitionSaturationInput> = {}): Partition
 }
 
 describe('pure detector coverage', () => {
-    const operationTraffic: { statusCounts: Record<string, number>; sufficient: boolean; throttling: boolean }[] = [
-        { statusCounts: { 200: 800, 500: 100, 429: 100 }, sufficient: true, throttling: true },
-        { statusCounts: { 200: 1000 }, sufficient: true, throttling: false },
-        { statusCounts: { 200: 999, 429: 1 }, sufficient: true, throttling: false },
-        { statusCounts: { 200: 899, 429: 100 }, sufficient: false, throttling: true },
+    const operationTraffic: { statusCounts: Record<string, number>; throttled: number }[] = [
+        { statusCounts: { 200: 800, 500: 100, 429: 100 }, throttled: 100 },
+        { statusCounts: { 200: 1000 }, throttled: 0 },
+        { statusCounts: { 200: 999, 429: 1 }, throttled: 1 },
+        { statusCounts: { 200: 899, 429: 100 }, throttled: 100 },
     ];
     const operationObservations: (Record<string, number> | undefined)[] = [
         undefined,
@@ -88,14 +89,15 @@ describe('pure detector coverage', () => {
         ),
     )(
         'preserves CODA operation classifications without inventing a decomposition: %j',
-        ({ statusCounts, sufficient, throttling, throttledOperationCounts }) => {
-            const hasOperation = (throttledOperationCounts?.Create ?? 0) > 0;
-            const insufficient = !sufficient || (throttling && !hasOperation);
-            const matches = sufficient && throttling && hasOperation;
+        ({ statusCounts, throttled, throttledOperationCounts }) => {
+            const insufficient = throttled > 0 && throttledOperationCounts?.Create !== throttled;
             const result = analyzeDerivedAdvisories(
                 {
                     ...emptyInputs,
-                    accountRequests: { statusCounts, throttledOperationCounts },
+                    accountResponseHours: [{ hourStart: 0, counts: statusCounts }],
+                    accountThrottledOperationHours: throttledOperationCounts
+                        ? [{ hourStart: 0, counts: throttledOperationCounts }]
+                        : [],
                 },
                 DEFAULT_ADVISORY_THRESHOLDS,
             );
@@ -103,11 +105,9 @@ describe('pure detector coverage', () => {
             expect(result.detectorCoverage.find(({ rule }) => rule === 'ThrottlingByOperation')).toMatchObject({
                 status: insufficient ? 'insufficientData' : 'evaluated',
                 evaluatedCount: insufficient ? 0 : 1,
-                matchedCount: Number(matches),
+                matchedCount: 0,
             });
-            expect(result.advisories.filter(({ rule }) => rule === 'ThrottlingByOperation')).toHaveLength(
-                Number(matches),
-            );
+            expect(result.advisories.filter(({ rule }) => rule === 'ThrottlingByOperation')).toHaveLength(0);
         },
     );
 
@@ -217,41 +217,37 @@ describe('pure detector coverage', () => {
         },
     );
 
-    it.each([undefined, 0.1, 30])(
-        'applies the CODA age gate before singleton classification (%s days)',
-        (resourceAgeDays) => {
-            const young = resourceAgeDays === 0.1;
-            const result = analyzeDerivedAdvisories(
-                {
-                    ...emptyInputs,
-                    partitions: [partition({ partitionCount: 1, physicalPartitionCount: 1, resourceAgeDays })],
-                    storage: [
-                        {
-                            databaseId: 'private-db',
-                            containerId: 'private-container',
-                            resourceAgeDays,
-                            physicalPartitionCount: 1,
-                            partitions: [{ partitionId: '0', samples: [{ timestamp: 0, bytes: GB }] }],
-                        },
-                    ],
-                },
-                DEFAULT_ADVISORY_THRESHOLDS,
-            );
+    it.each([undefined, 0.1, 30])('classifies a verified singleton regardless of age (%s days)', (resourceAgeDays) => {
+        const result = analyzeDerivedAdvisories(
+            {
+                ...emptyInputs,
+                partitions: [partition({ partitionCount: 1, physicalPartitionCount: 1, resourceAgeDays })],
+                storage: [
+                    {
+                        databaseId: 'private-db',
+                        containerId: 'private-container',
+                        resourceAgeDays,
+                        physicalPartitionCount: 1,
+                        partitions: [{ partitionId: '0', samples: [{ timestamp: 0, bytes: GB }] }],
+                    },
+                ],
+            },
+            DEFAULT_ADVISORY_THRESHOLDS,
+        );
 
-            for (const rule of ['HotPartitionRisk', 'StorageSkewRisk']) {
-                expect(result.detectorCoverage.find((entry) => entry.rule === rule)).toMatchObject({
-                    status: young ? 'insufficientData' : 'notApplicable',
-                    notApplicableCount: young ? 0 : 1,
-                    insufficientDataCount: young ? 1 : 0,
-                    evaluatedCount: 0,
-                    unavailableReasons: [],
-                });
-            }
-            expect(
-                result.advisories.filter(({ rule }) => rule === 'HotPartitionRisk' || rule === 'StorageSkewRisk'),
-            ).toEqual([]);
-        },
-    );
+        for (const rule of ['HotPartitionRisk', 'StorageSkewRisk']) {
+            expect(result.detectorCoverage.find((entry) => entry.rule === rule)).toMatchObject({
+                status: 'notApplicable',
+                notApplicableCount: 1,
+                insufficientDataCount: 0,
+                evaluatedCount: 0,
+                unavailableReasons: [],
+            });
+        }
+        expect(
+            result.advisories.filter(({ rule }) => rule === 'HotPartitionRisk' || rule === 'StorageSkewRisk'),
+        ).toEqual([]);
+    });
 
     it('does not evaluate partition findings from missing throttling evidence', () => {
         const result = analyzeDerivedAdvisories(
@@ -311,25 +307,30 @@ describe('pure detector coverage', () => {
         { consistencyLevel: undefined, regionCount: 1, status: 'insufficientData' },
         { consistencyLevel: undefined, regionCount: 0, status: 'insufficientData' },
         { consistencyLevel: 'Strong', regionCount: 1, status: 'evaluated' },
-        { consistencyLevel: 'BoundedStaleness', regionCount: 1, status: 'notApplicable' },
-    ])('preserves the original consistency eligibility: %j', ({ consistencyLevel, regionCount, status }) => {
-        const result = analyzeDerivedAdvisories(
-            {
-                ...emptyInputs,
-                accountConfig: {
-                    accountName: 'private-account',
-                    consistencyLevel,
-                    regionCount,
-                    multiRegionWritesEnabled: false,
-                    writeRegionCount: 1,
-                    api: API.Core,
+        { consistencyLevel: 'BoundedStaleness', regionCount: 1, status: 'evaluated' },
+    ])(
+        'reports consistency coverage from the known level and region count: %j',
+        ({ consistencyLevel, regionCount, status }) => {
+            const result = analyzeDerivedAdvisories(
+                {
+                    ...emptyInputs,
+                    accountConfig: {
+                        accountName: 'private-account',
+                        consistencyLevel,
+                        regionCount,
+                        multiRegionWritesEnabled: false,
+                        writeRegionCount: 1,
+                        api: API.Core,
+                    },
                 },
-            },
-            DEFAULT_ADVISORY_THRESHOLDS,
-        );
+                DEFAULT_ADVISORY_THRESHOLDS,
+            );
 
-        expect(result.detectorCoverage.find(({ rule }) => rule === 'ExpensiveConsistency')).toMatchObject({ status });
-    });
+            expect(result.detectorCoverage.find(({ rule }) => rule === 'ExpensiveConsistency')).toMatchObject({
+                status,
+            });
+        },
+    );
 
     it('covers exactly the registered rule catalog, including rules with no inputs', () => {
         const result = analyzeDerivedAdvisories(emptyInputs, DEFAULT_ADVISORY_THRESHOLDS);
@@ -348,7 +349,7 @@ describe('pure detector coverage', () => {
                 partition(),
                 partition({ maxP99: 50 }),
                 partition({ partitionCount: 1, physicalPartitionCount: 1 }),
-                partition({ resourceAgeDays: 0.5 }),
+                partition({ totalRequests: undefined, throttleRatePercent: undefined }),
             ],
         };
         const result = analyzeDerivedAdvisories(inputs, DEFAULT_ADVISORY_THRESHOLDS);
@@ -387,7 +388,9 @@ describe('pure detector coverage', () => {
                     {
                         databaseId: 'private-db',
                         provisionedRu: 1000,
-                        ruPercents: [10],
+                        ruPercents: [],
+                        hourlyHistory: throughputHistory(2 * HOUR, []),
+                        modeComparison: { regions: [throughputHistory(2 * HOUR, [])] },
                         resourceAgeDays: 30,
                     },
                 ],
@@ -406,17 +409,12 @@ describe('pure detector coverage', () => {
     });
 
     it.each([
-        { rule: 'StorageGrowthRisk', sizes: [[0.5], [30]], status: 'insufficientData', matches: 0 },
-        { rule: 'StorageGrowthRisk', sizes: [[30, 30], [30]], status: 'insufficientData', matches: 0 },
-        { rule: 'StorageGrowthRisk', sizes: [[10, 10.1], []], status: 'insufficientData', matches: 0 },
-        { rule: 'StorageGrowthRisk', sizes: [[30, 30], [0.5]], status: 'evaluated', matches: 0 },
-        { rule: 'StorageGrowthRisk', sizes: [[45, 46], []], status: 'evaluated', matches: 1 },
         { rule: 'StorageSkewRisk', sizes: [[30], [30], []], status: 'evaluated', matches: 0 },
         { rule: 'StorageSkewRisk', sizes: [[0.5], [0.1], []], status: 'evaluated', matches: 0 },
         { rule: 'StorageSkewRisk', sizes: [[30], []], status: 'insufficientData', matches: 0 },
         { rule: 'StorageSkewRisk', sizes: [[30], [30]], status: 'evaluated', matches: 0 },
         { rule: 'StorageSkewRisk', sizes: [[30]], status: 'notApplicable', matches: 0 },
-        { rule: 'StorageSkewRisk', sizes: [[40], [5], []], status: 'evaluated', matches: 1 },
+        { rule: 'StorageSkewRisk', sizes: [[40], [5], []], status: 'evaluated', matches: 0 },
     ] satisfies {
         rule: DerivedAdvisoryRule;
         sizes: number[][];
@@ -471,6 +469,7 @@ describe('pure detector coverage', () => {
                         containerId: 'private-container',
                         provisionedRu: 10000,
                         peakRuPerBucket: 0,
+                        completeZeroWindow: true,
                         throughputMode: 'dedicated',
                         resourceAgeDays: 30,
                     },
@@ -521,17 +520,21 @@ describe('detector dependency coverage', () => {
                 rows: [target],
                 databases: [target.databaseId],
                 throughputInventoryComplete: true,
-                offers: [
-                    {
-                        databaseId: target.databaseId,
-                        containerId: target.containerId,
-                        offerLevel: 'container',
-                        throughputMode: target.throughputMode,
-                        offerThroughputMode: target.offerThroughputMode === 'autoscale' ? 'autoscale' : 'manual',
-                        throughputRU: 1000,
-                        resourceCreatedAt: target.resourceCreatedAt,
-                    },
-                ],
+                offers:
+                    target.throughputMode === 'serverless'
+                        ? []
+                        : [
+                              {
+                                  databaseId: target.databaseId,
+                                  containerId: target.containerId,
+                                  offerLevel: 'container',
+                                  throughputMode: target.throughputMode,
+                                  offerThroughputMode:
+                                      target.offerThroughputMode === 'autoscale' ? 'autoscale' : 'manual',
+                                  throughputRU: 1000,
+                                  resourceCreatedAt: target.resourceCreatedAt,
+                              },
+                          ],
             });
             return {
                 monitorClient,
@@ -539,10 +542,99 @@ describe('detector dependency coverage', () => {
                 accountId: 'private-account',
                 resourceGroup: 'private-rg',
                 accountName: 'private-account',
-                isServerless: false,
+                isServerless: target.throughputMode === 'serverless',
                 advisoryThresholds: DEFAULT_ADVISORY_THRESHOLDS,
             };
         }
+
+        it.each([
+            { review: false, openTail: false },
+            { review: true, openTail: false },
+            { review: false, openTail: true },
+        ])(
+            'collects serverless storage growth (retention review: $review, open tail: $openTail)',
+            async ({ review, openTail }) => {
+                const target = row({
+                    throughputMode: 'serverless',
+                    throughputRU: undefined,
+                    offerLevel: 'none',
+                    offerThroughputMode: 'serverless',
+                    indexingMode: 'none',
+                });
+                const params = setup(target);
+                const midnight = Date.UTC(2026, 0, 4);
+                vi.spyOn(Date, 'now').mockReturnValue(midnight + (openTail ? -HOUR / 2 : 0));
+                const start = review || openTail ? midnight - 3 * DAY : midnight - 2 * HOUR;
+                const sampleCount = review || openTail ? 72 : 2;
+                const data = Array.from({ length: sampleCount }, (_, index) => ({
+                    timeStamp: new Date(start + index * HOUR),
+                    maximum: GB + (index * GB) / (sampleCount - 1),
+                }));
+                const read = vi
+                    .spyOn(params.monitorClient.metrics, 'list')
+                    .mockImplementation(async (_resource, options) => ({
+                        cost: 0,
+                        timespan: 'window',
+                        value:
+                            options?.metricnames === 'DataUsage' && options.aggregation === 'Maximum'
+                                ? [
+                                      {
+                                          id: 'data',
+                                          type: 'metric',
+                                          name: { value: 'DataUsage', localizedValue: 'Data Usage' },
+                                          unit: 'Bytes',
+                                          timeseries: [{ data }],
+                                      },
+                                  ]
+                                : [],
+                    }));
+
+                const result = await collectDerivedAdvisories(params);
+                const storage = result.observations?.filter(({ rule }) => rule === 'StorageGrowthRisk');
+
+                expect(storage).toEqual([
+                    {
+                        rule: 'StorageGrowthRisk',
+                        scope: 'private-db/private-container',
+                        description: expect.stringContaining('a net change of 1 GiB'),
+                    },
+                ]);
+                expect(storage?.[0].description.includes('Review retention or archival needs')).toBe(review);
+                expect(read).toHaveBeenCalledWith(
+                    params.accountId,
+                    expect.objectContaining({
+                        metricnames: 'DataUsage',
+                        filter: "CollectionName eq 'private-container' and DatabaseName eq 'private-db'",
+                    }),
+                );
+                expect(
+                    read.mock.calls.some(([, options]) => options?.metricnames === 'PhysicalPartitionSizeInfo'),
+                ).toBe(false);
+                expect(result.detectorCoverage.find(({ rule }) => rule === 'StorageGrowthRisk')).toMatchObject({
+                    status: 'evaluated',
+                    evaluatedCount: 1,
+                    matchedCount: 0,
+                });
+                expect(result.advisories.some(({ rule }) => rule === 'StorageGrowthRisk')).toBe(false);
+            },
+        );
+
+        it('reports missing serverless storage metrics without manufacturing a growth observation', async () => {
+            const params = setup(row({ throughputMode: 'serverless', throughputRU: undefined, offerLevel: 'none' }));
+
+            const result = await collectDerivedAdvisories(params);
+
+            expect(result.detectorCoverage.find(({ rule }) => rule === 'StorageGrowthRisk')).toMatchObject({
+                status: 'insufficientData',
+                evaluatedCount: 0,
+            });
+            expect(result.metricSource.failures).toContainEqual({
+                rule: 'StorageGrowthRisk',
+                scope: 'private-db/private-container',
+                reason: 'noData',
+            });
+            expect(result.observations?.some(({ rule }) => rule === 'StorageGrowthRisk')).toBe(false);
+        });
 
         function mockRegionalReads(
             monitorClient: ReturnType<typeof mockClient>,
@@ -577,6 +669,12 @@ describe('detector dependency coverage', () => {
                             ? sizes
                             : [];
                 const [start, end] = (options?.timespan ?? '').split('/').map(Date.parse);
+                const bucket = options?.interval === 'PT5M' ? HOUR / 12 : HOUR;
+                const pressure =
+                    name === 'NormalizedRUConsumption' ||
+                    (name === 'PhysicalPartitionCount' && options?.interval === 'PT5M');
+                const firstBucket = pressure ? Math.floor(start / bucket) * bucket : start;
+
                 return {
                     timespan: '',
                     value:
@@ -592,10 +690,10 @@ describe('detector dependency coverage', () => {
                                           metadatavalues: [
                                               { name: { value: 'PhysicalPartitionId' }, value: `${index}` },
                                           ],
-                                          data: Array.from({ length: Math.ceil((end - start) / HOUR) }, (_, i) => ({
-                                              timeStamp: new Date(start + i * HOUR),
-                                              maximum,
-                                          })),
+                                          data: Array.from(
+                                              { length: Math.ceil((end - firstBucket) / bucket) },
+                                              (_, i) => ({ timeStamp: new Date(firstBucket + i * bucket), maximum }),
+                                          ),
                                       })),
                                   },
                               ],
@@ -627,12 +725,12 @@ describe('detector dependency coverage', () => {
                 const getCount = vi.spyOn(metrics, 'getContainerPartitionCount');
                 const match = state === 'positive';
                 const evaluated = match || (state === 'balanced' && !countFailed);
-                const singleton = state === 'single' && !countFailed;
                 mockRegionalReads(params.monitorClient, { count: Math.max(ru.length, 1), ru, sizes, countFailed });
 
                 const captured = await captureReadDiagnostics(() => collectDerivedAdvisories(params));
 
                 for (const rule of ['HotPartitionRisk', 'StorageSkewRisk']) {
+                    const singleton = !countFailed && (state === 'single' || state === 'young');
                     expect(captured.result.detectorCoverage.find((entry) => entry.rule === rule)).toMatchObject({
                         status: countFailed
                             ? match
@@ -645,7 +743,7 @@ describe('detector dependency coverage', () => {
                                 : 'insufficientData',
                         notApplicableCount: Number(singleton),
                         evaluatedCount: Number(evaluated),
-                        matchedCount: Number(match),
+                        matchedCount: Number(match && rule === 'HotPartitionRisk'),
                         unavailableReasons: countFailed ? ['rbac'] : [],
                     });
                     expect(
@@ -703,17 +801,17 @@ describe('detector dependency coverage', () => {
                 const hotSingleton = state !== 'missing' && state !== 'multiple' && !ageFailed;
 
                 expect(coverage).toMatchObject({
-                    status: ageFailed ? 'unavailable' : storageSingleton ? 'notApplicable' : 'insufficientData',
+                    status: storageSingleton ? 'notApplicable' : 'insufficientData',
                     notApplicableCount: Number(storageSingleton),
                     evaluatedCount: 0,
                     matchedCount: 0,
-                    unavailableReasons: ageFailed ? ['rbac'] : [],
+                    unavailableReasons: [],
                 });
                 expect(
                     result.metricSource.failures.some(
                         ({ rule, reason }) => rule === 'StorageSkewRisk' && reason === 'rbac',
                     ),
-                ).toBe(ageFailed);
+                ).toBe(false);
                 expect(result.detectorCoverage.find(({ rule }) => rule === 'HotPartitionRisk')).toMatchObject({
                     status: ageFailed ? 'unavailable' : hotSingleton ? 'notApplicable' : 'insufficientData',
                     notApplicableCount: Number(hotSingleton),
@@ -871,7 +969,7 @@ describe('detector dependency coverage', () => {
             const result = await collectDerivedAdvisories(params);
 
             expect(result.detectorCoverage.find(({ rule }) => rule === 'PartitionMergeCandidate')).toMatchObject({
-                status: count === 1 ? 'notApplicable' : 'unavailable',
+                status: count === 1 ? 'notApplicable' : 'partial',
                 notApplicableCount: count === 1 ? 1 : 0,
                 unavailableReasons: count === 1 ? [] : ['noData'],
             });

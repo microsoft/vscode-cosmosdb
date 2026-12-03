@@ -7,6 +7,7 @@ import * as l10n from '@vscode/l10n';
 import { escapeAdvisoryText } from '../../../advisoryText';
 import { Detector, type DetectorContext, type DetectorEvaluation } from '../core/Detector';
 import { clampRationale } from '../core/helpers';
+import { evaluateSharedIntervals } from '../core/intervalContention';
 import { DIAGNOSTIC_POLICY } from '../core/thresholds';
 import {
     type AdvisoryEvaluation,
@@ -65,7 +66,7 @@ function evaluateSharedThroughputStarvation(
         return { rootCause: 'insufficient_data' };
     }
     if (poolRate < thresholds.poolThrottlePct) {
-        return { rootCause: 'not_throttling' };
+        return { rootCause: 'below_pool_throttle_threshold' };
     }
     const share = (c: CollectionTrafficInput): number => (100 * c.ruConsumed) / ruTotal;
     const throttleRate = (c: CollectionTrafficInput): number =>
@@ -144,15 +145,18 @@ export class SharedThroughputStarvationDetector extends Detector {
     protected evaluateInputs(ctx: DetectorContext): DetectorEvaluation[] {
         const t = ctx.thresholds;
 
-        return (ctx.inputs.sharedThroughput ?? []).map((input) =>
-            this.evaluateResult(input, {
+        return (ctx.inputs.sharedThroughput ?? []).map((input) => {
+            const cutoffs = {
                 minRequests: t.sharedThroughputMinRequests,
                 poolThrottlePct: t.sharedThroughputPoolThrottlePct,
                 dominancePct: t.sharedThroughputDominancePct,
                 victimThrottlePct: t.sharedThroughputVictimThrottlePct,
                 victimSharePct: t.sharedThroughputVictimSharePct,
-            }),
-        );
+            };
+            return input.trafficIntervals
+                ? evaluateSharedIntervals(input, cutoffs)
+                : this.evaluateResult(input, cutoffs);
+        });
     }
 }
 

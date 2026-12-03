@@ -6,7 +6,8 @@
 import * as l10n from '@vscode/l10n';
 import { escapeAdvisoryText } from '../../../advisoryText';
 import { Detector, type DetectorContext, type DetectorEvaluation } from '../core/Detector';
-import { clampRationale, hasMinimumKnownResourceAge, offerScope } from '../core/helpers';
+import { clampRationale, offerScope } from '../core/helpers';
+import { evaluateHourlySkew } from '../core/hourlyPartitionPressure';
 import { DIAGNOSTIC_POLICY } from '../core/thresholds';
 import {
     type AdvisoryEvaluation,
@@ -35,9 +36,6 @@ function evaluateHotPartitionRisk(
     headroomPercent: number,
     throttleThresholdPercent: number,
 ): AdvisoryEvaluation<'HotPartitionRisk'> & { partitionEvidence?: PartitionCoverageEvidence } {
-    if (!hasMinimumKnownResourceAge(input.resourceAgeDays, DIAGNOSTIC_POLICY.partitionSaturation.minResourceAgeDays)) {
-        return { rootCause: 'insufficient_data' };
-    }
     const classify = ({
         maxP99,
         minP99,
@@ -162,7 +160,21 @@ export class HotPartitionRiskDetector extends Detector {
         const t = ctx.thresholds;
 
         return ctx.inputs.partitions.map((p) =>
-            this.evaluateResult(p, t.partitionSaturationPercent, t.partitionHeadroomPercent, t.throttleRatePercent),
+            p.hourlyPressure
+                ? evaluateHourlySkew(
+                      { ...p, hourlyPressure: p.hourlyPressure },
+                      {
+                          hot: t.partitionSaturationPercent,
+                          cool: t.partitionHeadroomPercent,
+                          throttled: t.throttleRatePercent,
+                      },
+                  )
+                : this.evaluateResult(
+                      p,
+                      t.partitionSaturationPercent,
+                      t.partitionHeadroomPercent,
+                      t.throttleRatePercent,
+                  ),
         );
     }
 }

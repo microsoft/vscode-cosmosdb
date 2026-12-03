@@ -9,8 +9,6 @@ import { crossPartitionQueryDetector } from '../detectors/CrossPartitionQueryDet
 import { multiRegionWriteAntipatternDetector } from '../detectors/MultiRegionWriteAntipatternDetector';
 import { paidContinuousBackupDetector } from '../detectors/PaidContinuousBackupDetector';
 import { partitionMergeCandidateDetector } from '../detectors/PartitionMergeCandidateDetector';
-import { storageGrowthRiskDetector } from '../detectors/StorageGrowthRiskDetector';
-import { GIB } from '../detectors/storageMath';
 import { executeCase, SUPPORTED_DETECTORS } from './bindings';
 import { parseFeature } from './features';
 
@@ -31,7 +29,7 @@ const fixtures = [
     ],
     [
         '004',
-        `a manual container with 1200 RU/s that consumed at most 2 RU in any bucket
+        `a manual container with 1200 RU/s that consumed at most 0 RU in any bucket
     And the container was created 30 days before the window ended`,
         'idle',
         'Medium',
@@ -89,7 +87,7 @@ const fixtures = [
         'Medium',
     ],
     ['014', 'an account with 32 hourly samples at 2 RU/s and one peak of 200 RU/s', 'serverless_candidate', 'Low'],
-    ['015', 'a container whose partitions hold 35,2 GiB', 'storage_skew', 'Medium'],
+    ['015', 'a container whose partitions hold 35,2 GiB', 'storage_skew', 'None'],
     [
         '016',
         `the default consistency is Bounded_staleness
@@ -97,14 +95,13 @@ const fixtures = [
         'premium_multi_region',
         'Low',
     ],
-    ['017', 'the busiest partition holds 42 GiB and grows 2 GiB per day', 'rapid_growth', 'High'],
     ['018', 'a serverless container with 2000 requests of which 200 were throttled', 'serverless_throttling', 'Medium'],
     [
         '019',
         `a non-production account
     And the backup policy is Continuous with tier Continuous35Days`,
         'nonprod_paid_continuous_backup',
-        'Medium',
+        'None',
     ],
     [
         '021',
@@ -112,16 +109,22 @@ const fixtures = [
     And 900 throttled Query operations
     And 100 throttled Read operations`,
         'decomposed',
+        'None',
+    ],
+    [
+        '022',
+        `the account spans 1 regions
+    And an autoscale container offer and explicitly disabled dynamic scaling`,
+        'prpa_candidate',
         'High',
     ],
-    ['022', 'the account spans 4 regions', 'prpa_candidate', 'Low'],
-    ['023', 'an account provisioning 6000 RU/s', 'reserved_candidate', 'Low'],
+    ['023', 'an account provisioning 6000 RU/s', 'reservation_review', 'None'],
     [
         '024',
         `a container with 45 GiB of index and 90 GiB of data
     And the indexing policy excludes 4 user paths`,
         'high_index_ratio',
-        'Low',
+        'None',
     ],
 ] as const;
 
@@ -149,16 +152,20 @@ describe('all native CODA adapters without private-source access', () => {
         );
     });
 
+    it('rejects an unsupported DX-002 report outcome instead of accepting any ungraded finding', async () => {
+        const testCase = scenario(
+            '002',
+            fixtures[0][1],
+            'the DX-002 report shows an unsupported outcome for 1 observed fan-out queries',
+        );
+        await expect(executeCase(testCase)).rejects.toThrow(/unbound/i);
+    });
+
     it.each([
         {
             detector: '002',
             given: 'a container with 2400 queries that all fan out across 1 physical partitions in a 2 hour window',
             root: 'single_partition_container',
-        },
-        {
-            detector: '017',
-            given: 'the busiest partition holds 0 GiB and grows 1 GiB per day',
-            root: 'insufficient_data',
         },
         {
             detector: '021',
@@ -277,24 +284,6 @@ describe('all native CODA adapters without private-source access', () => {
                 },
             }),
         );
-    });
-
-    it.each(['first', 'last'])('preserves both storage histories with the full partition %s', async (order) => {
-        const evaluate = vi.spyOn(storageGrowthRiskDetector, 'evaluateResult');
-        const testCase = scenario(
-            '017',
-            `a container with a partition at 50 GiB and another partition growing quickly
-    And the full partition is listed ${order}`,
-            'the root cause is at_or_over_limit',
-            'reads the partition sizes for DX-017',
-        );
-
-        expect(await executeCase(testCase)).toBe(1);
-        const histories = evaluate.mock.calls[0][0].partitions.map((partition) =>
-            partition.samples.map(({ bytes }) => bytes / GIB),
-        );
-        const expected = [Array<number>(10).fill(50), Array.from({ length: 10 }, (_, index) => 2 * (index + 1))];
-        expect(histories).toEqual(order === 'first' ? expected : expected.reverse());
     });
 
     it('distinguishes a missing continuous retention tier from an unrecognized tier string', async () => {

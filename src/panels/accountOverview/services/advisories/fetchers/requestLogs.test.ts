@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
     fetchConsistencyReadRu,
     fetchCrossPartitionShapes,
+    fetchSharedTrafficIntervals,
     fetchSharedThroughputTraffic,
     fetchUncontrolledIngestion,
     logWindow,
@@ -106,10 +107,43 @@ describe('weighted five-minute request logs', () => {
             startTime: new Date('2026-11-10T09:15:00Z'),
             endTime: new Date('2026-11-11T09:15:00Z'),
         });
+
         expect(SPAN.endTime.getTime() - SPAN.startTime.getTime()).toBe(86_400_000);
         expect(requestLogWindow('CDBDataPlaneRequests', NOW)).toEqual(logWindow(NOW));
     });
 
+    it('skips the partial leading raw bin without discarding complete bins or the open tail', async () => {
+        const firstFull = '2026-11-10T09:20:00.000Z';
+        const secondFull = '2026-11-10T09:25:00.000Z';
+        const open = '2026-11-11T09:15:00.000Z';
+        const queryResource = vi.fn<LogsQueryExecutor['queryResource']>(async (_id, query, window) => {
+            const times = [
+                ...(window.startTime.getTime() < Date.parse(firstFull) ? ['2026-11-10T09:15:00.000Z'] : []),
+                firstFull,
+                secondFull,
+                open,
+            ];
+            expect(query).toContain(`TimeGenerated >= datetime(${firstFull})`);
+            return success(
+                ['interval', 'CollectionName', 'requests', 'throttled', 'ru', 'invalidRows'],
+                times.map((time) => [time, 'member', 1000, 100, 500, 0]),
+            );
+        });
+        const result = await fetchSharedTrafficIntervals(
+            { queryResource },
+            RESOURCE,
+            'db',
+            4000,
+            logWindow(NOW),
+            vi.fn(),
+            'CDBDataPlaneRequests',
+        );
+
+        expect(result.trafficIntervals?.map(({ start }) => start)).toEqual(
+            [firstFull, secondFull, open].map(Date.parse),
+        );
+        expect(result.requestLogEvidence?.observationEnd).toBe(new Date(NOW).toISOString());
+    });
     it('uses weighted totals, five-minute bursts and user-agent counts from one table/window/destination', async () => {
         const queryResource = vi.fn<LogsQueryExecutor['queryResource']>(async (_id, query) => {
             if (query.includes('totalRu =')) {

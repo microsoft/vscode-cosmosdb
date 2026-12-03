@@ -227,15 +227,68 @@ Dismissal hides that finding in the current dashboard; it does not fix the resou
 Dismissals survive Refresh but reset when the dashboard is remounted.
 
 **High / Medium / Low ranks the finding; it does not directly set account health.**
-Some checks use seven days of history, others 30 days, while log-based checks use 24 hours.
+Each check uses the history relevant to its decision, from five-minute log intervals to 30 days of billing evidence.
 Changing the chart period does not change those diagnostic windows.
 For example, a quiet last hour can coexist with a recommendation based on a burst earlier in the month.
 
 Recommendations are heuristics, not automatic changes, guaranteed savings or proof that a proposed RU target is legal.
 Validate workload requirements, current Azure limits and migration constraints before acting.
-Some minimum-throughput cases can currently suggest no actual reduction; check the before/after values.
 **Partial coverage** means successful findings are still useful but some checks could not run.
 No findings does not prove that every resource was checked or that no problem exists.
+
+**Telemetry observations** show measured conditions that do not yet justify a recommendation. They do not add
+to the Advisories tab's High- or Medium-severity count. For example, zero RU in a short or incomplete history
+does not justify retiring an offer. Retirement guidance requires exactly zero RU in every completed five-minute
+interval for 30 consecutive days, with evidence that the offer existed throughout that period. Missing readings
+are not zeros, and for shared throughput the readings must cover every verified member of the offer. A response for
+a different metric or explicitly tagged for a different container cannot establish idleness.
+Manual and autoscale sizing show the utilization that was measured. A reduction requires 30 days of completed
+hourly evidence, and no reduction is suggested if the analytical target would leave capacity unchanged.
+Manual/autoscale comparisons hold configured capacity constant and apply the billing floor and regional terms
+hour by hour. A complete recent week can prompt an ungraded review; a favorable complete month can support a
+Medium recommendation. Independently qualifying sizing and mode-change recommendations remain visible as alternatives,
+not additive savings. A recommendation to retire the offer takes precedence over both.
+For compatible accounts, serverless evaluation compares measured consumption against daily billed throughput
+and matching regional rates over 30 complete UTC days. A favorable result prompts evaluation, not migration.
+Reservation coverage is also an ungraded observation: configured RU/s is not a measured billing baseline.
+Paid continuous backup on an inferred non-production account is a retention review, not a graded issue.
+An estimate requires a complete storage snapshot and matching retail prices; it represents storage cost, not savings.
+Strong or Bounded Staleness in one verified region is a High-priority read-cost review, not a direction to switch
+to Session unless the application's consistency requirements and session-token continuity are satisfied.
+With a verified provisioned autoscale offer and explicitly disabled dynamic scaling, Account Overview recommends
+enabling dynamic scaling at High priority, including in single-region accounts. It does not estimate savings.
+Multi-region writes on an inferred non-production account prompt an ungraded availability review. Complete
+manual offer inventory can show the regional RU/s footprint, but it does not establish removable capacity or savings.
+When physical partition count is available but container storage is not, Account Overview shows the count without
+judging merge benefit or eligibility. Continuous backup blocks partition merge and cannot be reverted to periodic backup.
+Uneven physical-partition sizes are reported without a severity or a re-key recommendation. If resource-specific
+PartitionKeyStatistics export is configured, a recent logical key sample of at least 18 GiB merits High-priority review
+against the default 20 GiB limit. The report never displays key values or enables logging.
+Non-throttling errors are shown by status within each completed UTC hour. Only HTTP 5xx responses contribute to
+the severity, and traffic in another hour cannot raise or lower it. If the total number of attempts is not verified,
+the report shows the measured counts without percentages or a severity. These are server responses, not failed user requests.
+HTTP 429 observations are ungraded regardless of volume, with the busiest throttled hour shown first. Operation
+shares are only shown when the operation counts match the status count for the same hour. They show which
+operations received throttled responses, not which operations caused the throttling.
+Capacity advice requires material throttling and verified saturation in every configured region in two consecutive
+completed hours. Skew evidence follows the same physical partition across two consecutive hours in its own region.
+When creation time is known, the partition metrics query starts no earlier than creation. A first, partial hour
+can show skew, but cannot count as a completed hour for severity or capacity advice.
+Shared-throughput contention requires the same pair of members in consecutive five-minute intervals. Raw-log fallback
+excludes the partial first bucket but can show the current open bucket as an observation. Write-heavy
+activity is assessed against throttling within each operation group in the same interval; separate intervals are not
+combined to create a finding.
+Query fan-out counts can appear as soon as the logs return usable data. A routing recommendation requires both
+a full day of verified container existence and a full day of resource-specific query and raw-request log configuration.
+Serverless throttling is graded per completed UTC hour; quiet hours do not dilute an incident. The report
+prompts an account-level capacity review only after consecutive material hours or material incidents on three UTC dates.
+Index storage above 30% of data storage prompts an ungraded review of filter and sort needs. Ratios at or below 30%
+count as completed checks but do not appear in Telemetry observations. Even an index larger than the data does not
+establish that paths are unused or that changing the index will save RU.
+For serverless containers and containers with dedicated provisioned throughput, storage history shows measured data
+size and net change, not a partition-limit forecast. A reading from the current hour can appear in the observation,
+but retention review requires three consecutive UTC days with all hours completed and measured, and growth from the
+first to the last reading on each day.
 
 Certain query/ingestion checks need resource-specific diagnostic logs in Log Analytics.
 Without those logs or access to them, other available checks still run. See [Permissions](#permissions).

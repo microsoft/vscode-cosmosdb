@@ -63,7 +63,9 @@ export function iso(ms: number): string {
 }
 
 /** Builds a MonitorClient whose `metrics.list` dispatches on the requested metric name. */
-export function mockClient(responses: Record<string, { value: { timeseries: Series[] }[] }>): MonitorClient {
+export function mockClient(
+    responses: Record<string, { value: { name?: { value: string }; timeseries: Series[] }[] }>,
+): MonitorClient {
     return {
         metrics: {
             list: (_resourceUri: string, options: { metricnames?: string }) => {

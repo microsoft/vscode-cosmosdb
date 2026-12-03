@@ -10,27 +10,29 @@ import { type AccountConfigInput, type AdvisoryEvaluation, type DerivedAdvisory 
 
 export class PerRegionAutoscaleCandidateDetector extends Detector {
     readonly rule = 'PerRegionAutoscaleCandidate' as const;
-    protected readonly notApplicableRootCauses = ['serverless', 'single_region', 'already_enabled'];
+    protected readonly notApplicableRootCauses = ['serverless', 'no_autoscale_offers', 'already_enabled'];
 
-    evaluateResult = (config: AccountConfigInput): AdvisoryEvaluation<'PerRegionAutoscaleCandidate'> => {
-        const classification = classifyPerRegionAutoscale(config);
+    evaluateResult = (
+        config: AccountConfigInput,
+        hasVerifiedAutoscaleOffer?: boolean,
+    ): AdvisoryEvaluation<'PerRegionAutoscaleCandidate'> => {
+        const classification = classifyPerRegionAutoscale(config, hasVerifiedAutoscaleOffer);
         if (classification.rootCause !== 'prpa_candidate') {
             return { rootCause: classification.rootCause };
         }
         const advisory: DerivedAdvisory = {
             id: this.rule,
             rule: this.rule,
-            severity: 'Low',
+            severity: 'High',
             title: l10n.t('Review per-region and per-partition autoscale'),
             rationale: l10n.t(
-                'The account has `{regions} regions` and per-region/per-partition autoscale is reported as disabled. This configuration check does not establish autoscale usage or uneven regional demand.',
-                { regions: config.regionCount },
+                'At least one provisioned offer uses autoscale, but dynamic scaling by region and partition is disabled on this account.',
             ),
             suggestedAction: l10n.t(
-                'Confirm throughput mode, current feature eligibility and regional/partition demand. If autoscale is used and demand is uneven, evaluate independent scaling. This does not fix a skewed logical key, and savings are not established.',
+                'Review the account’s eligibility and enable dynamic scaling so each region and physical partition can scale independently. This does not fix a skewed logical key or guarantee savings.',
             ),
             thresholdReference: l10n.t(
-                'Threshold: at least `2 regions`, provisioned account and per-region/per-partition autoscale explicitly disabled',
+                'Threshold: at least `1 verified autoscale offer` and dynamic scaling explicitly disabled',
             ),
             evidence: { regionCount: config.regionCount, perRegionPerPartitionAutoscaleEnabled: false },
             actionEligibility: 'requiresValidation',
@@ -39,10 +41,13 @@ export class PerRegionAutoscaleCandidateDetector extends Detector {
         return { rootCause: 'prpa_candidate', advisory };
     };
 
-    evaluate = (config: AccountConfigInput) => this.evaluateResult(config).advisory;
+    evaluate = (config: AccountConfigInput, hasVerifiedAutoscaleOffer?: boolean) =>
+        this.evaluateResult(config, hasVerifiedAutoscaleOffer).advisory;
 
     protected evaluateInputs(ctx: DetectorContext): DetectorEvaluation[] {
-        return ctx.inputs.accountConfig ? [this.evaluateResult(ctx.inputs.accountConfig)] : [];
+        return ctx.inputs.accountConfig
+            ? [this.evaluateResult(ctx.inputs.accountConfig, ctx.inputs.hasVerifiedAutoscaleOffer)]
+            : [];
     }
 }
 

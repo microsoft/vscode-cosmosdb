@@ -7,6 +7,7 @@ import * as l10n from '@vscode/l10n';
 import { escapeAdvisoryText } from '../../../advisoryText';
 import { Detector, type DetectorContext, type DetectorEvaluation } from '../core/Detector';
 import { clampRationale, hasMinimumKnownResourceAge, offerScope } from '../core/helpers';
+import { evaluateModeComparison } from '../core/modeComparison';
 import { DIAGNOSTIC_POLICY } from '../core/thresholds';
 import { type AdvisoryEvaluation, type AutoscaleUtilizationInput, type DerivedAdvisory } from '../core/types';
 
@@ -73,13 +74,22 @@ export class AutoscaleToManualCandidateDetector extends Detector {
     evaluate = (...args: Parameters<typeof evaluateAutoscaleToManualCandidate>) =>
         evaluateAutoscaleToManualCandidate(...args).advisory;
     protected evaluateInputs(ctx: DetectorContext): DetectorEvaluation[] {
-        return (ctx.inputs.autoscaleUtilizations ?? []).map((util) =>
-            this.evaluateResult(
-                util,
-                ctx.thresholds.autoscaleToManualAvgPercent,
-                ctx.thresholds.autoscaleToManualPeakToAvgRatio,
-            ),
-        );
+        return (ctx.inputs.autoscaleUtilizations ?? []).map((util) => {
+            if (util.modeComparison) {
+                return evaluateModeComparison(
+                    { ...util, modeComparison: util.modeComparison },
+                    util.configuredMaxRu,
+                    false,
+                );
+            }
+            return util.hourlyHistory
+                ? { rootCause: 'not_applicable' }
+                : this.evaluateResult(
+                      util,
+                      ctx.thresholds.autoscaleToManualAvgPercent,
+                      ctx.thresholds.autoscaleToManualPeakToAvgRatio,
+                  );
+        });
     }
 }
 

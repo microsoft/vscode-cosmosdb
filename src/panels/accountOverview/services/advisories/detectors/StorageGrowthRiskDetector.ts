@@ -4,196 +4,87 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as l10n from '@vscode/l10n';
-import { escapeAdvisoryText } from '../../../advisoryText';
 import { containerKey } from '../../shared';
+import { DAY, GIB, HOUR } from '../../units';
 import { Detector, type DetectorContext, type DetectorEvaluation } from '../core/Detector';
-import { clampRationale } from '../core/helpers';
-import {
-    type AdvisoryEvaluation,
-    type ContainerStorageInput,
-    type DerivedAdvisory,
-    type DerivedAdvisorySeverity,
-} from '../core/types';
-import {
-    daysToStorageLimit,
-    fitStorageGrowth,
-    GIB,
-    latestBytes,
-    PARTITION_STORAGE_LIMIT_BYTES,
-    STORAGE_GROWTH_HIGH_DAYS,
-    STORAGE_GROWTH_MEDIUM_DAYS,
-    STORAGE_GROWTH_MIN_MATERIAL_BYTES,
-    STORAGE_GROWTH_MIN_SLOPE_BYTES_PER_DAY,
-} from './storageMath';
+import { formatUtcRequestHour } from '../core/requestMetrics';
+import { type AdvisoryEvaluation, type ContainerStorageHistory } from '../core/types';
 
-/**
- * StorageGrowthRisk (best-effort): the soonest-to-fill physical partition in a
- * container is on a least-squares trajectory to the 50 GiB split ceiling within
- * the configured horizon. Unlike an absolute bytes-added trigger, this answers
- * "how soon do you hit the wall" — a 2 TB container adding 10 GiB/week spread over
- * dozens of partitions is decades away and does not fire, while a 40 GiB partition
- * growing steadily does. Immaterial (< 1 GiB) and flat/noisy (< 0.1 GiB/day)
- * partitions are ignored. Severity grades by horizon. Pure.
- */
-function evaluateStorageGrowthRisk(
-    input: ContainerStorageInput,
-    horizonDays: number,
-): AdvisoryEvaluation<'StorageGrowthRisk'> {
-    if (horizonDays <= 0) {
-        return { rootCause: 'stable' };
-    }
-    let soonest:
-        | {
-              days: number;
-              currentBytes: number;
-              slopeBytesPerDay: number;
-              roundoffBytesPerDay: number;
-              atOrOverLimit: boolean;
-          }
-        | undefined;
-    let largestObserved = 0;
-    let missingHistory = false;
-    for (const partition of input.partitions) {
-        const currentBytes = latestBytes(partition);
-        if (currentBytes !== undefined) {
-            largestObserved = Math.max(largestObserved, currentBytes);
-        }
-        if (currentBytes === undefined) {
-            missingHistory = true;
-            continue;
-        }
-        if (currentBytes < STORAGE_GROWTH_MIN_MATERIAL_BYTES) {
-            continue;
-        }
-        if (currentBytes >= PARTITION_STORAGE_LIMIT_BYTES) {
-            const atLimit = { days: 0, currentBytes, slopeBytesPerDay: 0, roundoffBytesPerDay: 0, atOrOverLimit: true };
-            if (soonest === undefined || !soonest.atOrOverLimit || currentBytes > soonest.currentBytes) {
-                soonest = atLimit;
-            }
-            continue;
-        }
-        const trend = fitStorageGrowth(partition.samples);
-        if (trend === undefined) {
-            missingHistory = true;
-            continue;
-        }
-        if (trend.slopeBytesPerDay + trend.roundoffBytesPerDay < STORAGE_GROWTH_MIN_SLOPE_BYTES_PER_DAY) {
-            continue;
-        }
-        const { slopeBytesPerDay } = trend;
-        const days = daysToStorageLimit(currentBytes, slopeBytesPerDay, PARTITION_STORAGE_LIMIT_BYTES);
-        if (days === undefined) {
-            continue;
-        }
-        if (soonest === undefined || (!soonest.atOrOverLimit && days < soonest.days)) {
-            soonest = {
-                days,
-                currentBytes,
-                slopeBytesPerDay,
-                roundoffBytesPerDay: trend.roundoffBytesPerDay,
-                atOrOverLimit: false,
-            };
+function measuredGrowthDays(readings: ReadonlyMap<number, number>, first: number, last: number): number {
+    let consecutive = 0;
+    let longest = 0;
+    for (let day = Math.floor(first / DAY) * DAY; day + DAY - HOUR <= last; day += DAY) {
+        const values = Array.from({ length: DAY / HOUR }, (_, hour) => readings.get(day + hour * HOUR));
+        if (values.every((value) => value !== undefined) && values[values.length - 1] > values[0]) {
+            consecutive++;
+            longest = Math.max(longest, consecutive);
+        } else {
+            consecutive = 0;
         }
     }
-    // Compare in bytes/day so the same regression roundoff protects every inclusive boundary.
-    const reachesWithinDays = (days: number): boolean =>
-        soonest !== undefined &&
-        (soonest.atOrOverLimit ||
-            soonest.slopeBytesPerDay + soonest.roundoffBytesPerDay >=
-                (PARTITION_STORAGE_LIMIT_BYTES - soonest.currentBytes) / days);
-    if (soonest === undefined || !reachesWithinDays(horizonDays)) {
-        return {
-            rootCause:
-                missingHistory || largestObserved <= 0
-                    ? 'insufficient_data'
-                    : largestObserved < STORAGE_GROWTH_MIN_MATERIAL_BYTES
-                      ? 'too_small'
-                      : 'stable',
-        };
-    }
-
-    if (soonest.atOrOverLimit) {
-        const scope = containerKey(input.databaseId, input.containerId);
-        const currentGiB = Math.round((soonest.currentBytes / GIB) * 10) / 10;
-        const advisory: DerivedAdvisory = {
-            id: `StorageGrowthRisk:${scope}`,
-            rule: 'StorageGrowthRisk',
-            severity: 'High',
-            title: l10n.t('Physical partition at or above its storage limit in {container}', {
-                container: input.containerId,
-            }),
-            rationale: clampRationale(
-                l10n.t(
-                    'The fullest physical partition in "{container}" is already at `{current} GiB`, at or above the `50 GiB` physical-partition ceiling.',
-                    { container: escapeAdvisoryText(input.containerId), current: currentGiB },
-                ) +
-                    ' ' +
-                    l10n.t(
-                        'That is the most urgent storage-growth case even if the recent trend is flat or shrinking.',
-                    ),
-            ),
-            suggestedAction:
-                l10n.t(
-                    'Investigate this container urgently: archive or delete cold data and add TTL where appropriate.',
-                ) +
-                ' ' +
-                l10n.t('Confirm no oversized logical key is blocking healthy splits.'),
-            thresholdReference: l10n.t('Threshold: current partition size ≥ `50 GiB`'),
-            scope,
-        };
-        return { rootCause: 'at_or_over_limit', advisory, observations: { daysToLimit: 0 } };
-    }
-
-    const severity: DerivedAdvisorySeverity = reachesWithinDays(STORAGE_GROWTH_HIGH_DAYS)
-        ? 'High'
-        : reachesWithinDays(STORAGE_GROWTH_MEDIUM_DAYS)
-          ? 'Medium'
-          : 'Low';
-    const scope = containerKey(input.databaseId, input.containerId);
-    const days = Math.max(0, Math.round(soonest.days));
-    const currentGiB = Math.round((soonest.currentBytes / GIB) * 10) / 10;
-    const perDayGiB = Math.round((soonest.slopeBytesPerDay / GIB) * 100) / 100;
-    const horizon = Math.round(horizonDays);
-    const advisory: DerivedAdvisory = {
-        id: `StorageGrowthRisk:${scope}`,
-        rule: 'StorageGrowthRisk',
-        severity,
-        title: l10n.t('Physical partition approaching its storage limit in {container}', {
-            container: input.containerId,
-        }),
-        rationale: clampRationale(
-            l10n.t(
-                'The fastest-growing physical partition in "{container}" is at `{current} GiB` and growing about `{perDay} GiB/day`.',
-                { container: escapeAdvisoryText(input.containerId), current: currentGiB, perDay: perDayGiB },
-            ) +
-                ' ' +
-                l10n.t(
-                    'On that trajectory it reaches the `50 GiB` physical-partition split ceiling in roughly `{days} days`, within the `{horizon}-day` risk horizon.',
-                    { days, horizon },
-                ) +
-                ' ' +
-                l10n.t('A partition that hits the wall can throttle or block writes until it splits.'),
-        ),
-        suggestedAction:
-            l10n.t('Confirm the partition key spreads new data across partitions, and archive or delete cold data.') +
-            ' ' +
-            l10n.t('Ensure large logical keys stay well under the `20 GiB` per-key cap so partitions split cleanly.'),
-        thresholdReference: l10n.t('Threshold: projected ≤ `{horizon} days` to the `50 GiB` partition ceiling', {
-            horizon,
-        }),
-        scope,
-    };
-    return { rootCause: 'rapid_growth', advisory, observations: { daysToLimit: soonest.days } };
+    return longest;
 }
 
 export class StorageGrowthRiskDetector extends Detector {
     readonly rule = 'StorageGrowthRisk' as const;
-    evaluateResult = evaluateStorageGrowthRisk;
-    evaluate = (...args: Parameters<typeof evaluateStorageGrowthRisk>) => evaluateStorageGrowthRisk(...args).advisory;
-    protected evaluateInputs(ctx: DetectorContext): DetectorEvaluation[] {
-        return ctx.inputs.storage.map((storage) =>
-            this.evaluateResult(storage, ctx.thresholds.storageGrowthHorizonDays),
+
+    evaluateResult = (input: ContainerStorageHistory): AdvisoryEvaluation<'StorageGrowthRisk'> => {
+        const readings = new Map(
+            [...input.hourlyBytes]
+                .filter(
+                    ([timestamp, bytes]) =>
+                        Number.isSafeInteger(timestamp) &&
+                        timestamp % HOUR === 0 &&
+                        timestamp < input.observationEnd &&
+                        Number.isFinite(bytes) &&
+                        bytes >= 0,
+                )
+                .sort(([a], [b]) => a - b),
         );
+        const stamps = [...readings.keys()];
+        const first = stamps[0];
+        const last = stamps.at(-1);
+        if (last === undefined) {
+            return { rootCause: 'insufficient_data' };
+        }
+        const firstBytes = readings.get(first)!;
+        const lastBytes = readings.get(last)!;
+        const lastCompletedHour = Math.floor(input.observationEnd / HOUR) * HOUR - HOUR;
+        const review = measuredGrowthDays(readings, first, Math.min(last, lastCompletedHour)) >= 3;
+        const format = (bytes: number) => (bytes / GIB).toLocaleString(undefined, { maximumSignificantDigits: 4 });
+        const description =
+            first === last
+                ? l10n.t(
+                      'Measured container data storage: {size} GiB at {hour} UTC. Change is unknown with one reading.',
+                      {
+                          size: format(firstBytes),
+                          hour: formatUtcRequestHour(first),
+                      },
+                  )
+                : l10n.t(
+                      'Measured container data storage changed from {first} GiB ({start} UTC) to {last} GiB ({end} UTC), a net change of {change} GiB.',
+                      {
+                          first: format(firstBytes),
+                          start: formatUtcRequestHour(first),
+                          last: format(lastBytes),
+                          end: formatUtcRequestHour(last),
+                          change: format(lastBytes - firstBytes),
+                      },
+                  );
+        return {
+            rootCause: review ? 'retention_review' : 'storage_observed',
+            observation: {
+                rule: this.rule,
+                scope: containerKey(input.databaseId, input.containerId),
+                description: review
+                    ? `${description} ${l10n.t('Review retention or archival needs with the data owner after at least three consecutive days of fully measured growth.')}`
+                    : description,
+            },
+        };
+    };
+
+    protected evaluateInputs(ctx: DetectorContext): DetectorEvaluation[] {
+        return (ctx.inputs.storageHistories ?? []).map(this.evaluateResult);
     }
 }
 

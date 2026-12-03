@@ -16,6 +16,7 @@ import {
     utilizationBand,
 } from '../core/helpers';
 import { DIAGNOSTIC_POLICY } from '../core/thresholds';
+import { trailingThroughputHours } from '../core/throughputHistory';
 import { type DerivedAdvisory, type ManualThroughputInput, type ProvisioningEvaluation } from '../core/types';
 
 // Platform minimum RU/s floor a right-size recommendation never drops below — a container's minimum manual
@@ -126,7 +127,7 @@ function evaluateOverProvisioning(
                   )
                 : containerId && recommendedRu !== undefined && provisionedRu !== undefined
                   ? l10n.t(
-                        'Lower "{container}" from `{provisioned} RU/s` toward `~{recommended} RU/s`, or switch it to autoscale if demand is bursty.',
+                        'Review lowering "{container}" from `{provisioned} RU/s` toward `~{recommended} RU/s`. Verify the service minimum and workload needs first.',
                         {
                             container: escapeAdvisoryText(containerId),
                             provisioned: Math.round(provisionedRu).toLocaleString(),
@@ -134,7 +135,7 @@ function evaluateOverProvisioning(
                         },
                     )
                   : l10n.t(
-                        'Lower provisioned RU/s to match observed demand, or switch to autoscale so capacity tracks usage automatically.',
+                        'Review lowering provisioned RU/s to match observed demand. Validate the applicable minimum and workload needs first.',
                     ),
         thresholdReference: l10n.t('Threshold: p99 RU < `{threshold}%` and peak < `90%`', { threshold }),
         scope,
@@ -146,18 +147,73 @@ function evaluateManualThroughput(
     thresholdPercent: number,
     scopeProvisionedRuTotal?: number,
 ): ProvisioningEvaluation {
-    const samples = finiteNumbers(input.ruPercents);
-    if (
-        samples.length < DIAGNOSTIC_POLICY.overProvisioning.minSamples ||
-        !hasMinimumKnownResourceAge(input.resourceAgeDays, DIAGNOSTIC_POLICY.overProvisioning.minResourceAgeDays)
-    ) {
-        return { band: 'insufficient_data' };
-    }
+    const history = input.hourlyHistory;
+    const samples = history ? [...history.percentByHour.values()] : finiteNumbers(input.ruPercents);
     const p99 = percentile(samples, DIAGNOSTIC_POLICY.overProvisioning.percentile);
     if (p99 === undefined) {
         return { band: 'insufficient_data' };
     }
-    const peak = input.peakPercent ?? Math.max(...samples);
+    const peak = history ? Math.max(...samples) : (input.peakPercent ?? Math.max(...samples));
+    const band =
+        peak >= DIAGNOSTIC_POLICY.overProvisioning.peakGuardPercent ? 'ok' : utilizationBand(p99, thresholdPercent);
+    if (history) {
+        const trailing = trailingThroughputHours(history);
+        const recent = [...history.percentByHour]
+            .filter(([hour]) => hour >= history.end - 168 * 3_600_000)
+            .map(([, value]) => value);
+        const review =
+            trailing >= 168 &&
+            trailing < 720 &&
+            band !== 'ok' &&
+            (percentile(recent, DIAGNOSTIC_POLICY.overProvisioning.percentile) ?? Infinity) < thresholdPercent;
+        const measured = l10n.t(
+            'Manual throughput of {ru} RU/s: p99 utilization {p99}%, peak {peak}%, across {hours} observed completed hours.',
+            {
+                ru: input.provisionedRu,
+                p99: Math.round(p99 * 10) / 10,
+                peak: Math.round(peak * 10) / 10,
+                hours: samples.length,
+            },
+        );
+        const observation = {
+            rule: 'OverProvisioning' as const,
+            scope: offerScope(input),
+            description: review
+                ? measured +
+                  ' ' +
+                  l10n.t('Usage was low in the measured week. Review whether it is typical before changing throughput.')
+                : measured,
+        };
+        if (trailing < 720 || band === 'ok') {
+            return { band, observation };
+        }
+        const advisory = evaluateOverProvisioning(
+            p99,
+            peak,
+            thresholdPercent,
+            true,
+            input.provisionedRu,
+            scopeProvisionedRuTotal,
+            offerScope(input),
+            input.containerId ?? input.databaseId,
+            l10n.t('30 fully measured days'),
+        );
+        const target = advisory?.evidence?.recommendedRu;
+        const recoverable = advisory?.evidence?.recoverableRu;
+        return {
+            band,
+            observation,
+            advisory: typeof recoverable === 'number' && recoverable > 0 ? advisory : undefined,
+            recommendedRu: typeof target === 'number' ? target : input.provisionedRu,
+            recoverableRu: typeof recoverable === 'number' ? recoverable : 0,
+        };
+    }
+    if (
+        samples.length < DIAGNOSTIC_POLICY.overProvisioning.minSamples ||
+        !hasMinimumKnownResourceAge(input.resourceAgeDays, DIAGNOSTIC_POLICY.overProvisioning.minResourceAgeDays)
+    ) {
+        return { band };
+    }
     const advisory = evaluateOverProvisioning(
         p99,
         peak,
@@ -171,8 +227,7 @@ function evaluateManualThroughput(
     );
     const recommendedRu = advisory?.evidence?.recommendedRu;
     return {
-        band:
-            peak >= DIAGNOSTIC_POLICY.overProvisioning.peakGuardPercent ? 'ok' : utilizationBand(p99, thresholdPercent),
+        band,
         recommendedRu: typeof recommendedRu === 'number' ? recommendedRu : input.provisionedRu,
         recoverableRu: typeof advisory?.evidence?.recoverableRu === 'number' ? advisory.evidence.recoverableRu : 0,
         advisory,

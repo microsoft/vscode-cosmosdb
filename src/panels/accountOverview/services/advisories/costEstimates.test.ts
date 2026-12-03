@@ -9,12 +9,13 @@ import { createHttpHeaders } from '@azure/core-rest-pipeline';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type InventoryContainerRow } from '../inventory';
 import { dims } from '../testFixtures';
-import { type DerivedAdvisory, type DerivedAdvisoryRule } from './core/types';
+import { type DerivedAdvisory, type DerivedAdvisoryRule, type DerivedObservation } from './core/types';
 import { enrichAdvisoryCosts, recoverableCapacity } from './costEstimates';
 import { paidContinuousBackupDetector } from './detectors/PaidContinuousBackupDetector';
 import { type CostContext } from './fetchers/costManagement';
 
 const now = Date.parse('2026-11-11T12:00:00Z');
+const backupReview = (): DerivedObservation => ({ rule: 'PaidContinuousBackup', description: 'Review retention.' });
 const context: CostContext = {
     subscriptionId: 'sub',
     resourceManagerEndpoint: 'https://management.azure.com',
@@ -63,9 +64,14 @@ function setup(currency = 'EUR', cost = 8, usage = 1000, meter = '100 RU/s') {
         send,
         cosmosClient,
         monitorClient,
-        enrich: (advisories: DerivedAdvisory[], costContext: CostContext | undefined = context) =>
+        enrich: (
+            advisories: DerivedAdvisory[],
+            costContext: CostContext | undefined = context,
+            observations?: DerivedObservation[],
+        ) =>
             enrichAdvisoryCosts({
                 advisories,
+                observations,
                 cosmosClient,
                 monitorClient,
                 context: costContext,
@@ -126,7 +132,7 @@ describe('optional financial enrichment', () => {
                 },
             ],
         });
-        const { advisory: finding } = paidContinuousBackupDetector.evaluateResult({
+        const { observation } = paidContinuousBackupDetector.evaluateResult({
             accountName: 'acct-dev',
             regionCount: 1,
             writeRegionCount: 1,
@@ -134,13 +140,13 @@ describe('optional financial enrichment', () => {
             api: undefined,
             backupPolicy: { type: 'Continuous', continuousTier: 'Continuous30Days' },
         });
-        if (!finding) {
-            throw new Error('Expected the paid-backup finding before cost enrichment.');
+        if (!observation) {
+            throw new Error('Expected the paid-backup observation before cost enrichment.');
         }
-        const advisories = [finding];
 
         const result = await enrichAdvisoryCosts({
-            advisories,
+            advisories: [],
+            observations: [observation],
             cosmosClient,
             monitorClient,
             context,
@@ -153,8 +159,8 @@ describe('optional financial enrichment', () => {
             expect.any(String),
             expect.objectContaining({ metricnames: 'DataUsageV2', top: 12 }),
         );
-        expect(advisories).toEqual([expect.objectContaining({ rule: 'PaidContinuousBackup', severity: 'Medium' })]);
-        expect(finding.costEstimate).toBeUndefined();
+        expect(observation).toMatchObject({ rule: 'PaidContinuousBackup' });
+        expect(observation.backupStorageEstimate).toBeUndefined();
         expect(result).toEqual({ available: false, failures: [{ operation: 'backup', kind: 'noData' }] });
     });
 
@@ -189,9 +195,10 @@ describe('optional financial enrichment', () => {
                     );
                 });
             });
-            const finding = advisory('PaidContinuousBackup');
+            const observation = backupReview();
             const result = await enrichAdvisoryCosts({
-                advisories: [finding],
+                advisories: [],
+                observations: [observation],
                 cosmosClient,
                 monitorClient,
                 context: { ...context, abortSignal: caller.signal },
@@ -215,7 +222,7 @@ describe('optional financial enrichment', () => {
             expect(list.mock.calls.every(([, options]) => options?.abortSignal?.aborted)).toBe(true);
             expect(cancelled).toHaveBeenCalledOnce();
             expect(caller.signal.aborted).toBe(false);
-            expect(finding.costEstimate).toBeUndefined();
+            expect(observation.backupStorageEstimate).toBeUndefined();
             expect(vi.getTimerCount()).toBe(0);
         } finally {
             caller.abort();
@@ -386,7 +393,7 @@ describe('optional financial enrichment', () => {
             available: false,
             failures: [{ operation: 'throughput', kind: 'noData' }],
         });
-        expect(findings.map(recoverableCapacity)).toEqual([1000, 2000]);
+        expect(findings.map(recoverableCapacity)).toEqual([1000, undefined]);
         expect(findings.every((finding) => finding.costEstimate === undefined)).toBe(true);
         expect(send).not.toHaveBeenCalled();
     });
@@ -449,7 +456,9 @@ describe('optional financial enrichment', () => {
         advisory('IdleContainer', { evidence: { recoverableRu: NaN } }),
         advisory('IdleContainer', { evidence: { recoverableRu: '400' } }),
         advisory('AutoscaleMaxOverProvisioned', { evidence: { recoverableRu: 1000 } }),
-        advisory('MultiRegionWriteAntipattern', { evidence: { removableExtraRegionRu: 1000 } }),
+        advisory('MultiRegionWriteAntipattern', {
+            evidence: { regionalCapacityQuantified: true, removableExtraRegionRu: 1000 },
+        }),
         advisory('CrossPartitionQuery', { evidence: { avgRu: 1000 } }),
         advisory('ServerlessCandidate'),
     ])('does not request billing for $rule without eligible quantified capacity', async (finding) => {
@@ -482,30 +491,26 @@ describe('optional financial enrichment', () => {
         expect(send).toHaveBeenCalledOnce();
     });
 
-    it('preserves both findings when billing and independent backup evidence are unavailable', async () => {
+    it('retains the independent backup review when only capacity savings can be priced', async () => {
         const { enrich } = setup();
-        const findings = [
-            advisory('IdleContainer', { evidence: { recoverableRu: 1000, throughputMode: 'manual' } }),
-            advisory('PaidContinuousBackup'),
-        ];
-        expect(await enrich(findings)).toEqual({
+        const findings = [advisory('IdleContainer', { evidence: { recoverableRu: 1000, throughputMode: 'manual' } })];
+        const observation = backupReview();
+        expect(await enrich(findings, context, [observation])).toEqual({
             available: false,
             failures: [{ operation: 'backup', kind: 'noData' }],
         });
         expect(findings[0].costEstimate?.monthlyAmount).toBeCloseTo(58.4, 8);
-        expect(findings[1].costEstimate).toBeUndefined();
+        expect(observation.backupStorageEstimate).toBeUndefined();
     });
 
     it('reports absent billing context without calling Azure or claiming zero savings', async () => {
         const { send } = setup();
         const cosmosClient = new CosmosDBManagementClient({ getToken: async () => null }, 'sub');
-        const findings = [
-            advisory('IdleContainer', { evidence: { recoverableRu: 1000, throughputMode: 'manual' } }),
-            advisory('PaidContinuousBackup'),
-        ];
+        const findings = [advisory('IdleContainer', { evidence: { recoverableRu: 1000, throughputMode: 'manual' } })];
         expect(
             await enrichAdvisoryCosts({
                 advisories: findings,
+                observations: [backupReview()],
                 cosmosClient,
                 monitorClient: new MonitorClient({ getToken: async () => null }, 'sub'),
                 accountId: 'account',

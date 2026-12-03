@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { API } from '../../../../AzureDBExperiences';
+import { HOUR } from '../units';
 import { collectAllocations } from './conformance/allocationFixtures';
 import { metricResponse } from './conformance/metricsFixture';
 import { multiRegionWriteAntipatternDetector } from './detectors/MultiRegionWriteAntipatternDetector';
@@ -56,19 +57,28 @@ describe('allocation evidence parity', () => {
         const filters: (string | undefined)[] = [];
         const report = await collectAllocations(account, autoscale, { separate: autoscale }, (options) => {
             const name = options?.metricnames ?? '';
-            if (name !== 'AutoscaledRU') {
+            if (name !== 'AutoscaledRU' && !(name === 'PhysicalPartitionCount' && options?.interval === 'PT5M')) {
                 return metricResponse(name, []);
             }
-            filters.push(options?.filter);
-            return metricResponse(name, [Array<number>(30).fill(400)]);
+            const [start, end] = (options?.timespan ?? '').split('/').map(Date.parse);
+            const autoscaled = name === 'AutoscaledRU';
+            const bucket = autoscaled ? HOUR : HOUR / 12;
+            if (autoscaled) {
+                filters.push(options?.filter);
+            }
+            const response = metricResponse(name, [Array<number>((end - start) / bucket).fill(autoscaled ? 400 : 1)]);
+            for (const [index, point] of (response.value[0].timeseries?.[0].data ?? []).entries()) {
+                point.timeStamp = new Date(start + index * bucket);
+            }
+            return response;
         });
 
         expect(report.advisories.filter((finding) => finding.rule === 'AutoscaleMaxOverProvisioned')).toMatchObject([
             { scope: 'db/separate' },
         ]);
-        expect(filters).toEqual([
-            "CollectionName eq 'separate' and DatabaseName eq 'db' and PhysicalPartitionId eq '*'",
-        ]);
+        expect(new Set(filters)).toEqual(
+            new Set(["CollectionName eq 'separate' and DatabaseName eq 'db' and PhysicalPartitionId eq '*'"]),
+        );
         expect(report.metricSource.failures).toContainEqual({
             rule: 'AutoscaleMaxOverProvisioned',
             scope: 'db',

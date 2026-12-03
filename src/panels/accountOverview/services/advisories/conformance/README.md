@@ -21,18 +21,19 @@ No upstream executable, Python dependency, MCP process or Azure resource collect
 The test command verifies the pinned checkout and compiles the original `.feature` files with Cucumber's Gherkin
 compiler. TypeScript bindings prepare fixtures and call production detector evaluations and the native registry.
 Bindings cover DX-001 through DX-024, including production metric/log readers and explicit acquisition failures.
+The harness renders the Account Overview recommendations in jsdom and checks the visible findings, observations,
+and High/Medium tab counts.
 The explicit subset command selects only those features; the unfiltered command selects **every** scenario and fails on
 unsupported detectors, unbound steps, unsupported arguments or failed assertions. A selected subset is not a full
-conformance pass. At the current pin all 379 scenarios pass, with no unbound, skipped or unexecuted scenarios.
-DX-004 requires an observed consumption peak at or below the idle threshold (including measured zero) and a known
-resource age that meets the minimum. Empty or all-null consumption reads and Monitor request or embedded metric failures
-do not establish idleness.
-DX-017 accounts for arithmetic roundoff when comparing fitted growth with the inclusive 0.1 GiB/day floor.
-These synthetic contract checks do not replace live collector acceptance.
+conformance pass. DX-004 can report observed zero consumption before there is enough history to recommend retirement.
+Retirement requires verified existence and exact zero RU in every completed five-minute bucket for 30 consecutive days,
+including coverage for every verified member of a shared offer. Missing or failed reads do not establish idleness.
+These fixture-based checks do not replace acceptance tests against live Azure services or an actual VS Code webview.
 
-The local `.coda/conformance.json` report records the source SHA, full scenario inventory and passed/failed/unbound/
-not-selected counts. This report and downloaded files are private, Git-ignored, excluded from formatting/linting and
-excluded from VSIX packaging. Do not upload them to public logs or artifacts. Public GitHub Actions execution is refused
+The local `.coda/conformance.json` report records the source and extension revisions, whether the extension worktree
+was dirty, the full scenario inventory, and outcome counts. This report and downloaded files are private, Git-ignored,
+excluded from formatting/linting and excluded from VSIX packaging. Do not upload them to public logs or artifacts.
+Public GitHub Actions execution is refused
 unless an operator explicitly sets `CODA_TRUSTED_PRIVATE_RUNNER=1` on a genuinely trusted private runner.
 Ordinary contributors without private-source access can run the infrastructure's synthetic unit tests without CODA.
 `npm run test:coda-tools` checks download integrity and freshness relationships against disposable local Git repositories.

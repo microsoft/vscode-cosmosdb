@@ -15,7 +15,10 @@ import {
 import { createAzureSubscriptionClient, type AzExtSubscriptionClientType } from '@microsoft/vscode-azext-azureutils';
 import { type IActionContext, type ISubscriptionContext } from '@microsoft/vscode-azext-utils';
 import { armTestSubscription, createArmTestContext } from '../cosmosdb/armTestUtils';
-import { type DerivedAdvisory } from '../panels/accountOverview/services/advisories/core/types';
+import {
+    type DerivedAdvisory,
+    type DerivedObservation,
+} from '../panels/accountOverview/services/advisories/core/types';
 import { enrichAdvisoryCosts } from '../panels/accountOverview/services/advisories/costEstimates';
 import { readCostArmJson } from '../panels/accountOverview/services/advisories/fetchers/costManagement';
 import {
@@ -268,29 +271,27 @@ describe('modular ARM client factories', () => {
             vi.spyOn(run.client.pipeline, 'sendRequest').mockImplementation((_http, request) =>
                 send({ sendRequest: run.sendRequest }, request),
             );
-            const advisories: DerivedAdvisory[] = ['IdleContainer', 'PaidContinuousBackup'].map<DerivedAdvisory>(
-                (rule) => {
-                    const evidence: NonNullable<DerivedAdvisory['evidence']> = { recoverableRu: 1000 };
-                    if (rule === 'IdleContainer') {
-                        evidence.throughputMode = 'manual';
-                    }
-                    return {
-                        id: rule,
-                        rule: rule === 'IdleContainer' ? 'IdleContainer' : 'PaidContinuousBackup',
-                        severity: 'Low',
-                        title: rule,
-                        rationale: 'Original rationale',
-                        suggestedAction: 'Original action',
-                        thresholdReference: 'Original threshold',
-                        evidence,
-                    };
+            const advisories: DerivedAdvisory[] = [
+                {
+                    id: 'IdleContainer',
+                    rule: 'IdleContainer',
+                    severity: 'Low',
+                    title: 'Idle container',
+                    rationale: 'Original rationale',
+                    suggestedAction: 'Original action',
+                    thresholdReference: 'Original threshold',
+                    evidence: { recoverableRu: 1000, throughputMode: 'manual' },
                 },
-            );
-            const before = structuredClone(advisories);
+            ];
+            const observations: DerivedObservation[] = [
+                { rule: 'PaidContinuousBackup', description: 'Review backup retention needs.' },
+            ];
+            const before = structuredClone({ advisories, observations });
             const monitor = new MonitorClient({ getToken: async () => null }, 'sub-1');
             const list = vi.spyOn(monitor.metrics, 'list');
             const result = enrichAdvisoryCosts({
                 advisories,
+                observations,
                 cosmosClient: run.client,
                 monitorClient: monitor,
                 context: {
@@ -317,7 +318,7 @@ describe('modular ARM client factories', () => {
                     { operation: 'backup', kind: 'timeout' },
                 ],
             });
-            expect(advisories).toEqual(before);
+            expect({ advisories, observations }).toEqual(before);
             expect(list).not.toHaveBeenCalled();
             await vi.advanceTimersByTimeAsync(3_600_000);
             expect(run.sendRequest).toHaveBeenCalledOnce();

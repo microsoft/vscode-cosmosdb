@@ -21,18 +21,16 @@ import {
     DialogTrigger,
     Link,
     makeStyles,
-    MessageBar,
-    MessageBarActions,
-    MessageBarBody,
-    MessageBarTitle,
     Text,
     tokens,
     typographyStyles,
+    useAnnounce,
     useRestoreFocusTarget,
 } from '@fluentui/react-components';
 import { ChevronRight16Regular, Dismiss16Regular, Sparkle16Regular } from '@fluentui/react-icons';
 import * as l10n from '@vscode/l10n';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { getVisibleAdvisories } from '../../../panels/accountOverview/services/advisories/core/helpers';
 import {
     type DerivedAdvisory,
     type DerivedAdvisoryRule,
@@ -42,6 +40,7 @@ import {
 } from '../../api/types';
 import { ThemedTooltip as Tooltip } from '../../common/ThemedTooltip';
 import { AdvisoryText } from './AdvisoryText';
+import { CollapsibleNotice } from './CollapsibleNotice';
 import { DIAGNOSTIC_SETTINGS_URL, EmptyState, useDashboardActions } from './DashboardChrome';
 
 const SEVERITY_TONE: Record<DerivedAdvisorySeverity, BadgeProps['color']> = {
@@ -62,12 +61,6 @@ const useStyles = makeStyles({
         display: 'flex',
         flexDirection: 'column',
         gap: tokens.spacingVerticalM,
-        // Fill the height the card hands down (the card grows to match the main column) and clip, so the list below
-        // owns the scroll. When the card is not height-constrained (e.g. the rail wraps under the main column on a
-        // narrow viewport), this simply grows to the content height and nothing scrolls.
-        flexGrow: 1,
-        minHeight: 0,
-        overflow: 'hidden',
     },
     provenanceRow: {
         display: 'flex',
@@ -87,18 +80,9 @@ const useStyles = makeStyles({
         // A focusable badge so keyboard/screen-reader users can reach the "why" tooltip (focusableBadge pattern).
         cursor: 'default',
     },
-    notice: {
-        marginBottom: tokens.spacingVerticalS,
-    },
-    noticeActions: {
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        rowGap: tokens.spacingVerticalS,
-    },
-    scrollBody: {
-        flexGrow: 1,
-        minHeight: 0,
-        overflowY: 'auto',
+    body: {
+        display: 'flex',
+        flexDirection: 'column',
     },
     list: {
         display: 'flex',
@@ -373,6 +357,41 @@ function ruleMeta(rule: DerivedAdvisoryRule): { name: string; description: strin
                     'Containers in a shared-throughput database compete for one RU pool and starve each other under load.',
                 ),
             };
+        case 'PaidContinuousBackup':
+            return {
+                name: l10n.t('Paid continuous backup'),
+                description: l10n.t(
+                    'Review paid restore-history retention on positively inferred non-production accounts without compromising recovery requirements.',
+                ),
+            };
+        case 'NonThrottlingErrors':
+            return {
+                name: l10n.t('Non-throttling errors'),
+                description: l10n.t(
+                    'Account request errors excluding 429 warrant investigation. Status counts alone do not establish an application defect or identify its source.',
+                ),
+            };
+        case 'ThrottlingByOperation':
+            return {
+                name: l10n.t('Throttling by operation'),
+                description: l10n.t(
+                    'See which operation contributes the most 429s. Operation mix guides investigation but does not prove a root cause.',
+                ),
+            };
+        case 'PerRegionAutoscaleCandidate':
+            return {
+                name: l10n.t('Per-region autoscale review'),
+                description: l10n.t(
+                    'Multi-region provisioned accounts with independent scaling disabled may benefit if autoscale usage and uneven demand justify it.',
+                ),
+            };
+        case 'ReservedCapacityCandidate':
+            return {
+                name: l10n.t('Reserved-capacity review'),
+                description: l10n.t(
+                    'Provisioned capacity warrants reviewing eligible usage and existing reservations. This is not a savings estimate or a purchase recommendation.',
+                ),
+            };
     }
 }
 
@@ -429,19 +448,29 @@ function groupAdvisories(advisories: readonly DerivedAdvisory[]): AdvisoryGroup[
  * skipped. Each reason has a different fix, so the notice names it and, where actionable, links to guidance. The
  * Tier-1 advisories still render above/below — this notice explains that some log-based checks did not run.
  */
-function logCoverageNotice(reason: UnavailableReason | undefined): {
+function logCoverageNotice(source: DerivedAdvisoriesResult['logSource']): {
     body: string;
     linkLabel?: string;
     linkUrl?: string;
 } {
-    switch (reason) {
+    if (
+        source?.failures?.some((failure) => failure.kind === 'authentication') &&
+        !source.failures.some((failure) => failure.reason === 'rbac' && failure.kind !== 'authentication')
+    ) {
+        return {
+            body: l10n.t(
+                'Sign-in required. Check your Azure sign-in, tenant and credentials; assigning a role alone may not resolve this failure.',
+            ),
+        };
+    }
+    switch (source?.reason) {
         case 'logAnalyticsDisabled':
             return {
                 body:
                     l10n.t('Some required CDB log tables could not be queried.') +
                     ' ' +
                     l10n.t(
-                        'Check that DataPlaneRequests and QueryRuntimeStatistics are exported to Log Analytics in resource-specific mode, not only AzureDiagnostics.',
+                        'Check that DataPlaneRequests5M or DataPlaneRequests, and QueryRuntimeStatistics, are exported to Log Analytics in resource-specific mode, not only AzureDiagnostics. Query RU evidence requires raw DataPlaneRequests.',
                     ) +
                     ' ' +
                     l10n.t('Missing tables can also reflect access restrictions or delayed ingestion.'),
@@ -616,7 +645,7 @@ const AdvisoryDetailDialog = ({
                                 const panelId = `${id}-${index}-evidence`;
                                 return (
                                     <li key={advisory.id} className={styles.detailItem}>
-                                        {resourceFields.length > 0 ? (
+                                        {resourceFields.length > 0 || advisory.costEstimate ? (
                                             <Accordion className={styles.detailContent} collapsible>
                                                 <AccordionItem value={advisory.id}>
                                                     <AccordionHeader
@@ -644,6 +673,9 @@ const AdvisoryDetailDialog = ({
                                                                 <AdvisoryText text={advisory[key]} />
                                                             </Text>
                                                         ))}
+                                                        {advisory.costEstimate && (
+                                                            <CostEstimateDetails estimate={advisory.costEstimate} />
+                                                        )}
                                                     </AccordionPanel>
                                                 </AccordionItem>
                                             </Accordion>
@@ -726,9 +758,7 @@ export const DerivedAdvisories = ({
     // Collapse the flat advisory list (worst case: tens of thousands of container-scoped findings) into one group per
     // detector. Memoized on the raw list + dismissals so a card re-render never re-buckets the whole account.
     const groups = useMemo(() => {
-        const visible = (result?.advisories ?? []).filter(
-            (advisory) => !advisory.supersededBy && !dismissedIds.has(advisory.id),
-        );
+        const visible = getVisibleAdvisories(result?.advisories ?? [], dismissedIds);
         return groupAdvisories(visible);
     }, [result?.advisories, dismissedIds]);
     const visibleCount = groups.reduce((total, group) => total + group.advisories.length, 0);
@@ -742,6 +772,12 @@ export const DerivedAdvisories = ({
     const partialCoverage = !!result?.available && !!logSource && logSource.available === false;
     const coverageReason = logSource?.reason;
     const metricPartialCoverage = !!result?.available && result.metricSource?.available === false;
+    const metricCoverageIntent =
+        result?.metricSource?.failures.some(
+            (failure) => failure.reason !== 'noData' && failure.reason !== 'unsupported',
+        ) || result?.diagnostics?.some((failure) => failure.source !== 'logs')
+            ? 'warning'
+            : 'info';
 
     useEffect(() => {
         if (partialCoverage) {
@@ -789,13 +825,25 @@ export const DerivedAdvisories = ({
                     className={styles.coveragePill}
                     tabIndex={0}
                     appearance="tint"
-                    color="warning"
+                    color={partialCoverage || metricCoverageIntent === 'warning' ? 'warning' : 'informative'}
                     aria-label={coverageLabel}
                 >
                     <span aria-hidden="true">{coverageLabel}</span>
                 </Badge>
             </Tooltip>
         ) : null;
+
+    const throttling = result?.available ? result.throttlingObservation : undefined;
+    const capacityThrottling = result?.available ? result.capacityThrottling : undefined;
+    const formatRate = (percent: number): string =>
+        (percent / 100).toLocaleString(undefined, { style: 'percent', maximumSignificantDigits: 3 });
+    const throttlingSummary = throttling
+        ? l10n.t('HTTP 429s over the last seven days: {throttled} of {total} requests ({rate}).', {
+              throttled: throttling.totalThrottled.toLocaleString(),
+              total: throttling.totalRequests.toLocaleString(),
+              rate: formatRate(throttling.throttleRatePercent),
+          })
+        : undefined;
 
     let body: ReactNode;
     if (loading && !result) {
@@ -840,9 +888,42 @@ export const DerivedAdvisories = ({
                 {provenance}
                 {coverageBadge}
             </div>
-            <div className={styles.scrollBody}>
+            <div className={styles.body}>
                 {partialCoverage && <PartialCoverageNotice source={logSource} />}
-                {metricPartialCoverage && <MetricCoverageNotice source={result?.metricSource} />}
+                {metricPartialCoverage && (
+                    <MetricCoverageNotice source={result?.metricSource} intent={metricCoverageIntent} />
+                )}
+                {active && result?.available && result.costSource?.available === false && (
+                    <CostCoverageNotice source={result.costSource} />
+                )}
+                <output>
+                    {throttlingSummary && (
+                        <Text>
+                            {throttlingSummary}
+                            {throttling?.attributionIncomplete && ` ${l10n.t('Operation attribution is incomplete.')}`}
+                        </Text>
+                    )}
+                </output>
+                {!!capacityThrottling?.length && (
+                    <details>
+                        <summary>
+                            {l10n.t('Observed throttling by resource ({count})', { count: capacityThrottling.length })}
+                        </summary>
+                        <ul>
+                            {capacityThrottling.map((item) => (
+                                <li key={item.scope}>
+                                    {l10n.t('{scope}: {throttled} of {total} requests returned HTTP 429 ({rate}).', {
+                                        scope: item.scope,
+                                        throttled: item.throttledRequests.toLocaleString(),
+                                        total: item.totalRequests.toLocaleString(),
+                                        rate: formatRate(item.throttleRatePercent),
+                                    })}
+                                    {item.explanation && ` ${item.explanation}`}
+                                </li>
+                            ))}
+                        </ul>
+                    </details>
+                )}
                 {body}
             </div>
             <AdvisoryDetailDialog
@@ -860,8 +941,159 @@ export const DerivedAdvisories = ({
     );
 };
 
-const MetricCoverageNotice = ({ source }: { source: DerivedAdvisoriesResult['metricSource'] }) => {
-    const styles = useStyles();
+const CostEstimateDetails = ({ estimate }: { estimate: NonNullable<DerivedAdvisory['costEstimate']> }) => {
+    const format = (value: number, maximumFractionDigits = 2) =>
+        value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits });
+    const amount =
+        estimate.monthlyAmount > 0 && estimate.monthlyAmount < 0.01
+            ? l10n.t('Less than {amount} {currency} per month', {
+                  amount: format(0.01),
+                  currency: estimate.currency,
+              })
+            : l10n.t('{amount} {currency} per month', {
+                  amount: format(estimate.monthlyAmount),
+                  currency: estimate.currency,
+              });
+    return estimate.basis === 'customerAmortizedBill' ? (
+        <>
+            <Text weight="semibold">{l10n.t('Estimated capacity savings: {amount}', { amount })}</Text>
+            <Text>
+                {l10n.t(
+                    'Modeled at the matching amortized throughput meter rate, using 730 hours per month. This is not a guaranteed bill reduction; reservations, commitments and future demand affect realization. Estimates can overlap and must not be added together.',
+                )}
+            </Text>
+            <Text>
+                {estimate.rate.scope === 'account'
+                    ? l10n.t('Rate scope: account.')
+                    : l10n.t(
+                          'Rate scope: subscription fallback after a successful account query returned no usable matching rate. This rate is not account-attributed.',
+                      )}
+            </Text>
+            <Text>
+                {l10n.t(
+                    'Billing evidence: {cost} {currency} / {usage} billed 100-RU/s-hours, from {start} to {end} (UTC).',
+                    {
+                        cost: format(estimate.rate.cost),
+                        currency: estimate.currency,
+                        usage: format(estimate.rate.usage100RuHours),
+                        start: estimate.rate.observationStart,
+                        end: estimate.rate.observationEnd,
+                    },
+                )}
+            </Text>
+            <Text>
+                {l10n.t(
+                    'Model: {ru} recoverable RU/s maps to {units} billed 100-RU/s units per hour for this account. The meter rate is {rate} {currency} per billed unit-hour.',
+                    {
+                        ru: format(estimate.recoverableRu),
+                        units: format(estimate.billedUnitsPerHour),
+                        rate: (estimate.rate.cost / estimate.rate.usage100RuHours).toLocaleString(undefined, {
+                            maximumSignificantDigits: 6,
+                        }),
+                        currency: estimate.currency,
+                    },
+                )}
+            </Text>
+            <Text>{l10n.t('Throughput meter: {meter}', { meter: estimate.rate.meters.join(', ') })}</Text>
+        </>
+    ) : (
+        <>
+            <Text weight="semibold">{l10n.t('Estimated backup storage at retail prices: {amount}', { amount })}</Text>
+            <Text>
+                {l10n.t(
+                    'Retail-price scenario for removing paid continuous-backup retention, not customer-bill savings. Discounts, restore charges and future storage changes are excluded. Confirm recovery requirements before changing retention.',
+                )}
+            </Text>
+            <Text>
+                {l10n.t(
+                    'DataUsageV2: {gb} decimal GB across {containers} logical containers at {timestamp}, observed once in {region}.',
+                    {
+                        gb: format(estimate.storageBytes / 1_000_000_000, 6),
+                        containers: estimate.logicalContainers,
+                        timestamp: estimate.snapshotAt,
+                        region: estimate.referenceRegion,
+                    },
+                )}
+            </Text>
+            <Text>
+                {l10n.t('Azure Retail Prices (USD), continuous-backup storage in: {regions}', {
+                    regions: estimate.prices.map((price) => price.region).join(', '),
+                })}
+            </Text>
+            {estimate.prices.map((price) => (
+                <Text key={price.region}>
+                    {l10n.t('{region}: {rate} USD per decimal GB-month; meter {meter}; effective from {start}.', {
+                        region: price.region,
+                        rate: price.perGbMonth.toLocaleString(undefined, { maximumSignificantDigits: 6 }),
+                        meter: price.meterId,
+                        start: price.effectiveStart,
+                    })}
+                    {price.effectiveEnd && ' ' + l10n.t('Effective until {end}.', { end: price.effectiveEnd })}
+                </Text>
+            ))}
+        </>
+    );
+};
+
+const CostCoverageNotice = ({ source }: { source: NonNullable<DerivedAdvisoriesResult['costSource']> }) => {
+    const { announce } = useAnnounce();
+    const title = l10n.t('Some cost estimates are unavailable');
+    const reasons: Record<NonNullable<DerivedAdvisoriesResult['costSource']>['failures'][number]['kind'], string> = {
+        notConfigured: l10n.t('Billing context was not available for this analysis.'),
+        authentication: l10n.t('Verify Azure sign-in before retrying the billing query.'),
+        accessDenied: l10n.t(
+            'Cost evidence access was denied. Review billing and resource permissions with your administrator; Cost Management Reader may be required for throughput estimates.',
+        ),
+        rateLimited: l10n.t('The service rate-limited the cost query. Wait before refreshing again.'),
+        timeout: l10n.t('The cost query timed out. Check network and service availability before retrying.'),
+        serviceError: l10n.t('The cost service could not complete the request. Retry later.'),
+        queryError: l10n.t('The cost query failed. This does not establish a missing permission.'),
+        invalidData: l10n.t('Cost evidence was invalid, ambiguous or incomplete; no estimate was substituted.'),
+        noData: l10n.t(
+            'No usable billing rate or complete fresh storage and regional pricing evidence was available. Missing data is not zero cost.',
+        ),
+        unsupported: l10n.t('Cost estimates are not supported for this account API or Azure cloud.'),
+    };
+    const items = source.failures.map(({ operation, kind }) => ({
+        key: `${operation}-${kind}`,
+        message:
+            operation === 'throughput'
+                ? l10n.t('Throughput: {reason}', { reason: reasons[kind] })
+                : l10n.t('Continuous backup: {reason}', { reason: reasons[kind] }),
+    }));
+    const summary = items
+        .map(({ message }) => message)
+        .sort()
+        .join(' ');
+    const previousSummary = useRef(summary);
+    useEffect(() => {
+        // Fluent announces the mounted message bar; announce only subsequent changes here.
+        if (previousSummary.current !== summary) {
+            announce(summary, { polite: true });
+        }
+        previousSummary.current = summary;
+    }, [announce, summary]);
+
+    return (
+        <CollapsibleNotice title={title} intent="warning" actions={null}>
+            <div>{l10n.t('Capacity and configuration recommendations remain valid without monetary estimates.')}</div>
+            <ul>
+                {items.map(({ key, message }) => (
+                    <li key={key}>{message}</li>
+                ))}
+            </ul>
+        </CollapsibleNotice>
+    );
+};
+
+const MetricCoverageNotice = ({
+    source,
+    intent,
+}: {
+    source: DerivedAdvisoriesResult['metricSource'];
+    intent: 'info' | 'warning';
+}) => {
+    const { showOutput } = useDashboardActions();
     const reasons: Record<UnavailableReason, string> = {
         noData: l10n.t('Metric data unavailable or incomplete'),
         rbac: l10n.t('Access denied'),
@@ -870,29 +1102,33 @@ const MetricCoverageNotice = ({ source }: { source: DerivedAdvisoriesResult['met
     };
     const failures = new Map((source?.failures ?? []).map((failure) => [`${failure.rule}:${failure.reason}`, failure]));
     return (
-        <MessageBar
-            className={styles.notice}
-            intent="warning"
-            layout="multiline"
-            politeness="polite"
-            icon={{ 'aria-hidden': true }}
+        <CollapsibleNotice
+            title={l10n.t('Incomplete workload analysis')}
+            intent={intent}
+            actions={
+                <Button size="small" onClick={showOutput}>
+                    {l10n.t('Show Output')}
+                </Button>
+            }
         >
-            <MessageBarBody>
-                <MessageBarTitle>{l10n.t('Incomplete workload analysis')}</MessageBarTitle>
-                <div>
-                    {l10n.t(
-                        'Some workload checks could not run. Missing or failed metric queries are not treated as zero usage.',
-                    ) +
-                        ' ' +
-                        l10n.t('Configuration checks and successful analyses still contribute recommendations.')}
-                </div>
-                <ul>
-                    {[...failures].map(([key, failure]) => (
-                        <li key={key}>{`${ruleMeta(failure.rule).name}: ${reasons[failure.reason]}`}</li>
-                    ))}
-                </ul>
-            </MessageBarBody>
-        </MessageBar>
+            <div>
+                {l10n.t(
+                    'Some workload checks could not run. Missing or failed metric queries are not treated as zero usage.',
+                ) +
+                    ' ' +
+                    l10n.t('Configuration checks and successful analyses still contribute recommendations.')}
+            </div>
+            <ul>
+                {[...failures].map(([key, failure]) => (
+                    <li key={key}>{`${ruleMeta(failure.rule).name}: ${reasons[failure.reason]}`}</li>
+                ))}
+            </ul>
+            <div>
+                {l10n.t(
+                    'The Output channel lists skipped checks and any request errors. Missing metric observations do not by themselves indicate insufficient permissions.',
+                )}
+            </div>
+        </CollapsibleNotice>
     );
 };
 
@@ -901,13 +1137,15 @@ const MetricCoverageNotice = ({ source }: { source: DerivedAdvisoriesResult['met
  * Names the failure category and links to guidance where actionable.
  */
 const PartialCoverageNotice = ({ source }: { source: DerivedAdvisoriesResult['logSource'] }) => {
-    const styles = useStyles();
     const { openUrl, showOutput } = useDashboardActions();
-    const { body, linkLabel, linkUrl } = logCoverageNotice(source?.reason);
+    const { body, linkLabel, linkUrl } = logCoverageNotice(source);
     const operations = {
         probeDataPlane: l10n.t('DataPlaneRequests availability'),
+        probeDataPlane5M: l10n.t('DataPlaneRequests5M availability'),
         probeQueryRuntime: l10n.t('QueryRuntimeStatistics availability'),
         crossPartition: l10n.t('Query fan-out'),
+        crossPartitionRu: l10n.t('Query RU evidence'),
+        consistencyReadRu: l10n.t('Consistency read RU evidence'),
         ingestionSummary: l10n.t('Ingestion totals'),
         ingestionBurst: l10n.t('Ingestion bursts'),
         ingestionUserAgent: l10n.t('Ingestion clients'),
@@ -916,6 +1154,7 @@ const PartialCoverageNotice = ({ source }: { source: DerivedAdvisoriesResult['lo
     };
     const kinds = {
         accessDenied: l10n.t('Access denied'),
+        authentication: l10n.t('Sign-in required'),
         missingTable: l10n.t('Required table unavailable'),
         queryError: l10n.t('Query error'),
         partialFailure: l10n.t('Incomplete query result'),
@@ -924,41 +1163,35 @@ const PartialCoverageNotice = ({ source }: { source: DerivedAdvisoriesResult['lo
         clientUnavailable: l10n.t('Client unavailable'),
     };
     return (
-        <MessageBar
-            className={styles.notice}
+        <CollapsibleNotice
+            title={l10n.t('Partial coverage')}
             intent="warning"
-            layout="multiline"
-            politeness="polite"
-            icon={{ 'aria-hidden': true }}
-        >
-            <MessageBarBody>
-                <MessageBarTitle>{l10n.t('Partial coverage')}</MessageBarTitle>
-                <div>{body}</div>
-                {!!source?.failures?.length && (
-                    <ul>
-                        {source.failures.map((failure) => (
-                            <li key={`${failure.operation}-${failure.kind}`}>
-                                {`${operations[failure.operation]}: ${kinds[failure.kind]}`}
-                            </li>
-                        ))}
-                    </ul>
-                )}
-                <div>
-                    {l10n.t(
-                        'See the extension Output channel for the HTTP status, service error details, and request ID.',
+            actions={
+                <>
+                    <Button size="small" onClick={showOutput}>
+                        {l10n.t('Show Output')}
+                    </Button>
+                    {linkLabel && linkUrl && (
+                        <Link as="button" onClick={() => openUrl(linkUrl)}>
+                            {linkLabel}
+                        </Link>
                     )}
-                </div>
-            </MessageBarBody>
-            <MessageBarActions className={styles.noticeActions}>
-                <Button size="small" onClick={showOutput}>
-                    {l10n.t('Show Output')}
-                </Button>
-                {linkLabel && linkUrl && (
-                    <Link as="button" onClick={() => openUrl(linkUrl)}>
-                        {linkLabel}
-                    </Link>
-                )}
-            </MessageBarActions>
-        </MessageBar>
+                </>
+            }
+        >
+            <div>{body}</div>
+            {!!source?.failures?.length && (
+                <ul>
+                    {source.failures.map((failure) => (
+                        <li key={`${failure.operation}-${failure.kind}-${failure.reason}`}>
+                            {`${operations[failure.operation]}: ${kinds[failure.kind]}`}
+                        </li>
+                    ))}
+                </ul>
+            )}
+            <div>
+                {l10n.t('See the extension Output channel for the HTTP status, service error details, and request ID.')}
+            </div>
+        </CollapsibleNotice>
     );
 };

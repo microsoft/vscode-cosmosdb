@@ -32,6 +32,8 @@ There are several ways you can contribute to the [vscode-cosmosdb repository](ht
     Stop the default Watch tasks before switching to it, since both profiles use the same output directory and
     dev-server port.
 
+  - Account Overview advisory contracts: see [CODA conformance](src/panels/accountOverview/services/advisories/conformance/README.md).
+
 Run `npm run lint` (or `npm run lint-fix` for autofixes). The Oxlint scripts also check `scripts`, `resources`,
 and `skills` for restricted syntax without applying the main lint rules to those directories.
 

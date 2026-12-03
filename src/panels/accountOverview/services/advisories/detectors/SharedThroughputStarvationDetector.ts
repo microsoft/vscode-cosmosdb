@@ -5,7 +5,7 @@
 
 import * as l10n from '@vscode/l10n';
 import { escapeAdvisoryText } from '../../../advisoryText';
-import { Detector, type DetectorContext } from '../core/Detector';
+import { Detector, type DetectorContext, type DetectorEvaluation } from '../core/Detector';
 import { clampRationale } from '../core/helpers';
 import { DIAGNOSTIC_POLICY } from '../core/thresholds';
 import {
@@ -33,13 +33,18 @@ function evaluateSharedThroughputStarvation(
     }
     const members = new Set(input.sharedContainerIds);
     const traffic = input.collections.filter((c) => members.has(c.containerId));
+    const observedMembers = new Set(traffic.map((c) => c.containerId));
+    const missingMembers = [...members].filter((member) => !observedMembers.has(member)).sort();
+    if (missingMembers.length > 0) {
+        return { rootCause: 'insufficient_data', missingMembers };
+    }
     if (
-        new Set(traffic.map((c) => c.containerId)).size !== traffic.length ||
+        observedMembers.size !== traffic.length ||
         traffic.some(
             (c) =>
-                !Number.isFinite(c.requests) ||
+                !Number.isInteger(c.requests) ||
                 c.requests < 0 ||
-                !Number.isFinite(c.throttledRequests) ||
+                !Number.isInteger(c.throttledRequests) ||
                 c.throttledRequests < 0 ||
                 c.throttledRequests > c.requests ||
                 !Number.isFinite(c.ruConsumed) ||
@@ -132,25 +137,22 @@ function evaluateSharedThroughputStarvation(
 
 export class SharedThroughputStarvationDetector extends Detector {
     readonly rule = 'SharedThroughputStarvation' as const;
+    protected readonly notApplicableRootCauses = ['single_collection'];
     evaluateResult = evaluateSharedThroughputStarvation;
     evaluate = (...args: Parameters<typeof evaluateSharedThroughputStarvation>) =>
         evaluateSharedThroughputStarvation(...args).advisory;
-    run(ctx: DetectorContext): DerivedAdvisory[] {
+    protected evaluateInputs(ctx: DetectorContext): DetectorEvaluation[] {
         const t = ctx.thresholds;
-        const out: DerivedAdvisory[] = [];
-        for (const input of ctx.inputs.sharedThroughput ?? []) {
-            const a = this.evaluate(input, {
+
+        return (ctx.inputs.sharedThroughput ?? []).map((input) =>
+            this.evaluateResult(input, {
                 minRequests: t.sharedThroughputMinRequests,
                 poolThrottlePct: t.sharedThroughputPoolThrottlePct,
                 dominancePct: t.sharedThroughputDominancePct,
                 victimThrottlePct: t.sharedThroughputVictimThrottlePct,
                 victimSharePct: t.sharedThroughputVictimSharePct,
-            });
-            if (a) {
-                out.push(a);
-            }
-        }
-        return out;
+            }),
+        );
     }
 }
 

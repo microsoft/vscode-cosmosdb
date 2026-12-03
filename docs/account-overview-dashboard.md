@@ -241,7 +241,7 @@ to the Advisories tab's High- or Medium-severity count. For example, zero RU in 
 does not justify retiring an offer. Retirement guidance requires exactly zero RU in every completed five-minute
 interval for 30 consecutive days, with evidence that the offer existed throughout that period. Missing readings
 are not zeros, and for shared throughput the readings must cover every verified member of the offer. A response for
-a different metric or explicitly tagged for a different container cannot establish idleness.
+a different metric or a different container, or one split by region, cannot establish offer-wide idleness.
 Manual and autoscale sizing show the utilization that was measured. A reduction requires 30 days of completed
 hourly evidence, and no reduction is suggested if the analytical target would leave capacity unchanged.
 Manual/autoscale comparisons hold configured capacity constant and apply the billing floor and regional terms

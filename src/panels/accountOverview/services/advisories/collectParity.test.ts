@@ -1744,6 +1744,81 @@ describe('collectDerivedAdvisories parity wiring', () => {
         );
     });
 
+    it.each([true, false])(
+        'preserves Serverless fan-out measurements when diagnostic settings access is %s',
+        async (allowed) => {
+            const existedAt = new Date(Date.now() - 48 * HOUR).toISOString();
+            vi.mocked(getSqlInventoryDetails).mockResolvedValue({
+                databases: ['db'],
+                throughputInventoryComplete: true,
+                offers: [],
+                rows: [
+                    {
+                        databaseId: 'db',
+                        containerId: 'c',
+                        throughputMode: 'serverless',
+                        resourceExistedAt: existedAt,
+                        partitionKeyPaths: [],
+                        indexingMode: 'none',
+                        excludedPathCount: 0,
+                        userExcludedPathCount: 0,
+                        compositeIndexCount: 0,
+                        health: 'Healthy',
+                    },
+                ],
+            });
+            vi.mocked(probeCdbLogs).mockResolvedValue({ available: true, hasData: true });
+            vi.mocked(fetchCrossPartitionShapes).mockResolvedValue({
+                databaseId: 'db',
+                containerId: 'c',
+                shapes: [{ text: 'SELECT 1', executions: 30, avgFanout: 2, maxFanout: 2 }],
+                evaluationWindowSeconds: 86400,
+            });
+            const monitorClient = Object.assign(params().monitorClient, {
+                diagnosticSettings: {
+                    list: () => {
+                        if (!allowed) {
+                            throw Object.assign(new Error('Forbidden'), { statusCode: 403 });
+                        }
+                        return pagedItems([
+                            {
+                                workspaceId: 'workspace',
+                                logAnalyticsDestinationType: 'Dedicated',
+                                systemData: { lastModifiedAt: existedAt },
+                                logs: ['QueryRuntimeStatistics', 'DataPlaneRequests'].map((category) => ({
+                                    category,
+                                    enabled: true,
+                                })),
+                            },
+                        ]);
+                    },
+                },
+            });
+            vi.mocked(analyzeDerivedAdvisories).mockReturnValue({ advisories: [], detectorCoverage: [] });
+
+            const result = await collectDerivedAdvisories(params({ isServerless: true, monitorClient }));
+            const inputs = vi.mocked(analyzeDerivedAdvisories).mock.calls[0][0];
+
+            expect(result.logSource.available).toBe(true);
+            expect(inputs.crossPartition?.[0]).toMatchObject({
+                verifiedHistory: allowed,
+                shapes: [{ executions: 30 }],
+            });
+            expect(
+                result.metricSource.failures.filter(({ rule }) =>
+                    ['CrossPartitionQuery', 'ShardKeyMisalignment'].includes(rule),
+                ),
+            ).toEqual(
+                allowed
+                    ? []
+                    : [
+                          { rule: 'CrossPartitionQuery', reason: 'rbac' },
+                          { rule: 'ShardKeyMisalignment', reason: 'rbac' },
+                      ],
+            );
+        },
+    );
+
     it('returns config-backed advisories even when inventory collection fails', async () => {
         vi.mocked(getSqlInventoryDetails).mockRejectedValue(Object.assign(new Error('boom'), { statusCode: 403 }));
         vi.mocked(probeCdbLogs).mockResolvedValue({ available: true, hasData: true });

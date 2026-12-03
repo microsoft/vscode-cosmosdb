@@ -172,6 +172,7 @@ describe.each(readers)('$metric container evidence', ({ metric, read, regionalPe
                 { change: 'null', peak: 0, complete: false },
                 { change: 'open positive', peak: 0.001, complete: false },
                 { change: 'positive', peak: 0.001, complete: false },
+                { change: 'partial region', peak: 0, complete: false },
             ])('requires verified completed buckets with $change', async ({ change, peak, complete }) => {
                 const data = Array.from({ length: readings }, (_, index) => ({
                     timeStamp: new Date(start + index * bucket).toISOString(),
@@ -184,9 +185,11 @@ describe.each(readers)('$metric container evidence', ({ metric, read, regionalPe
                 } else if (change === 'open positive') {
                     data.push({ timeStamp: new Date(fixtureNow).toISOString(), total: 0.001 });
                 }
+                const metadatavalues =
+                    change === 'partial region' ? [{ name: { value: 'Region' }, value: 'west' }] : undefined;
                 const response = {
                     interval: 'PT5M',
-                    value: [{ name: { value: 'TotalRequestUnits' }, timeseries: [{ data }] }],
+                    value: [{ name: { value: 'TotalRequestUnits' }, timeseries: [{ data, metadatavalues }] }],
                 };
                 const client = mockClient({ TotalRequestUnits: response });
                 expect(

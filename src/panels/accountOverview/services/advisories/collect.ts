@@ -1058,6 +1058,12 @@ export async function collectDerivedAdvisories(
         }
     }
 
+    const logExportResult = await logExports;
+    if (logTargets.length && logsClient && logExportResult?.reason) {
+        addMetricFailure(metricFailures, 'CrossPartitionQuery', logExportResult.reason);
+        addMetricFailure(metricFailures, 'ShardKeyMisalignment', logExportResult.reason);
+    }
+
     const logs = await collectTier2Logs(
         logsClient,
         accountId,
@@ -1069,7 +1075,7 @@ export async function collectDerivedAdvisories(
         effectiveAccountConfig !== undefined &&
             expensiveConsistencyDetector.evaluate(effectiveAccountConfig) !== undefined,
         params.logsClientFailure,
-        { now, queryHistorySince: (await logExports)?.value?.queryHistorySince, inventoryTargetsKnown },
+        { now, queryHistorySince: logExportResult?.value?.queryHistorySince, inventoryTargetsKnown },
     );
 
     const { advisories, detectorCoverage, capacityThrottling, observations } = analyzeDerivedAdvisories(

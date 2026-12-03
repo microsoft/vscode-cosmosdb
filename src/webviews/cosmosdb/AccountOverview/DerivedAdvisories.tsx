@@ -834,25 +834,18 @@ export const DerivedAdvisories = ({
 
     const capacityThrottling = result?.available ? result.capacityThrottling : undefined;
     const observations = result?.available ? result.observations : undefined;
-    const throttlingObservations = useMemo(
-        () =>
-            observations?.filter(({ rule }) =>
-                ['ThrottlingByOperation', 'ServerlessThrottling', 'SustainedThrottlingInRegion'].includes(rule),
-            ) ?? [],
-        [observations],
-    );
-    const throttlingCount = (capacityThrottling?.length ?? 0) + throttlingObservations.length;
-    const throttlingSignature = throttlingCount ? JSON.stringify([capacityThrottling, throttlingObservations]) : '';
-    const previousThrottling = useRef(throttlingSignature);
+    const observationCount = (capacityThrottling?.length ?? 0) + (observations?.length ?? 0);
+    const observationSignature = observationCount ? JSON.stringify([capacityThrottling ?? [], observations ?? []]) : '';
+    const previousObservations = useRef(observationSignature);
 
     useEffect(() => {
-        if (active && throttlingCount > 0 && previousThrottling.current !== throttlingSignature) {
-            announce(l10n.t('Throttling observations updated ({count}).', { count: throttlingCount }), {
+        if (active && previousObservations.current !== observationSignature) {
+            announce(l10n.t('Telemetry observations updated ({count}).', { count: observationCount }), {
                 polite: true,
             });
         }
-        previousThrottling.current = throttlingSignature;
-    }, [active, announce, throttlingCount, throttlingSignature]);
+        previousObservations.current = observationSignature;
+    }, [active, announce, observationCount, observationSignature]);
     const formatRate = (percent: number): string =>
         (percent / 100).toLocaleString(undefined, { style: 'percent', maximumSignificantDigits: 3 });
 

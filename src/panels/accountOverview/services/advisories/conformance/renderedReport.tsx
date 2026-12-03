@@ -402,6 +402,10 @@ function verifyIndexingReview(panel: BoundFunctions<typeof queries>, steps: read
             expect(panel.getByText(/Index storage is .*of data.*review threshold/)).toBeVisible();
             expect(panel.queryByRole('button', { name: /Indexing overhead/ })).not.toBeInTheDocument();
         }
+        if (text === 'the root cause is normal_ratio') {
+            expect(panel.queryByText(/Index storage is .*of data/)).not.toBeInTheDocument();
+            expect(panel.queryByRole('button', { name: /Indexing overhead/ })).not.toBeInTheDocument();
+        }
         const incomplete = /^the report shows partial indexing coverage with (\S+) and (\S+) incomplete$/.exec(text);
         if (incomplete) {
             checkIncomplete(incomplete.slice(1));

@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mockClient, throwingClient } from '../../testFixtures';
 import { DEFAULT_ADVISORY_THRESHOLDS } from '../core/thresholds';
 import { analyzeDerivedAdvisories } from '../engine';
-import { getAccountRequestStatusCounts, getThrottledOperationCounts } from './metrics';
+import { getAccountRequestStatusCounts, getServerlessRequestCounts, getThrottledOperationCounts } from './metrics';
 
 const now = Date.parse('2026-11-09T12:15:00.000Z');
 const timeStamp = '2026-11-09T11:00:00.000Z';
@@ -24,8 +24,16 @@ describe('account request metric collection', () => {
                     {
                         name: { value: 'TotalRequests' },
                         timeseries: [
-                            series('StatusCode', '200', 900),
-                            series('statuscode', '200', 100),
+                            ...['west', 'east'].map((region, index) => {
+                                const regionSeries = series('StatusCode', '200', index === 0 ? 900 : 100);
+                                return {
+                                    ...regionSeries,
+                                    metadatavalues: [
+                                        ...regionSeries.metadatavalues,
+                                        { name: { value: 'Region' }, value: region },
+                                    ],
+                                };
+                            }),
                             series('StatusCode', '429', 50),
                             {
                                 ...series('StatusCode', '404', 10),
@@ -53,6 +61,39 @@ describe('account request metric collection', () => {
             filter: "StatusCode eq '*'",
             top: 1000,
         });
+    });
+
+    it('does not count a duplicate series as additional traffic or grade a Serverless incident from it', async () => {
+        const client = mockClient({
+            TotalRequests: {
+                value: [
+                    {
+                        name: { value: 'TotalRequests' },
+                        timeseries: [
+                            series('StatusCode', '200', 880),
+                            series('StatusCode', '429', 120),
+                            series('statuscode', '429', 120),
+                        ],
+                    },
+                ],
+            },
+        });
+        const hours = await getServerlessRequestCounts(client, 'account', 'db', 'items', now);
+        const report = analyzeDerivedAdvisories(
+            {
+                weeklyRuPercents: [],
+                hasManualThroughput: false,
+                partitions: [],
+                storage: [],
+                indexing: [],
+                serverlessThrottling: [{ databaseId: 'db', containerId: 'items', hours, observationEnd: now }],
+            },
+            DEFAULT_ADVISORY_THRESHOLDS,
+        );
+
+        expect(hours).toEqual([{ hourStart: Date.parse(timeStamp), counts: { 200: 880, 429: 120 }, incomplete: true }]);
+        expect(report.advisories).toEqual([]);
+        expect(report.observations?.[0]?.description).toMatch(/observed 120 HTTP 429 responses.*not verified/);
     });
 
     it('uses the same observation for the 429-only operation split', async () => {

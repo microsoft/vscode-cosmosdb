@@ -71,6 +71,7 @@ async function getAccountRequestDimension(
     );
     const hours = new Map<number, Map<string, number>>();
     const incompleteHours = new Set<number>();
+    const seriesTimestamps = new Map<string, Set<number>>();
     let responseIncomplete = !!response.interval && response.interval !== observation.interval;
 
     for (const metric of response.value ?? []) {
@@ -99,7 +100,19 @@ async function getAccountRequestDimension(
             );
             const key = keys?.length === 1 ? keys[0].value?.trim() : undefined;
             const knownKey = !!key && (dimension === 'OperationType' || /^[1-5]\d{2}$/.test(key));
-            const seen = new Set<number>();
+            const identity = JSON.stringify(
+                (series.metadatavalues ?? [])
+                    .map(({ name, value }) => JSON.stringify([name?.value?.toLowerCase(), value?.trim()]))
+                    .sort(),
+            );
+            const previousTimestamps = seriesTimestamps.get(identity);
+            const seen = previousTimestamps ?? new Set<number>();
+            seriesTimestamps.set(identity, seen);
+            if (previousTimestamps) {
+                for (const timestamp of previousTimestamps) {
+                    incompleteHours.add(timestamp);
+                }
+            }
 
             for (const point of series.data ?? []) {
                 const count = pickPointValue(point, 'Count');
@@ -113,15 +126,17 @@ async function getAccountRequestDimension(
                     continue;
                 }
                 const hour = Math.floor(timestamp / observation.bucketMs) * observation.bucketMs;
-                if (timestamp !== hour || seen.has(timestamp)) {
+                if (previousTimestamps || timestamp !== hour || seen.has(timestamp)) {
                     incompleteHours.add(hour);
+                }
+                if (timestamp !== hour || seen.has(timestamp)) {
                     continue;
                 }
-                seen.add(timestamp);
                 if (!knownKey || count === undefined || !Number.isSafeInteger(count) || count < 0) {
                     incompleteHours.add(hour);
                     continue;
                 }
+                seen.add(timestamp);
                 if (count === 0) {
                     continue;
                 }
@@ -360,8 +375,8 @@ async function getContainerMetricPeak(
 
 /**
  * Reads an offer's peak `TotalRequestUnits` per bucket for the spike-aware idle gate (DX-004).
- * Shared membership must be explicit. Member and regional series are summed per bucket before taking the peak.
- * Every member must contribute to the same observed buckets. A measured zero is a valid observation.
+ * Shared membership must be explicit. Available member and regional series contribute to the observed peak.
+ * Retirement evidence requires one unsplit series with complete coverage for each member.
  */
 export async function getContainerIdlePeak(
     client: MonitorClient,
@@ -418,8 +433,14 @@ export async function getContainerIdleEvidence(
             metrics.length === 1 && metrics[0].name?.value === 'TotalRequestUnits' ? (metrics[0].timeseries ?? []) : [];
         const buckets = new Map<number, number>();
         const identities = new Set<string>();
-        complete &&= metrics.length === 1 && series.length > 0 && response.interval === observation.interval;
+        complete &&=
+            series.length === 1 &&
+            (!metrics[0].errorCode || metrics[0].errorCode === 'Success') &&
+            response.interval === observation.interval;
         for (const item of series) {
+            complete &&= !(item.metadatavalues ?? []).some(
+                ({ name }) => !['databasename', 'collectionname'].includes(name?.value?.toLowerCase() ?? ''),
+            );
             if (
                 item.metadatavalues?.some(
                     ({ name, value }) =>

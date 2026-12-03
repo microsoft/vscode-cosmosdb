@@ -129,7 +129,7 @@ it('shows HTTP 429s by observed hour without creating an operation advisory', as
     expect(screen.queryByRole('button', { name: /throttling by operation/i })).not.toBeInTheDocument();
 });
 
-it('announces new and changed throttling observations without repeating hidden or unchanged results', () => {
+it('announces when observations arrive, change or disappear without repeating hidden or unchanged results', () => {
     const announce = vi.fn();
     const announcer = { announce };
     const view = (count: number, active = true) => (
@@ -146,8 +146,8 @@ it('announces new and changed throttling observations without repeating hidden o
                                 count > 0
                                     ? [
                                           {
-                                              rule: 'ThrottlingByOperation',
-                                              description: `${count} observed HTTP 429 responses.`,
+                                              rule: 'NonThrottlingErrors',
+                                              description: `${count} observed HTTP 404 responses.`,
                                           },
                                       ]
                                     : [],
@@ -163,16 +163,20 @@ it('announces new and changed throttling observations without repeating hidden o
     const { rerender } = render(view(0));
     expect(announce).not.toHaveBeenCalled();
     rerender(view(5));
-    expect(announce).toHaveBeenCalledExactlyOnceWith('Throttling observations updated (1).', { polite: true });
+    expect(announce).toHaveBeenCalledExactlyOnceWith('Telemetry observations updated (1).', { polite: true });
     expect(screen.getByText('Telemetry observations (1)')).toHaveAccessibleName('Telemetry observations (1)');
     announce.mockClear();
     rerender(view(5));
     expect(announce).not.toHaveBeenCalled();
     rerender(view(10));
-    expect(announce).toHaveBeenCalledExactlyOnceWith('Throttling observations updated (1).', { polite: true });
+    expect(announce).toHaveBeenCalledExactlyOnceWith('Telemetry observations updated (1).', { polite: true });
     announce.mockClear();
     rerender(view(15, false));
     expect(announce).not.toHaveBeenCalled();
+    rerender(view(15));
+    expect(announce).not.toHaveBeenCalled();
+    rerender(view(0));
+    expect(announce).toHaveBeenCalledExactlyOnceWith('Telemetry observations updated (0).', { polite: true });
 });
 
 it('shows resource-level throttling details without a capacity recommendation', async () => {

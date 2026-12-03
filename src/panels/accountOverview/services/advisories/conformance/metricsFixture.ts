@@ -67,6 +67,7 @@ export function idleMetricResponse(
     response.timespan = options?.timespan ?? '';
     const series = response.value[0].timeseries?.[0];
     if (series) {
+        series.metadatavalues = [];
         const bucketMs = 5 * 60 * 1000;
         for (let timestamp = start, index = 0; timestamp + bucketMs <= end; timestamp += bucketMs, index++) {
             const total = bucketReading(index);

@@ -834,18 +834,26 @@ export const DerivedAdvisories = ({
 
     const capacityThrottling = result?.available ? result.capacityThrottling : undefined;
     const observations = result?.available ? result.observations : undefined;
-    const observationCount = (capacityThrottling?.length ?? 0) + (observations?.length ?? 0);
-    const observationSignature = observationCount ? JSON.stringify([capacityThrottling ?? [], observations ?? []]) : '';
+    const observationCount = observations?.length ?? 0;
+    const capacityCount = capacityThrottling?.length ?? 0;
+    const observationLabel = l10n.t('Telemetry observations ({count})', { count: observationCount });
+    const capacityLabel = l10n.t('Observed throttling by resource ({count})', { count: capacityCount });
+    const observationSignature = observationCount ? JSON.stringify(observations) : '';
+    const capacitySignature = capacityCount ? JSON.stringify(capacityThrottling) : '';
     const previousObservations = useRef(observationSignature);
+    const previousCapacity = useRef(capacitySignature);
 
     useEffect(() => {
-        if (active && previousObservations.current !== observationSignature) {
-            announce(l10n.t('Telemetry observations updated ({count}).', { count: observationCount }), {
-                polite: true,
-            });
+        const updates = [
+            ...(previousCapacity.current !== capacitySignature ? [capacityLabel] : []),
+            ...(previousObservations.current !== observationSignature ? [observationLabel] : []),
+        ];
+        if (active && updates.length) {
+            announce(updates.join('\n'), { polite: true });
         }
         previousObservations.current = observationSignature;
-    }, [active, announce, observationCount, observationSignature]);
+        previousCapacity.current = capacitySignature;
+    }, [active, announce, capacityLabel, capacitySignature, observationLabel, observationSignature]);
     const formatRate = (percent: number): string =>
         (percent / 100).toLocaleString(undefined, { style: 'percent', maximumSignificantDigits: 3 });
 
@@ -902,9 +910,7 @@ export const DerivedAdvisories = ({
                 )}
                 {!!capacityThrottling?.length && (
                     <details>
-                        <summary>
-                            {l10n.t('Observed throttling by resource ({count})', { count: capacityThrottling.length })}
-                        </summary>
+                        <summary>{capacityLabel}</summary>
                         <ul>
                             {capacityThrottling.map((item) => (
                                 <li key={item.scope}>
@@ -922,7 +928,7 @@ export const DerivedAdvisories = ({
                 )}
                 {!!observations?.length && (
                     <details>
-                        <summary>{l10n.t('Telemetry observations ({count})', { count: observations.length })}</summary>
+                        <summary>{observationLabel}</summary>
                         <ul>
                             {observations.map(({ rule, scope, intervalStart, description, backupStorageEstimate }) => (
                                 <li key={JSON.stringify([rule, scope, intervalStart])}>

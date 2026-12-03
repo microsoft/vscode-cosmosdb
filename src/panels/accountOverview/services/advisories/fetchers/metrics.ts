@@ -71,7 +71,7 @@ async function getAccountRequestDimension(
     );
     const hours = new Map<number, Map<string, number>>();
     const incompleteHours = new Set<number>();
-    const seriesTimestamps = new Map<string, Set<number>>();
+    const seriesCounts = new Map<string, { key?: string; samples: Map<number, number | null> }>();
     let responseIncomplete = !!response.interval && response.interval !== observation.interval;
 
     for (const metric of response.value ?? []) {
@@ -105,11 +105,11 @@ async function getAccountRequestDimension(
                     .map(({ name, value }) => JSON.stringify([name?.value?.toLowerCase(), value?.trim()]))
                     .sort(),
             );
-            const previousTimestamps = seriesTimestamps.get(identity);
-            const seen = previousTimestamps ?? new Set<number>();
-            seriesTimestamps.set(identity, seen);
-            if (previousTimestamps) {
-                for (const timestamp of previousTimestamps) {
+            const previousSeries = seriesCounts.get(identity);
+            const samples = previousSeries?.samples ?? new Map<number, number | null>();
+            seriesCounts.set(identity, { key: knownKey ? key : undefined, samples });
+            if (previousSeries) {
+                for (const timestamp of samples.keys()) {
                     incompleteHours.add(timestamp);
                 }
             }
@@ -126,28 +126,42 @@ async function getAccountRequestDimension(
                     continue;
                 }
                 const hour = Math.floor(timestamp / observation.bucketMs) * observation.bucketMs;
-                if (previousTimestamps || timestamp !== hour || seen.has(timestamp)) {
+                if (previousSeries || timestamp !== hour) {
                     incompleteHours.add(hour);
                 }
-                if (timestamp !== hour || seen.has(timestamp)) {
-                    continue;
-                }
-                if (!knownKey || count === undefined || !Number.isSafeInteger(count) || count < 0) {
+                if (
+                    timestamp !== hour ||
+                    !knownKey ||
+                    count === undefined ||
+                    !Number.isSafeInteger(count) ||
+                    count < 0
+                ) {
                     incompleteHours.add(hour);
                     continue;
                 }
-                seen.add(timestamp);
-                if (count === 0) {
-                    continue;
+                const previousCount = samples.get(timestamp);
+                if (previousCount !== undefined) {
+                    incompleteHours.add(hour);
                 }
-                const counts = hours.get(timestamp) ?? new Map<string, number>();
-                const total = (counts.get(key) ?? 0) + count;
-                if (!Number.isSafeInteger(total)) {
-                    throw new Error('Account request metric count exceeds the integer precision limit.');
-                }
-                counts.set(key, total);
-                hours.set(timestamp, counts);
+                samples.set(timestamp, previousCount === undefined || previousCount === count ? count : null);
             }
+        }
+    }
+    for (const { key, samples } of seriesCounts.values()) {
+        if (key === undefined) {
+            continue;
+        }
+        for (const [timestamp, count] of samples) {
+            if (count === null || count === 0) {
+                continue;
+            }
+            const counts = hours.get(timestamp) ?? new Map<string, number>();
+            const total = (counts.get(key) ?? 0) + count;
+            if (!Number.isSafeInteger(total)) {
+                throw new Error('Account request metric count exceeds the integer precision limit.');
+            }
+            counts.set(key, total);
+            hours.set(timestamp, counts);
         }
     }
     return [...hours]

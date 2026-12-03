@@ -96,6 +96,30 @@ describe('account request metric collection', () => {
         expect(report.observations?.[0]?.description).toMatch(/observed 120 HTTP 429 responses.*not verified/);
     });
 
+    it.each([
+        [0, 120],
+        [120, 0],
+    ])('withholds conflicting counts of %i and %i regardless of response order', async (first, second) => {
+        const client = mockClient({
+            TotalRequests: {
+                value: [
+                    {
+                        name: { value: 'TotalRequests' },
+                        timeseries: [
+                            series('StatusCode', '200', 880),
+                            series('StatusCode', '429', first),
+                            series('StatusCode', '429', second),
+                        ],
+                    },
+                ],
+            },
+        });
+
+        await expect(getServerlessRequestCounts(client, 'account', 'db', 'items', now)).resolves.toEqual([
+            { hourStart: Date.parse(timeStamp), counts: { 200: 880 }, incomplete: true },
+        ]);
+    });
+
     it('uses the same observation for the 429-only operation split', async () => {
         const client = mockClient({
             TotalRequests: {

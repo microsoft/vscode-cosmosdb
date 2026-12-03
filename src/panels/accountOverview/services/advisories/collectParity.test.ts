@@ -147,6 +147,7 @@ function params(overrides: Partial<Parameters<typeof collectDerivedAdvisories>[0
     return {
         monitorClient: {
             metrics: { list: vi.fn(async () => ({ value: [] })) },
+            diagnosticSettings: { list: () => pagedItems([]) },
         } as unknown as MonitorClient,
         cosmosClient: {
             databaseAccounts: {
@@ -1794,7 +1795,18 @@ describe('collectDerivedAdvisories parity wiring', () => {
                     },
                 },
             });
-            vi.mocked(analyzeDerivedAdvisories).mockReturnValue({ advisories: [], detectorCoverage: [] });
+            vi.mocked(analyzeDerivedAdvisories).mockReturnValue({
+                advisories: [],
+                detectorCoverage: (['CrossPartitionQuery', 'ShardKeyMisalignment'] as const).map((rule) => ({
+                    rule,
+                    status: 'insufficientData',
+                    evaluatedCount: 0,
+                    matchedCount: 0,
+                    notApplicableCount: 0,
+                    insufficientDataCount: 1,
+                    unavailableReasons: [],
+                })),
+            });
 
             const result = await collectDerivedAdvisories(params({ isServerless: true, monitorClient }));
             const inputs = vi.mocked(analyzeDerivedAdvisories).mock.calls[0][0];
@@ -1804,6 +1816,9 @@ describe('collectDerivedAdvisories parity wiring', () => {
                 verifiedHistory: allowed,
                 shapes: [{ executions: 30 }],
             });
+            expect(result.detectorCoverage.map(({ unavailableReasons }) => unavailableReasons)).toEqual(
+                allowed ? [[], []] : [['rbac'], ['rbac']],
+            );
             expect(
                 result.metricSource.failures.filter(({ rule }) =>
                     ['CrossPartitionQuery', 'ShardKeyMisalignment'].includes(rule),

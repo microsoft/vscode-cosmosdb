@@ -1060,8 +1060,8 @@ export async function collectDerivedAdvisories(
 
     const logExportResult = await logExports;
     if (logTargets.length && logsClient && logExportResult?.reason) {
-        addMetricFailure(metricFailures, 'CrossPartitionQuery', logExportResult.reason);
-        addMetricFailure(metricFailures, 'ShardKeyMisalignment', logExportResult.reason);
+        recordMetricFailure('CrossPartitionQuery', logExportResult);
+        recordMetricFailure('ShardKeyMisalignment', logExportResult);
     }
 
     const logs = await collectTier2Logs(

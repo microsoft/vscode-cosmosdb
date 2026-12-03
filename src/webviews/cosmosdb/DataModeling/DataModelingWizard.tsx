@@ -3,13 +3,11 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { Button, Field, Input, Link, makeStyles, Text, tokens, Tooltip } from '@fluentui/react-components';
+import { Button, Link, makeStyles, Text, tokens, Tooltip } from '@fluentui/react-components';
 import {
     AddRegular,
-    CheckmarkRegular,
     DatabaseLinkRegular,
     DeleteRegular,
-    DismissRegular,
     EditRegular,
     ErrorCircleRegular,
     InfoRegular,
@@ -210,12 +208,6 @@ const useStyles = makeStyles({
         ':hover': { color: tokens.colorPaletteRedForeground1 },
         ':hover:active': { color: tokens.colorPaletteRedForeground1 },
     },
-    containerNameActions: {
-        display: 'flex',
-        alignItems: 'center',
-        gap: tokens.spacingHorizontalXS,
-    },
-    containerNameInput: { width: '240px' },
     // Keep the pen inline with the title text and vertically centered on it, so it sits right
     // after the model name instead of drifting to the end of the heading row.
     containerTitle: { display: 'inline-flex', alignItems: 'center', gap: tokens.spacingHorizontalXXS },
@@ -425,29 +417,23 @@ const HydratedDataModelingWizard = ({
     const reachedSteps =
         state.reachedSteps ??
         buildStepValues(state.dataModel).slice(0, snapshot.recommendation.value ? undefined : state.step);
-    const [addingContainer, setAddingContainer] = useState(false);
-    const [addContainerError, setAddContainerError] = useState('');
-    const restoreAddFocus = useRef(false);
+    // A native container-name input (add or rename) is open; only one can be shown at a time.
+    const [namingContainer, setNamingContainer] = useState(false);
+    // Rename failures carry the renamed container's id so Retry reopens the same rename.
+    const [containerNameFailure, setContainerNameFailure] = useState<{ message: string; renameId?: string }>();
+    const restoreFocus = useRef<'add' | 'rename'>(undefined);
+    const renameButtonRef = useRef<HTMLButtonElement>(null);
     useEffect(() => {
-        if (!addingContainer && restoreAddFocus.current) {
-            restoreAddFocus.current = false;
-            const addButton = addButtonRef.current;
-            if (!addButton) return;
-            const { activeElement, body } = addButton.ownerDocument;
-            if (activeElement !== body && activeElement !== addButton) return;
-            const focusTarget = [addButton, advanceButtonRef.current].find((button) => button && !button.disabled);
-            focusTarget?.focus();
-        }
-    }, [addingContainer, addContainerError]);
-    const [editingContainerId, setEditingContainerId] = useState<string>();
-    const [containerNameDraft, setContainerNameDraft] = useState('');
-    const containerNameInputRef = useRef<HTMLInputElement>(null);
-    const containerNameError = validateDeploymentContainerName(
-        containerNameDraft,
-        state.dataModel.containers
-            .filter((container) => container.id !== editingContainerId)
-            .map((container) => container.entity),
-    );
+        const target = restoreFocus.current;
+        if (namingContainer || !target) return;
+        restoreFocus.current = undefined;
+        const trigger = target === 'add' ? addButtonRef.current : renameButtonRef.current;
+        if (!trigger) return;
+        const { activeElement, body } = trigger.ownerDocument;
+        if (activeElement !== body && activeElement !== trigger) return;
+        const candidates = target === 'add' ? [trigger, advanceButtonRef.current] : [trigger];
+        candidates.find((button) => button && !button.disabled)?.focus();
+    }, [namingContainer, containerNameFailure]);
 
     useLayoutEffect(() => {
         // StrictMode replays mount effects after cleanup. Never overwrite pending edits with committed state.
@@ -624,12 +610,6 @@ const HydratedDataModelingWizard = ({
         return () => subscription.unsubscribe();
     }, [trpcClient, setSnapshot, report]);
 
-    useEffect(() => {
-        if (editingContainerId) {
-            containerNameInputRef.current?.focus();
-        }
-    }, [editingContainerId]);
-
     // Navigate to a 1-based step index, syncing the active container when the target is a
     // container step without changing any user-entered cardinalities.
     const goToStep = useCallback(
@@ -715,35 +695,54 @@ const HydratedDataModelingWizard = ({
         [setState],
     );
 
-    const startEditingContainerName = (containerId: string, entity: string) => {
-        setEditingContainerId(containerId);
-        setContainerNameDraft(entity);
-    };
+    const otherContainerNames = (model: DataModel, containerId: string) =>
+        model.containers.filter((container) => container.id !== containerId).map((container) => container.entity);
 
-    const cancelEditingContainerName = () => {
-        setEditingContainerId(undefined);
-        setContainerNameDraft('');
-    };
-
-    const saveContainerName = () => {
-        const entity = containerNameDraft;
-        if (!editingContainerId || containerNameError) {
-            return;
-        }
-        if (state.dataModel.containers.find((container) => container.id === editingContainerId)?.entity !== entity) {
+    const renameContainer = async (containerId: string) => {
+        const container = state.dataModel.containers.find((c) => c.id === containerId);
+        if (containerNamePending.current || !container) return;
+        containerNamePending.current = true;
+        restoreFocus.current = 'rename';
+        const request = ++containerNameRequest.current;
+        setNamingContainer(true);
+        setContainerNameFailure(undefined);
+        try {
+            const value = await trpcClient.dataModeling.promptContainerName.mutate({
+                existingNames: otherContainerNames(state.dataModel, containerId),
+                currentName: container.entity,
+            });
+            if (request !== containerNameRequest.current || value === null) return;
+            const model = currentSnapshot.current?.wizard.dataModel;
+            const current = model?.containers.find((c) => c.id === containerId);
+            if (!model || !current || value === current.entity) return;
+            const error = validateDeploymentContainerName(value, otherContainerNames(model, containerId));
+            if (error) {
+                setContainerNameFailure({ message: error, renameId: containerId });
+                return;
+            }
             markEdited('data');
+            setState((previous) => ({
+                ...previous,
+                dataModel: {
+                    ...previous.dataModel,
+                    containers: previous.dataModel.containers.map((c) =>
+                        c.id === containerId ? { ...c, entity: value } : c,
+                    ),
+                },
+            }));
+        } catch {
+            if (request === containerNameRequest.current) {
+                setContainerNameFailure({
+                    message: l10n.t('Could not rename the container. Please try again.'),
+                    renameId: containerId,
+                });
+            }
+        } finally {
+            if (request === containerNameRequest.current) {
+                containerNamePending.current = false;
+                setNamingContainer(false);
+            }
         }
-
-        setState((previous) => ({
-            ...previous,
-            dataModel: {
-                ...previous.dataModel,
-                containers: previous.dataModel.containers.map((container) =>
-                    container.id === editingContainerId ? { ...container, entity } : container,
-                ),
-            },
-        }));
-        cancelEditingContainerName();
     };
 
     // The Data tab changes the schema, so refresh the derived PK candidates the Scale tab
@@ -770,15 +769,15 @@ const HydratedDataModelingWizard = ({
     const openAddDialog = async () => {
         if (containerNamePending.current || state.dataModel.containers.length >= MAX_CONTAINERS) return;
         containerNamePending.current = true;
-        restoreAddFocus.current = true;
+        restoreFocus.current = 'add';
         const request = ++containerNameRequest.current;
-        setAddingContainer(true);
-        setAddContainerError('');
+        setNamingContainer(true);
+        setContainerNameFailure(undefined);
         try {
             const value = await trpcClient.dataModeling.promptContainerName.mutate({
                 existingNames: state.dataModel.containers.map((container) => container.entity),
             });
-            if (request !== containerNameRequest.current || value === undefined) return;
+            if (request !== containerNameRequest.current || value === null) return;
             const model = currentSnapshot.current?.wizard.dataModel;
             if (!model) return;
             const error = validateDeploymentContainerName(
@@ -786,11 +785,11 @@ const HydratedDataModelingWizard = ({
                 model.containers.map((container) => container.entity),
             );
             if (error) {
-                setAddContainerError(error);
+                setContainerNameFailure({ message: error });
                 return;
             }
             if (model.containers.length >= MAX_CONTAINERS) {
-                setAddContainerError(l10n.t('The maximum number of containers has been reached.'));
+                setContainerNameFailure({ message: l10n.t('The maximum number of containers has been reached.') });
                 return;
             }
             markEdited('data');
@@ -804,12 +803,12 @@ const HydratedDataModelingWizard = ({
             }));
         } catch {
             if (request === containerNameRequest.current) {
-                setAddContainerError(l10n.t('Could not add the container. Please try again.'));
+                setContainerNameFailure({ message: l10n.t('Could not add the container. Please try again.') });
             }
         } finally {
             if (request === containerNameRequest.current) {
                 containerNamePending.current = false;
-                setAddingContainer(false);
+                setNamingContainer(false);
             }
         }
     };
@@ -1010,10 +1009,9 @@ const HydratedDataModelingWizard = ({
         abandonRecommendation();
         containerNameRequest.current += 1;
         containerNamePending.current = false;
-        restoreAddFocus.current = false;
-        setAddingContainer(false);
-        setAddContainerError('');
-        cancelEditingContainerName();
+        restoreFocus.current = undefined;
+        setNamingContainer(false);
+        setContainerNameFailure(undefined);
         setDeployOwner(undefined);
         setDeploymentDraft(undefined);
         setContainerTab('data');
@@ -1215,7 +1213,7 @@ const HydratedDataModelingWizard = ({
                                     ref={addButtonRef}
                                     appearance="secondary"
                                     icon={<AddRegular />}
-                                    disabled={addingContainer || state.dataModel.containers.length >= MAX_CONTAINERS}
+                                    disabled={namingContainer || state.dataModel.containers.length >= MAX_CONTAINERS}
                                     onClick={() => {
                                         report({ type: 'control', control: 'footerAddContainer' });
                                         void openAddDialog();
@@ -1281,7 +1279,7 @@ const HydratedDataModelingWizard = ({
         <div
             className={styles.fullWidthWizard}
             style={{ '--preview-badge-clearance': `${previewBadgeWidth + 28}px` } as CSSProperties}
-            aria-busy={confirming || addingContainer}
+            aria-busy={confirming || namingContainer}
         >
             <PreviewBadge className={styles.previewBadge} onWidthChange={setPreviewBadgeWidth} />
             {confirmationError ? (
@@ -1322,20 +1320,31 @@ const HydratedDataModelingWizard = ({
                     }
                     footer={
                         <div className={styles.footer}>
-                            {isContainerStep && addContainerError ? (
+                            {containerNameFailure &&
+                            (containerNameFailure.renameId === undefined
+                                ? isContainerStep
+                                : activeValue === containerStep(containerNameFailure.renameId)) ? (
                                 <div className={styles.containerError}>
                                     <Text role="alert" className={styles.containerErrorMessage}>
                                         <ErrorCircleRegular aria-hidden="true" className={styles.containerErrorIcon} />
-                                        {addContainerError}
+                                        {containerNameFailure.message}
                                     </Text>
                                     <Button
                                         size="small"
                                         disabled={
-                                            addingContainer || state.dataModel.containers.length >= MAX_CONTAINERS
+                                            namingContainer ||
+                                            (containerNameFailure.renameId === undefined &&
+                                                state.dataModel.containers.length >= MAX_CONTAINERS)
                                         }
                                         onClick={() => {
-                                            addButtonRef.current?.focus();
-                                            void openAddDialog();
+                                            const { renameId } = containerNameFailure;
+                                            if (renameId === undefined) {
+                                                addButtonRef.current?.focus();
+                                                void openAddDialog();
+                                            } else {
+                                                renameButtonRef.current?.focus();
+                                                void renameContainer(renameId);
+                                            }
                                         }}
                                     >
                                         {l10n.t('Retry')}
@@ -1377,61 +1386,21 @@ const HydratedDataModelingWizard = ({
                                 </span>
                             }
                             title={
-                                editingContainerId === c.id ? (
-                                    <Field
-                                        validationMessage={containerNameError}
-                                        validationState={containerNameError ? 'error' : 'none'}
-                                    >
-                                        <Input
-                                            aria-label={l10n.t('Container name')}
-                                            className={styles.containerNameInput}
-                                            contentAfter={
-                                                <div className={styles.containerNameActions}>
-                                                    <Button
-                                                        appearance="transparent"
-                                                        aria-label={l10n.t('Save container name')}
-                                                        icon={<CheckmarkRegular />}
-                                                        size="small"
-                                                        disabled={!!containerNameError}
-                                                        onClick={saveContainerName}
-                                                    />
-                                                    <Button
-                                                        appearance="transparent"
-                                                        aria-label={l10n.t('Cancel editing container name')}
-                                                        icon={<DismissRegular />}
-                                                        size="small"
-                                                        onClick={cancelEditingContainerName}
-                                                    />
-                                                </div>
-                                            }
-                                            ref={containerNameInputRef}
-                                            value={containerNameDraft}
-                                            onChange={(_, data) => setContainerNameDraft(data.value)}
-                                            onKeyDown={(event) => {
-                                                if (event.key === 'Enter') {
-                                                    event.preventDefault();
-                                                    saveContainerName();
-                                                } else if (event.key === 'Escape') {
-                                                    cancelEditingContainerName();
-                                                }
-                                            }}
-                                        />
-                                    </Field>
-                                ) : (
-                                    <span className={styles.containerTitle}>
-                                        <Text font="monospace" size={500} weight="semibold">
-                                            {l10n.t('Model:')} {c.entity}
-                                        </Text>
-                                        <Button
-                                            appearance="transparent"
-                                            className={styles.containerTitleEdit}
-                                            icon={<EditRegular />}
-                                            size="small"
-                                            aria-label={l10n.t('Edit {name}', { name: c.entity })}
-                                            onClick={() => startEditingContainerName(c.id, c.entity)}
-                                        />
-                                    </span>
-                                )
+                                <span className={styles.containerTitle}>
+                                    <Text font="monospace" size={500} weight="semibold">
+                                        {l10n.t('Model:')} {c.entity}
+                                    </Text>
+                                    <Button
+                                        ref={renameButtonRef}
+                                        appearance="transparent"
+                                        className={styles.containerTitleEdit}
+                                        icon={<EditRegular />}
+                                        size="small"
+                                        disabled={namingContainer}
+                                        aria-label={l10n.t('Edit {name}', { name: c.entity })}
+                                        onClick={() => void renameContainer(c.id)}
+                                    />
+                                </span>
                             }
                             subtitle={
                                 scenarioLabel

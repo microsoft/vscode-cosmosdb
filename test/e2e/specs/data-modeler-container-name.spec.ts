@@ -61,6 +61,45 @@ test('invalid container names keep the native input open on Enter', async ({ vsc
         await input.press('Escape');
         await expect(input).toBeHidden();
         await expect(webview.getByRole('button', { name: 'Add container', exact: true })).toBeEnabled();
+        await expect(webview.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
+    } finally {
+        await closeAllEditorTabs(vscodeWindow);
+    }
+});
+
+test('renames a container through the native input box', async ({ vscodeApp }) => {
+    const vscodeWindow = await vscodeApp.firstWindow();
+    await maximizeWindow(vscodeApp);
+    await runCommand(vscodeWindow, 'Cosmos DB: [E2E Test] Open Data Modeler');
+    const webview = await getWebviewByPredicate(
+        vscodeWindow,
+        async (frame) => (await frame.getByRole('radiogroup', { name: 'Workload scenarios' }).count()) > 0,
+    );
+    try {
+        await webview.getByRole('radio', { name: 'Chat & Sessions' }).click();
+        await webview.getByRole('button', { name: 'Start', exact: true }).click();
+        const input = vscodeWindow.locator('.quick-input-widget input').first();
+        const widget = vscodeWindow.locator('.quick-input-widget');
+
+        await webview.getByRole('button', { name: 'Edit ChatSession', exact: true }).click();
+        await expect(input).toBeVisible();
+        await expect(widget).toContainText('Rename container');
+        await expect(input).toHaveValue('ChatSession');
+        await input.fill('bad/name');
+        await input.press('Enter');
+        await expect(input).toBeVisible();
+        await expect(widget.locator('.quick-input-message')).toContainText(/cannot/i);
+        await input.press('Escape');
+        await expect(input).toBeHidden();
+        await expect(webview.getByRole('heading', { level: 2, name: /^Model: ChatSession/ })).toBeVisible();
+        await expect(webview.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
+
+        await webview.getByRole('button', { name: 'Edit ChatSession', exact: true }).click();
+        await input.fill('ChatHistory');
+        await input.press('Enter');
+        await expect(input).toBeHidden();
+        await expect(webview.getByRole('heading', { level: 2, name: /^Model: ChatHistory/ })).toBeVisible();
+        await expect(webview.getByRole('button', { name: /Container:\s*ChatHistory/ })).toBeVisible();
     } finally {
         await closeAllEditorTabs(vscodeWindow);
     }

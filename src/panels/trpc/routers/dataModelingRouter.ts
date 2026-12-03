@@ -90,7 +90,14 @@ export const dataModelingRouterDef = dataModelingRouter({
             return choice === yes ? true : no && choice === no ? false : undefined;
         }),
     promptContainerName: stateProcedure
-        .input(z.object({ existingNames: z.array(z.string()).max(MAX_CONTAINERS - 1) }))
+        .input(
+            z.object({
+                // Names of the other containers; a rename excludes the container being renamed.
+                existingNames: z.array(z.string()).max(MAX_CONTAINERS - 1),
+                // Present when renaming: prefills the input and allows submitting the unchanged name.
+                currentName: z.string().optional(),
+            }),
+        )
         .mutation(async ({ input }) => {
             const validateInput = (value: string): vscode.InputBoxValidationMessage | undefined => {
                 const message = validateDeploymentContainerName(value, input.existingNames);
@@ -99,13 +106,18 @@ export const dataModelingRouterDef = dataModelingRouter({
             const inputBox = vscode.window.createInputBox();
             const subscriptions: vscode.Disposable[] = [];
             try {
-                inputBox.title = l10n.t('Add container');
+                inputBox.title = input.currentName === undefined ? l10n.t('Add container') : l10n.t('Rename container');
                 inputBox.prompt = l10n.t(
                     'Enter a unique container name (1-255 characters). Names cannot start or end with whitespace, contain /, \\, ?, #, %, or control characters, or be "." or "..".',
                 );
                 inputBox.placeholder = l10n.t('e.g., Orders');
                 inputBox.ignoreFocusOut = true;
-                return await new Promise<string | undefined>((resolve) => {
+                if (input.currentName !== undefined) {
+                    inputBox.value = input.currentName;
+                    inputBox.valueSelection = [0, input.currentName.length];
+                }
+                // Resolve cancellation as null: the webview transport delivers an undefined result as null anyway.
+                return await new Promise<string | null>((resolve) => {
                     subscriptions.push(
                         inputBox.onDidChangeValue((value) => {
                             inputBox.validationMessage = validateInput(value);
@@ -115,7 +127,7 @@ export const dataModelingRouterDef = dataModelingRouter({
                             inputBox.validationMessage = error;
                             if (!error) resolve(inputBox.value);
                         }),
-                        inputBox.onDidHide(() => resolve(undefined)),
+                        inputBox.onDidHide(() => resolve(null)),
                     );
                     inputBox.show();
                 });

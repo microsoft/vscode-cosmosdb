@@ -1,0 +1,1057 @@
+{
+  "source": "cosmos-explorer/docs/nosql-resource-creator-manual-test-values.md",
+  "notes": "Each preset represents the first run of its manual card. Follow the instructions for repeat runs and boundary variations. Service outcomes and host integration findings require a real consumer; mocks do not certify them.",
+  "accounts": [
+    { "id": "A1", "label": "Provisioned, single region" },
+    { "id": "A2", "label": "Multi-region writes", "locationCount": 2, "enableMultipleWriteLocations": true },
+    { "id": "A3", "label": "Serverless", "capabilities": ["EnableServerless"] },
+    { "id": "A4", "label": "Free tier", "enableFreeTier": true },
+    { "id": "A5", "label": "Throughput cap: 4000, used: 3000", "totalThroughputLimit": 4000 },
+    { "id": "A6", "label": "Vector search", "capabilities": ["EnableNoSQLVectorSearch"] },
+    { "id": "A7", "label": "Full-text preview", "capabilities": ["EnableNoSQLFullTextSearchPreviewFeatures"] },
+    { "id": "A8", "label": "Synapse Link", "enableAnalyticalStorage": true },
+    { "id": "A9", "label": "Workload tag", "workloadType": "Production" },
+    { "id": "A10", "label": "Azure China / Mooncake", "portalEnv": "mooncake" },
+    {
+      "id": "A11",
+      "label": "Vector + full-text + Synapse Link",
+      "capabilities": ["EnableNoSQLVectorSearch", "EnableNoSQLFullTextSearchPreviewFeatures"],
+      "enableAnalyticalStorage": true
+    },
+    { "id": "A12", "label": "Serverless + vector", "capabilities": ["EnableServerless", "EnableNoSQLVectorSearch"] }
+  ],
+  "databases": [
+    { "id": "SharedDb", "autoscale": 1000, "containers": [] },
+    { "id": "DedicatedDb", "containers": [{ "id": "Orders", "partitionKey": ["/customerId"], "throughput": 400 }] },
+    { "id": "Full25Db", "autoscale": 1000, "containerCount": 25 }
+  ],
+  "scenarios": [
+    {
+      "id": "C-01",
+      "title": "Minimal container, all defaults",
+      "account": "A1",
+      "databaseId": "tv-db-01",
+      "containerId": "orders",
+      "partitionKeyPaths": ["/customerId"],
+      "expected": "Created. Autoscale 4000; $0.48 hourly / $350.40 monthly (minimum $35.04). Hash v2."
+    },
+    {
+      "id": "C-02",
+      "title": "Manual minimum, inner spaces, unique key",
+      "account": "A1",
+      "databaseId": "tv db 02",
+      "containerId": "Order Items",
+      "partitionKeyPaths": ["/id"],
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "uniqueKeys": ["/sku"],
+      "expected": "Created. Inner spaces preserved. Manual 400; $0.032 hourly / $0.77 daily. Unique key /sku."
+    },
+    {
+      "id": "C-03",
+      "title": "Three-level hierarchical key and composite unique keys",
+      "account": "A1",
+      "databaseId": "tv-db-03",
+      "containerId": "events_2026.v1",
+      "partitionKeyPaths": ["/tenantId", "/userId", "/id"],
+      "throughputMode": "manual",
+      "throughputValue": 1000,
+      "uniqueKeys": ["/eventId", "/tenantId, /sequence"],
+      "expected": "Created. MultiHash v2; Add hierarchical key disabled after level three. Two unique-key constraints."
+    },
+    {
+      "id": "C-04",
+      "title": "Existing dedicated database, one-character id",
+      "account": "A1",
+      "databaseId": "DedicatedDb",
+      "existing": true,
+      "containerId": "a",
+      "partitionKeyPaths": ["/pk"],
+      "throughputValue": 1000,
+      "expected": "Created with its own autoscale 1000 offer. No dedicated-throughput checkbox. Clear /pk and type pk to test automatic slash insertion."
+    },
+    {
+      "id": "C-05",
+      "title": "Shared database throughput",
+      "account": "A1",
+      "databaseId": "SharedDb",
+      "existing": true,
+      "containerId": "shared-c1",
+      "partitionKeyPaths": ["/pk"],
+      "fullTextPolicy": { "defaultLanguage": "en-US", "fullTextPaths": [{ "path": "/description" }] },
+      "expected": "Created without a container offer; shares database autoscale 1000. One full-text path and index."
+    },
+    {
+      "id": "C-06",
+      "title": "Shared database with dedicated throughput",
+      "account": "A1",
+      "databaseId": "SharedDb",
+      "existing": true,
+      "containerId": "shared-c2",
+      "partitionKeyPaths": ["/tenantId", "/id"],
+      "dedicated": true,
+      "throughputMode": "manual",
+      "throughputValue": 500,
+      "expected": "Created with its own manual 500 offer. Untick dedicated throughput to hide the input."
+    },
+    {
+      "id": "C-07",
+      "title": "Autoscale above 100K: acknowledgement",
+      "account": "A1",
+      "databaseId": "tv-db-07",
+      "containerId": "big-auto",
+      "partitionKeyPaths": ["/id"],
+      "throughputValue": 101000,
+      "expected": "Blocked until estimated monthly spend is acknowledged. Then created; $12.12 hourly / $8847.60 monthly."
+    },
+    {
+      "id": "C-08",
+      "title": "Manual above 100K: acknowledgement",
+      "account": "A1",
+      "databaseId": "tv-db-08",
+      "containerId": "big-manual",
+      "partitionKeyPaths": ["/id"],
+      "throughputMode": "manual",
+      "throughputValue": 100100,
+      "acknowledged": true,
+      "expected": "Created when acknowledged; $8.01 hourly / $192.19 daily. Untick acknowledgement to test the block."
+    },
+    {
+      "id": "C-09",
+      "title": "Exactly 100K",
+      "account": "A1",
+      "databaseId": "DedicatedDb",
+      "existing": true,
+      "containerId": "exactly-100k",
+      "partitionKeyPaths": ["/id"],
+      "throughputValue": 100000,
+      "expected": "Created. No acknowledgement checkbox at exactly 100000."
+    },
+    {
+      "id": "C-10",
+      "title": "Legacy SDK hash v1",
+      "account": "A1",
+      "databaseId": "tv-db-10",
+      "containerId": "legacy-hash",
+      "partitionKeyPaths": ["/tenantId"],
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "useHashV1": true,
+      "expected": "Created. Hash without version. Untick legacy, add /userId, then tick again: sub-key disappears."
+    },
+    {
+      "id": "C-11",
+      "title": "Maximum-length ids (255)",
+      "account": "A1",
+      "databaseId": "d",
+      "databaseIdLength": 255,
+      "containerId": "c",
+      "containerIdLength": 255,
+      "partitionKeyPaths": ["/address/zipCode"],
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "expected": "Created with 255-character database/container ids and nested partition key."
+    },
+    {
+      "id": "C-12",
+      "title": "Unique-key service limits and full-text paths",
+      "account": "A1",
+      "databaseId": "tv-db-12",
+      "containerId": "uk-max",
+      "partitionKeyPaths": ["/id"],
+      "throughputValue": 1000,
+      "uniqueKeys": [
+        "/p1,/p2,/p3,/p4,/p5,/p6,/p7,/p8,/p9,/p10,/p11,/p12,/p13,/p14,/p15,/p16",
+        "/k2, /k2b",
+        "/k3,",
+        "/k4",
+        "/k5",
+        "/k6",
+        "/k7",
+        "/k8",
+        "/k9",
+        "/k10"
+      ],
+      "fullTextPolicy": {
+        "defaultLanguage": "en-US",
+        "fullTextPaths": [{ "path": "/title" }, { "path": "/body" }, { "path": "/tags/name" }]
+      },
+      "expected": "Created. Ten unique-key constraints; first has 16 paths. Comma whitespace trimmed; trailing comma removed. Three full-text paths/indexes."
+    },
+    {
+      "id": "C-13",
+      "title": "Everything empty",
+      "account": "A1",
+      "databaseId": "",
+      "containerId": "",
+      "partitionKeyPaths": [""],
+      "throughputValue": 0,
+      "expected": "Blocked, no write. Explorer native required tooltip; Portal required/partition-key/throughput messages. Cleared numeric input is represented by 0."
+    },
+    {
+      "id": "C-14",
+      "title": "Forbidden characters and wrong partition key",
+      "account": "A1",
+      "databaseId": "sales/2026",
+      "containerId": "orders#1",
+      "partitionKeyPaths": ["customerId"],
+      "throughputMode": "manual",
+      "throughputValue": 450,
+      "expected": "Blocked, no write. Fix each field and resubmit. Also try container ids a\\b, what?, /; database ids #, ?."
+    },
+    {
+      "id": "C-15",
+      "title": "Leading and trailing spaces",
+      "account": "A1",
+      "databaseId": " tv-db-15",
+      "containerId": "trim-me ",
+      "partitionKeyPaths": ["/pk "],
+      "expected": "Explorer: native pattern tooltip blocks trailing space. Portal: created as tv-db-15 / trim-me with /pk."
+    },
+    {
+      "id": "C-16",
+      "title": "Throughput out of range",
+      "account": "A1",
+      "databaseId": "tv-db-16",
+      "containerId": "bad-ru",
+      "partitionKeyPaths": ["/id"],
+      "throughputValue": 999,
+      "expected": "Blocked. Repeat autoscale 1500, -1000, 1e4 (becomes 1); manual 399, 0, 401. No writes."
+    },
+    {
+      "id": "C-17",
+      "title": "Existing mode without a database",
+      "account": "A1",
+      "databaseId": "",
+      "existing": true,
+      "containerId": "orphan",
+      "partitionKeyPaths": ["/id"],
+      "expected": "Blocked: Please select an existing database. Throughput hidden."
+    },
+    {
+      "id": "C-18",
+      "title": "Invalid full-text paths",
+      "account": "A1",
+      "databaseId": "tv-db-18",
+      "containerId": "ft-bad",
+      "partitionKeyPaths": ["/id"],
+      "throughputValue": 1000,
+      "fullTextPolicy": {
+        "defaultLanguage": "en-US",
+        "fullTextPaths": [{ "path": "" }, { "path": "/title" }, { "path": "/title" }]
+      },
+      "expected": "Blocked. Empty-path and duplicate-path errors, full-text policy error banner."
+    },
+    {
+      "id": "C-19",
+      "title": "Duplicates",
+      "account": "A1",
+      "databaseId": "DedicatedDb",
+      "containerId": "new-c",
+      "partitionKeyPaths": ["/id"],
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "expected": "Run 1: database already exists. Run 2: choose existing DedicatedDb and container Orders; container already exists. Nothing created."
+    },
+    {
+      "id": "C-20",
+      "title": "Over-length and unusual ids (service decides)",
+      "account": "A1",
+      "databaseId": "d",
+      "databaseIdLength": 256,
+      "containerId": "c1",
+      "partitionKeyPaths": ["/id"],
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "serviceDependent": true,
+      "expected": "Service decides: 256-character id should produce a readable error. Repeat database Café-データ-😀 and container a%b+c&d=e;f in a real host; mocks do not establish acceptance."
+    },
+    {
+      "id": "C-21",
+      "title": "Dot ids / ARM URL finding",
+      "account": "A1",
+      "databaseId": "..",
+      "containerId": "c1",
+      "partitionKeyPaths": ["/id"],
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "serviceDependent": true,
+      "expected": "ARM finding: inspect dot-segment URL normalization in a real host. Repeat existing DedicatedDb with container '..', then new tv-db-21 with '.'. Mock rejects dot-segment resource paths explicitly."
+    },
+    {
+      "id": "C-22",
+      "title": "Service rejection and partial-success retry",
+      "account": "A1",
+      "databaseId": "tv-db-22",
+      "containerId": "pk-bad",
+      "partitionKeyPaths": ["/first name"],
+      "throughputValue": 1000,
+      "serviceDependent": true,
+      "rejectContainerOnce": true,
+      "expected": "Simulated first container write fails after database creation. Form switches to existing tv-db-22. Change key to /firstName and retry. Real service acceptance of /first name, /pk/, /*, /e-mail is not simulated."
+    },
+    {
+      "id": "C-23",
+      "title": "Service-invalid unique keys",
+      "account": "A1",
+      "databaseId": "DedicatedDb",
+      "existing": true,
+      "containerId": "uk-over-rows",
+      "partitionKeyPaths": ["/id"],
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "uniqueKeys": ["/k1", "/k2", "/k3", "/k4", "/k5", "/k6", "/k7", "/k8", "/k9", "/k10", "/k11"],
+      "serviceDependent": true,
+      "expected": "Service decides. Repeat 17 paths in one row, a whitespace-only row, /a, ,/b, and email without slash. Use the simulated write-error control to preview rejection."
+    },
+    {
+      "id": "C-24",
+      "title": "Multi-region autoscale",
+      "account": "A2",
+      "databaseId": "mr-db-01",
+      "containerId": "mr-autoscale",
+      "partitionKeyPaths": ["/region", "/id"],
+      "throughputValue": 4000,
+      "expected": "Created. Two regions and multi-write pricing: $1.28 hourly / $934.40 monthly."
+    },
+    {
+      "id": "C-25",
+      "title": "Multi-region manual",
+      "account": "A2",
+      "databaseId": "mr-db-01",
+      "existing": true,
+      "containerId": "mr-manual",
+      "partitionKeyPaths": ["/id"],
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "uniqueKeys": ["/email"],
+      "expected": "Created. $0.13 hourly / $3.07 daily / $93.44 monthly. Prerequisite database from C-24 is seeded."
+    },
+    {
+      "id": "C-26",
+      "title": "Serverless basic",
+      "account": "A3",
+      "databaseId": "sl-db-01",
+      "containerId": "sl-orders",
+      "partitionKeyPaths": ["/customerId"],
+      "uniqueKeys": ["/email"],
+      "fullTextPolicy": { "defaultLanguage": "en-US", "fullTextPaths": [{ "path": "/notes" }] },
+      "expected": "Created. No throughput section, offer, or estimate. Unique key and full-text policy present."
+    },
+    {
+      "id": "C-27",
+      "title": "Serverless hierarchical key",
+      "account": "A3",
+      "databaseId": "sl-db-01",
+      "existing": true,
+      "containerId": "sl-sessions",
+      "partitionKeyPaths": ["/tenantId", "/userId", "/sessionId"],
+      "uniqueKeys": ["/sessionId", "/userId,/deviceId"],
+      "expected": "Created. Three-level MultiHash; two unique keys; no dedicated-throughput checkbox. C-26 prerequisite seeded."
+    },
+    {
+      "id": "C-28",
+      "title": "Serverless vector search",
+      "account": "A12",
+      "databaseId": "sl-db-02",
+      "containerId": "sl-vectors",
+      "partitionKeyPaths": ["/docId"],
+      "vectorEntries": [
+        {
+          "path": "/embedding",
+          "dataType": "float32",
+          "distanceFunction": "cosine",
+          "dimensions": 1536,
+          "indexType": "diskANN",
+          "quantizerType": "spherical",
+          "indexingSearchListSize": 100
+        }
+      ],
+      "fullTextPolicy": { "defaultLanguage": "en-US", "fullTextPaths": [{ "path": "/content" }] },
+      "expected": "Created. Vector visible without throughput; diskANN and full-text indexes present."
+    },
+    {
+      "id": "C-29",
+      "title": "Serverless vector maximum dimensions",
+      "account": "A12",
+      "databaseId": "sl-db-02",
+      "existing": true,
+      "containerId": "sl-vec-max",
+      "partitionKeyPaths": ["/id"],
+      "vectorEntries": [
+        {
+          "path": "/v4096",
+          "dataType": "float32",
+          "distanceFunction": "dotproduct",
+          "dimensions": 4096,
+          "indexType": "quantizedFlat",
+          "quantizerType": "product",
+          "quantizationByteSize": 512
+        }
+      ],
+      "expected": "Created. Dimensions 4096, product byte size 512. C-28 prerequisite seeded."
+    },
+    {
+      "id": "C-30",
+      "title": "Free-tier defaults",
+      "account": "A4",
+      "databaseId": "free-db-01",
+      "containerId": "free-c",
+      "partitionKeyPaths": ["/id"],
+      "expected": "Created. Default autoscale 1000, not 4000. Free-tier banner/note visible."
+    },
+    {
+      "id": "C-31",
+      "title": "Free-tier shared database: indexing off",
+      "account": "A4",
+      "databaseId": "SharedDb",
+      "existing": true,
+      "containerId": "free-noindex",
+      "partitionKeyPaths": ["/id"],
+      "enableIndexing": false,
+      "expected": "Created. Indexing choice visible; no included paths, excluded /*. Repeat with Automatic and id free-index."
+    },
+    {
+      "id": "C-32",
+      "title": "Free tier above 1000 RU/s",
+      "account": "A4",
+      "databaseId": "free-db-01",
+      "existing": true,
+      "containerId": "free-billed",
+      "partitionKeyPaths": ["/id"],
+      "throughputMode": "manual",
+      "throughputValue": 1100,
+      "expected": "Created. Billing hint/tooltip above free 1000 RU/s. C-30 prerequisite seeded."
+    },
+    {
+      "id": "C-33",
+      "title": "Exactly at throughput cap",
+      "account": "A5",
+      "databaseId": "cap-db-01",
+      "containerId": "cap-ok",
+      "partitionKeyPaths": ["/id"],
+      "throughputMode": "manual",
+      "throughputValue": 1000,
+      "expected": "Created. Total becomes exactly 4000. Reset before testing C-34."
+    },
+    {
+      "id": "C-34",
+      "title": "Over throughput cap",
+      "account": "A5",
+      "databaseId": "cap-db-02",
+      "containerId": "cap-over",
+      "partitionKeyPaths": ["/id"],
+      "throughputMode": "manual",
+      "throughputValue": 1100,
+      "expected": "OK disabled: total 4100 exceeds cap 4000. Repeat autoscale 2000: total 5000."
+    },
+    {
+      "id": "C-35",
+      "title": "Shared database on capped account",
+      "account": "A5",
+      "databaseId": "capSharedDb",
+      "existing": true,
+      "containerId": "cap-shared",
+      "partitionKeyPaths": ["/id"],
+      "expected": "Created without new throughput. Shared offer is included in seeded total 3000. Tick dedicated manual 1100: cap error."
+    },
+    {
+      "id": "C-36",
+      "title": "Production workload defaults",
+      "account": "A9",
+      "databaseId": "prod-db",
+      "containerId": "prod-c",
+      "partitionKeyPaths": ["/id"],
+      "expected": "Default autoscale 10000; $1.20 hourly / $876 monthly. Switch to manual: 400; back: 10000."
+    },
+    {
+      "id": "C-37",
+      "title": "Learning workload defaults",
+      "account": "A9",
+      "workloadType": "Learning",
+      "databaseId": "learn-db",
+      "containerId": "learn-c",
+      "partitionKeyPaths": ["/id"],
+      "expected": "Default autoscale 1000. Repeat with Development/Testing tag."
+    },
+    {
+      "id": "C-38",
+      "title": "Every vector index type",
+      "account": "A6",
+      "databaseId": "vec-db-01",
+      "containerId": "vec-all-types",
+      "partitionKeyPaths": ["/tenantId"],
+      "throughputValue": 4000,
+      "vectorEntries": [
+        { "path": "/vNone", "dimensions": 128, "indexType": "none" },
+        { "path": "/vFlat", "distanceFunction": "cosine", "dimensions": 505, "indexType": "flat" },
+        {
+          "path": "/vQuant",
+          "distanceFunction": "dotproduct",
+          "dimensions": 1536,
+          "indexType": "quantizedFlat",
+          "quantizerType": "product",
+          "quantizationByteSize": 64
+        },
+        {
+          "path": "/vDisk",
+          "distanceFunction": "cosine",
+          "dimensions": 3072,
+          "indexType": "diskANN",
+          "quantizerType": "spherical",
+          "indexingSearchListSize": 200,
+          "vectorIndexShardKey": ["/tenantId"]
+        }
+      ],
+      "expected": "Created. Four embeddings, three indexes; /vNone has no index. Product 64 bytes; diskANN search list 200 and shard /tenantId."
+    },
+    {
+      "id": "C-39",
+      "title": "Vector dimension boundaries",
+      "account": "A6",
+      "databaseId": "vec-db-01",
+      "existing": true,
+      "containerId": "vec-bounds",
+      "partitionKeyPaths": ["/id"],
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "vectorEntries": [
+        { "path": "/vMin", "dimensions": 1, "indexType": "flat" },
+        {
+          "path": "/vMax",
+          "distanceFunction": "cosine",
+          "dimensions": 4096,
+          "indexType": "diskANN",
+          "indexingSearchListSize": 25
+        },
+        {
+          "path": "/vListMax",
+          "distanceFunction": "cosine",
+          "dimensions": 768,
+          "indexType": "diskANN",
+          "indexingSearchListSize": 500
+        }
+      ],
+      "expected": "Created. Dimension boundaries 1 and 4096; search-list boundaries 25 and 500. C-38 prerequisite seeded."
+    },
+    {
+      "id": "C-40",
+      "title": "Blocking vector errors",
+      "account": "A6",
+      "databaseId": "vec-db-40",
+      "containerId": "vec-errors",
+      "partitionKeyPaths": ["/id"],
+      "throughputValue": 1000,
+      "vectorEntries": [
+        { "path": "", "dimensions": 128, "indexType": "none" },
+        { "path": "/dup", "dimensions": 128, "indexType": "none" },
+        { "path": "/dup", "dimensions": 128, "indexType": "none" },
+        { "path": "/flatTooBig", "dimensions": 506, "indexType": "flat" },
+        { "path": "/zero", "dimensions": 0, "indexType": "none" },
+        { "path": "/tooBig", "dimensions": 4097, "indexType": "diskANN" },
+        { "path": "/text", "dimensions": 0, "indexType": "none" }
+      ],
+      "expected": "Blocked. Empty/duplicate paths; flat dimension 506; dimensions 0/4097. /text represents the editor's invalid numeric input abc as 0."
+    },
+    {
+      "id": "C-41",
+      "title": "Non-blocking vector range errors",
+      "account": "A6",
+      "databaseId": "vec-db-41",
+      "containerId": "vec-soft-errors",
+      "partitionKeyPaths": ["/id"],
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "vectorEntries": [
+        {
+          "path": "/q",
+          "distanceFunction": "cosine",
+          "dimensions": 256,
+          "indexType": "quantizedFlat",
+          "quantizerType": "product",
+          "quantizationByteSize": 513
+        },
+        {
+          "path": "/d",
+          "distanceFunction": "cosine",
+          "dimensions": 256,
+          "indexType": "diskANN",
+          "indexingSearchListSize": 24
+        }
+      ],
+      "serviceDependent": true,
+      "rejectContainerOnce": true,
+      "expected": "Inline errors do not block (Explorer parity). Simulated container rejection after database creation. Repeat byte size 0 and cleared search list; verify real service separately."
+    },
+    {
+      "id": "C-42",
+      "title": "Other vector data types",
+      "account": "A6",
+      "databaseId": "vec-db-01",
+      "existing": true,
+      "containerId": "vec-types",
+      "partitionKeyPaths": ["/id"],
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "vectorEntries": [
+        { "path": "/u8", "dataType": "uint8", "dimensions": 256, "indexType": "quantizedFlat" },
+        { "path": "/i8", "dataType": "int8", "distanceFunction": "cosine", "dimensions": 512, "indexType": "diskANN" },
+        {
+          "path": "/f16",
+          "dataType": "float16",
+          "distanceFunction": "dotproduct",
+          "dimensions": 1024,
+          "indexType": "diskANN"
+        }
+      ],
+      "serviceDependent": true,
+      "expected": "Service decides acceptance for each type/API version. Mock accepts payload; use simulated write errors for failure UI."
+    },
+    {
+      "id": "C-43",
+      "title": "Vector visibility follows dedicated throughput",
+      "account": "A6",
+      "databaseId": "vecSharedDb",
+      "existing": true,
+      "containerId": "vec-shared",
+      "partitionKeyPaths": ["/id"],
+      "throughputValue": 1000,
+      "vectorEntries": [
+        { "path": "/emb", "distanceFunction": "cosine", "dimensions": 768, "indexType": "quantizedFlat" }
+      ],
+      "expected": "Initially vector hidden. Tick dedicated throughput: vector appears. Created with own autoscale 1000 and vector policy."
+    },
+    {
+      "id": "C-44",
+      "title": "Multilingual full-text",
+      "account": "A7",
+      "databaseId": "fts-db-01",
+      "containerId": "fts-multilang",
+      "partitionKeyPaths": ["/id"],
+      "throughputValue": 1000,
+      "fullTextPolicy": {
+        "defaultLanguage": "fr-FR",
+        "fullTextPaths": [
+          { "path": "/titre" },
+          { "path": "/title_en", "language": "en-US" },
+          { "path": "/titulo_br", "language": "pt-BR" }
+        ]
+      },
+      "expected": "Created. Default French, per-path English and Portuguese (Brazil), three full-text indexes."
+    },
+    {
+      "id": "C-45",
+      "title": "Custom stopwords",
+      "account": "A7",
+      "databaseId": "fts-db-01",
+      "existing": true,
+      "containerId": "fts-stopwords",
+      "partitionKeyPaths": ["/id"],
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "fullTextPolicy": {
+        "package": "standard",
+        "defaultSpec": {
+          "language": "de-DE",
+          "stopWordListKind": "basic",
+          "addStopWords": ["der", "die", "das"],
+          "removeStopWords": ["nicht"],
+          "tokenizer": "word",
+          "filters": ["lowercase", "stop"]
+        },
+        "fullTextPaths": [
+          { "path": "/text" },
+          {
+            "path": "/notas",
+            "language": "es-ES",
+            "stopWordListKind": "none",
+            "addStopWords": ["el"],
+            "tokenizer": "word",
+            "filters": ["lowercase", "stop"]
+          }
+        ]
+      },
+      "expected": "Created. German default custom stopwords, Spanish /notas with None preset. Check submitted ARM payload keeps stopword fields."
+    },
+    {
+      "id": "C-46",
+      "title": "Unicode stopwords",
+      "account": "A7",
+      "databaseId": "fts-db-01",
+      "existing": true,
+      "containerId": "fts-unicode-words",
+      "partitionKeyPaths": ["/id"],
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "fullTextPolicy": {
+        "package": "standard",
+        "defaultSpec": {
+          "language": "fr-FR",
+          "stopWordListKind": "basic",
+          "addStopWords": ["café", "naïve", "année", "word1", "2024", "データ"],
+          "tokenizer": "word",
+          "filters": ["lowercase", "stop"]
+        },
+        "fullTextPaths": [{ "path": "/contenu" }]
+      },
+      "serviceDependent": true,
+      "expected": "Client accepts. Service decides non-Latin words with French analyser. Unicode values preserved from manual file."
+    },
+    {
+      "id": "C-47",
+      "title": "Invalid stopwords",
+      "account": "A7",
+      "databaseId": "fts-db-01",
+      "existing": true,
+      "containerId": "fts-bad-words",
+      "partitionKeyPaths": ["/id"],
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "fullTextPolicy": {
+        "package": "standard",
+        "defaultSpec": {
+          "language": "en-US",
+          "stopWordListKind": "basic",
+          "addStopWords": ["don't", "e-mail", "snake_case", "two words", "end.", "«mot»"],
+          "removeStopWords": ["¿qué"],
+          "tokenizer": "word",
+          "filters": ["lowercase", "stop"]
+        },
+        "fullTextPaths": []
+      },
+      "expected": "Blocked: stopwords cannot contain whitespace, punctuation, or control characters. Repeat emoji alone and blank lines; service decides those."
+    },
+    {
+      "id": "C-48",
+      "title": "Stop filter off / service-default reset",
+      "account": "A7",
+      "databaseId": "fts-db-01",
+      "existing": true,
+      "containerId": "fts-no-stop",
+      "partitionKeyPaths": ["/id"],
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "fullTextPolicy": {
+        "package": "standard",
+        "defaultSpec": { "language": "it-IT", "tokenizer": "word", "filters": ["lowercase"] },
+        "fullTextPaths": [
+          { "path": "/testo" },
+          { "path": "/descrizione", "language": "it-IT", "tokenizer": "word", "filters": ["lowercase", "stop"] }
+        ]
+      },
+      "expected": "Created. Default filters omit stop; preset/word inputs disabled. /descrizione has no stopWordListKind (service default)."
+    },
+    {
+      "id": "C-49",
+      "title": "Analytical store on",
+      "account": "A8",
+      "databaseId": "syn-db-01",
+      "containerId": "syn-on",
+      "partitionKeyPaths": ["/id"],
+      "throughputValue": 4000,
+      "analyticalStore": true,
+      "expected": "Created with analyticalStorageTtl -1 (7776000 with host 90-day flag)."
+    },
+    {
+      "id": "C-50",
+      "title": "Analytical store off",
+      "account": "A8",
+      "databaseId": "syn-db-01",
+      "existing": true,
+      "containerId": "syn-off",
+      "partitionKeyPaths": ["/id"],
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "expected": "Created. ARM omits analyticalStorageTtl; SDK sends 0. C-49 prerequisite seeded."
+    },
+    {
+      "id": "C-51",
+      "title": "Kitchen sink",
+      "account": "A11",
+      "databaseId": "all-db-01",
+      "containerId": "docs-all-features",
+      "partitionKeyPaths": ["/tenantId", "/docId"],
+      "throughputValue": 5000,
+      "uniqueKeys": ["/docId,/version", "/slug"],
+      "analyticalStore": true,
+      "vectorEntries": [
+        {
+          "path": "/titleVec",
+          "distanceFunction": "cosine",
+          "dimensions": 768,
+          "indexType": "quantizedFlat",
+          "quantizerType": "product",
+          "quantizationByteSize": 96
+        },
+        {
+          "path": "/bodyVec",
+          "distanceFunction": "dotproduct",
+          "dimensions": 3072,
+          "indexType": "diskANN",
+          "quantizerType": "spherical",
+          "indexingSearchListSize": 150,
+          "vectorIndexShardKey": ["/tenantId"]
+        }
+      ],
+      "fullTextPolicy": {
+        "package": "standard",
+        "defaultSpec": {
+          "language": "fr-FR",
+          "stopWordListKind": "basic",
+          "addStopWords": ["le", "la"],
+          "removeStopWords": ["pas"],
+          "tokenizer": "word",
+          "filters": ["lowercase", "stop"]
+        },
+        "fullTextPaths": [
+          { "path": "/title" },
+          {
+            "path": "/body",
+            "language": "en-US",
+            "stopWordListKind": "none",
+            "tokenizer": "word",
+            "filters": ["lowercase", "stop"]
+          }
+        ]
+      },
+      "expected": "Created. MultiHash v2, two unique keys, TTL -1, two embeddings/indexes, standard full-text package with two paths/indexes. Inspect mock payload; real round-trip needs host."
+    },
+    {
+      "id": "C-52",
+      "title": "Kitchen sink on shared database",
+      "account": "A11",
+      "databaseId": "allSharedDb",
+      "existing": true,
+      "containerId": "shared-all-features",
+      "partitionKeyPaths": ["/id"],
+      "uniqueKeys": ["/email"],
+      "analyticalStore": true,
+      "useHashV1": true,
+      "fullTextPolicy": { "defaultLanguage": "en-US", "fullTextPaths": [{ "path": "/summary" }] },
+      "expected": "Created. No container offer/vector policy; TTL -1; Hash without version."
+    },
+    {
+      "id": "C-53",
+      "title": "Connection string / SDK route",
+      "account": "A1",
+      "databaseId": "sdk-db-01",
+      "containerId": "sdk-events",
+      "partitionKeyPaths": ["/tenantId", "/userId", "/id"],
+      "throughputMode": "manual",
+      "throughputValue": 1000,
+      "uniqueKeys": ["/eventId", "/tenantId, /sequence"],
+      "credentialKind": "key",
+      "fullTextPolicy": { "defaultLanguage": "en-US", "fullTextPaths": [{ "path": "/message" }] },
+      "expected": "Explorer uses mocked SDK transport with createIfNotExists. Repeat same container: already exists. Portal remains ARM-only."
+    },
+    {
+      "id": "C-54",
+      "title": "Emulator",
+      "account": "A1",
+      "databaseId": "emu-db",
+      "containerId": "emu-c",
+      "partitionKeyPaths": ["/id"],
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "uniqueKeys": ["/email"],
+      "credentialKind": "key",
+      "isEmulator": true,
+      "expected": "Explorer uses mocked SDK transport. Analytical store hidden. No real emulator connection."
+    },
+    {
+      "id": "C-55",
+      "title": "Entra ID data-plane management refused",
+      "account": "A1",
+      "databaseId": "aad-db",
+      "containerId": "aad-c",
+      "partitionKeyPaths": ["/id"],
+      "throughputValue": 1000,
+      "credentialKind": "aad",
+      "expected": "Explorer forces data-plane route with aad credential: unsupported-auth error, no write request. Portal remains ARM-only. Real RBAC/token-provider behavior requires host."
+    },
+    {
+      "id": "N-01",
+      "title": "New design: empty partition key on submit",
+      "account": "A1",
+      "databaseId": "setup-db-01",
+      "containerId": "orders",
+      "partitionKeyPaths": [""],
+      "expected": "Review + create: error callout 'Enter a property path.' (red border, bold red title), focus on the key input, no mock request."
+    },
+    {
+      "id": "N-02",
+      "title": "New design: hot partition (time-like key)",
+      "account": "A1",
+      "databaseId": "setup-db-02",
+      "containerId": "orders",
+      "partitionKeyPaths": ["/createdAt"],
+      "expected": "Blur or Review + create: error 'This key can create a hot partition.'; creation blocked, no mock request."
+    },
+    {
+      "id": "N-03",
+      "title": "New design: hot partition (sequential key)",
+      "account": "A1",
+      "databaseId": "setup-db-03",
+      "containerId": "orders",
+      "partitionKeyPaths": ["/sequence"],
+      "expected": "Same hot-partition error as N-02; creation blocked."
+    },
+    {
+      "id": "N-04",
+      "title": "New design: low-cardinality key",
+      "account": "A1",
+      "databaseId": "setup-db-04",
+      "containerId": "orders",
+      "partitionKeyPaths": ["/type"],
+      "expected": "Error 'This key has too few possible values.'; creation blocked."
+    },
+    {
+      "id": "N-05",
+      "title": "New design: /id key",
+      "account": "A1",
+      "databaseId": "setup-db-05",
+      "containerId": "orders",
+      "partitionKeyPaths": ["/id"],
+      "expected": "Blur: success 'This key distributes independent items well.' (green). Review + create creates the container (Hash v2)."
+    },
+    {
+      "id": "N-06",
+      "title": "New design: final /id growth protection",
+      "account": "A1",
+      "databaseId": "setup-db-06",
+      "containerId": "orders",
+      "partitionKeyPaths": ["/tenantId", "/id"],
+      "expected": "Hierarchical section open with 'Use /id as the final level' checked. Blur: warning 'Growth protection added.' (orange). Creates MultiHash [/tenantId, /id]."
+    },
+    {
+      "id": "N-07",
+      "title": "New design: three hierarchical levels",
+      "account": "A1",
+      "databaseId": "setup-db-07",
+      "containerId": "orders",
+      "partitionKeyPaths": ["/tenantId"],
+      "expected": "Open Hierarchical partition key, add two properties: '3 of 3 levels used.', Add hidden, final /id disabled. Remove one: both available again."
+    },
+    {
+      "id": "N-08",
+      "title": "New design: level added before the final /id",
+      "account": "A1",
+      "databaseId": "setup-db-08",
+      "containerId": "orders",
+      "partitionKeyPaths": ["/tenantId", "/id"],
+      "expected": "Add another property, type userId, Review + create: request paths are [/tenantId, /userId, /id] (new level before /id)."
+    },
+    {
+      "id": "N-09",
+      "title": "New design: throughput Change / Manual / Done",
+      "account": "A1",
+      "databaseId": "setup-db-09",
+      "containerId": "orders",
+      "partitionKeyPaths": ["/customerId"],
+      "expected": "Change -> Manual -> 450 -> Done: summary 'Manual at 450 RU/s' with a monthly estimate; focus returns to Change."
+    },
+    {
+      "id": "N-10",
+      "title": "New design: invalid autoscale value",
+      "account": "A1",
+      "databaseId": "setup-db-10",
+      "containerId": "orders",
+      "partitionKeyPaths": ["/customerId"],
+      "expected": "Change -> Maximum RU/s 1500 -> Done: editor stays open, range error callout, focus on Maximum RU/s."
+    },
+    {
+      "id": "N-11",
+      "title": "New design: unique key paths",
+      "account": "A1",
+      "databaseId": "setup-db-11",
+      "containerId": "orders",
+      "partitionKeyPaths": ["/customerId"],
+      "expected": "Untouched: request has no uniqueKeyPolicy. Type /email, add /phone: two keys. Remove /phone and clear /email: no uniqueKeyPolicy again."
+    },
+    {
+      "id": "N-12",
+      "title": "New design: assist options",
+      "account": "A1",
+      "databaseId": "setup-db-12",
+      "containerId": "orders",
+      "partitionKeyPaths": ["/customerId"],
+      "expected": "Cycle Copilot (built-in / host / off) and VS Code link: split button, plain button, or no button; host mode logs onOpenCopilot under Host callbacks."
+    },
+    {
+      "id": "N-13",
+      "title": "New design: shared database -> dedicated throughput",
+      "account": "A1",
+      "databaseId": "SharedDb",
+      "containerId": "orders",
+      "partitionKeyPaths": ["/tenantId"],
+      "existing": true,
+      "expected": "Summary 'Shared with database SharedDb'. Change -> Provision dedicated throughput -> autoscale 4000 -> Done: summary 'Autoscale up to 4,000 RU/s'. No dedicated checkbox outside the row."
+    },
+    {
+      "id": "N-14",
+      "title": "New design: hidden throughput extras",
+      "account": "A1",
+      "databaseId": "setup-db-14",
+      "containerId": "orders",
+      "partitionKeyPaths": ["/customerId"],
+      "expected": "Change: no cost disclaimer icon or capacity calculator link. Tick 'Throughput extras': both appear."
+    },
+    {
+      "id": "N-15",
+      "title": "New design: Copilot prefill",
+      "account": "A1",
+      "databaseId": "setup-db-15",
+      "containerId": "orders",
+      "partitionKeyPaths": ["/id"],
+      "expected": "Check with Copilot: pane beside the form, composer prefilled 'I'm considering /id as my partition key...' and focused."
+    },
+    {
+      "id": "N-16",
+      "title": "New design: Copilot scenario chip",
+      "account": "A1",
+      "databaseId": "setup-db-16",
+      "containerId": "orders",
+      "partitionKeyPaths": ["/id"],
+      "expected": "In the pane click Multi-tenant SaaS: result '/tenantId + /id' with tags tenant-scoped queries, large tenants, noisy-neighbor protection."
+    },
+    {
+      "id": "N-17",
+      "title": "New design: Copilot Use this key",
+      "account": "A1",
+      "databaseId": "setup-db-17",
+      "containerId": "orders",
+      "partitionKeyPaths": ["/id"],
+      "expected": "After N-16, Use this key: pane closes, key /tenantId with final /id checked, focus on the key input; request MultiHash [/tenantId, /id]."
+    },
+    {
+      "id": "N-18",
+      "title": "New design: Copilot request aborted",
+      "account": "A1",
+      "databaseId": "setup-db-18",
+      "containerId": "orders",
+      "partitionKeyPaths": ["/id"],
+      "expected": "With Provider = slow. Get recommendation then close (x or Esc) within 1.5 s: spinner, no late result; reopening keeps the composer text."
+    },
+    {
+      "id": "N-19",
+      "title": "New design: Copilot provider failure",
+      "account": "A1",
+      "databaseId": "setup-db-19",
+      "containerId": "orders",
+      "partitionKeyPaths": ["/id"],
+      "expected": "With Provider = failing. Get recommendation: error callout 'Couldn't get a recommendation. Try again.'"
+    },
+    {
+      "id": "N-20",
+      "title": "New design: Copilot with the legacy SDK option",
+      "account": "A1",
+      "databaseId": "setup-db-20",
+      "containerId": "orders",
+      "partitionKeyPaths": ["/tenantId"],
+      "useHashV1": true,
+      "throughputMode": "manual",
+      "throughputValue": 400,
+      "expected": "Recommend Orders: Use this key disabled with the legacy-SDK hint. Pane width 360 without host widening: the pane replaces the form; x restores it."
+    }
+  ]
+}

@@ -193,6 +193,26 @@ export default ({ mode }) => {
                     __dirname,
                     'packages/nosql-language-service/src/index.ts',
                 ),
+                '@azure/cosmos-resource-manager/nosql': path.resolve(
+                    __dirname,
+                    'packages/cosmos-resource-manager/src/nosql/index.ts',
+                ),
+                '@azure/cosmos-resource-manager/cassandra': path.resolve(
+                    __dirname,
+                    'packages/cosmos-resource-manager/src/cassandra/index.ts',
+                ),
+                '@azure/cosmos-resource-manager/mongo': path.resolve(
+                    __dirname,
+                    'packages/cosmos-resource-manager/src/mongo/index.ts',
+                ),
+                '@azure/cosmos-resource-manager/gremlin': path.resolve(
+                    __dirname,
+                    'packages/cosmos-resource-manager/src/gremlin/index.ts',
+                ),
+                '@azure/cosmos-resource-manager/tables': path.resolve(
+                    __dirname,
+                    'packages/cosmos-resource-manager/src/tables/index.ts',
+                ),
             },
         },
         // CSS/SCSS handled natively by Vite (no css-loader/sass-loader needed).

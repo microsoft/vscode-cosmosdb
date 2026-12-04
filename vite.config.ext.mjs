@@ -200,6 +200,26 @@ export default ({ mode }) => {
                     'packages/schema-analyzer/src/bson/index.ts',
                 ),
                 '@azure/cosmosdb-schema-analyzer': path.resolve(__dirname, 'packages/schema-analyzer/src/index.ts'),
+                '@azure/cosmos-resource-manager/nosql': path.resolve(
+                    __dirname,
+                    'packages/cosmos-resource-manager/src/nosql/index.ts',
+                ),
+                '@azure/cosmos-resource-manager/cassandra': path.resolve(
+                    __dirname,
+                    'packages/cosmos-resource-manager/src/cassandra/index.ts',
+                ),
+                '@azure/cosmos-resource-manager/mongo': path.resolve(
+                    __dirname,
+                    'packages/cosmos-resource-manager/src/mongo/index.ts',
+                ),
+                '@azure/cosmos-resource-manager/gremlin': path.resolve(
+                    __dirname,
+                    'packages/cosmos-resource-manager/src/gremlin/index.ts',
+                ),
+                '@azure/cosmos-resource-manager/tables': path.resolve(
+                    __dirname,
+                    'packages/cosmos-resource-manager/src/tables/index.ts',
+                ),
             },
         },
         define: {

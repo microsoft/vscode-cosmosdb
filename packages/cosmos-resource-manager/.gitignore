@@ -1,0 +1,11 @@
+.docs
+node_modules/
+dist/
+playground-dist/
+coverage/
+*.tgz
+# api-extractor scratch output (the committed reports are api-extractor/reports/*.api.md)
+api-extractor/temp/
+
+# Generated from src/<entry>/core/strings/en/Resources.json (npm run generate:i18n-keys)
+src/*/core/strings/en.generated.ts

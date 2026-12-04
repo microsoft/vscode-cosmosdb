@@ -1105,6 +1105,24 @@ test('unknown computed decimal and money facets accept null without ignoring the
     }
 });
 
+test('unknown computed facets accept consistent resolved types and reject contradictory ones', () => {
+    for (const [table, name, resolvedType] of [
+        ['SalesLT.SalesOrderDetail', 'LineTotal', 'NUMERIC(38,6)'],
+        ['SalesLT.SalesOrderHeader', 'TotalDue', 'MONEY'],
+    ]) {
+        const inventory = schemaInventory();
+        const column = inventory.tables
+            .find((entry) => entry.name === table)
+            .columns.find((entry) => entry.name === name);
+
+        Object.assign(column, { type: 'unknown', precision: null, scale: null, resolvedType });
+        checkAdventureWorksInventory(inventory);
+
+        column.resolvedType = 'INT';
+        assert.throws(() => checkAdventureWorksInventory(inventory), /resolved type/);
+    }
+});
+
 test('explicit null marks only computed nullability unknown and must agree with other claims', () => {
     const inventory = schemaInventory();
     const detail = inventory.tables.find(({ name }) => name === 'SalesLT.SalesOrderDetail');

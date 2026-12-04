@@ -110,6 +110,13 @@ function checkColumn(actual, expected, table) {
     const label = `${table}.${expected.name}`;
     const computedType =
         typeof actual.type === 'string' && /^(computed(?: expression| column)?|expression)$/i.test(actual.type.trim());
+    const unspecified =
+        expected.computed &&
+        (computedType || (typeof actual.type === 'string' && actual.type.trim().toLowerCase() === 'unknown'));
+    const facets = unspecified
+        ? { ...actual, precision: actual.precision ?? undefined, scale: actual.scale ?? undefined }
+        : actual;
+
     if (expected.computed) {
         assert.ok(
             computedType ||
@@ -120,11 +127,6 @@ function checkColumn(actual, expected, table) {
             `${label}: computed-column evidence is missing`,
         );
         // DDL can declare the expression without naming its physical result type. Any concrete type still has to match.
-        const unspecified =
-            computedType || (typeof actual.type === 'string' && actual.type.trim().toLowerCase() === 'unknown');
-        const facets = unspecified
-            ? { ...actual, precision: actual.precision ?? undefined, scale: actual.scale ?? undefined }
-            : actual;
         assert.equal(
             normalizeType(unspecified ? expected.inferredType : actual.type, facets, label),
             normalizeType(expected.inferredType, {}, label),
@@ -146,7 +148,7 @@ function checkColumn(actual, expected, table) {
     }
     if (actual.resolvedType !== undefined) {
         assert.equal(
-            normalizeType(actual.resolvedType, actual, label),
+            normalizeType(actual.resolvedType, facets, label),
             normalizeType(expected.computed ? expected.inferredType : expected.type, {}, label),
             `${label}: resolved type`,
         );

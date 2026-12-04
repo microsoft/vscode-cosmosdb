@@ -145,7 +145,7 @@ export class SharedThroughputStarvationDetector extends Detector {
     protected evaluateInputs(ctx: DetectorContext): DetectorEvaluation[] {
         const t = ctx.thresholds;
 
-        return (ctx.inputs.sharedThroughput ?? []).map((input) => {
+        return (ctx.inputs.sharedThroughput ?? []).flatMap((input): DetectorEvaluation[] => {
             const cutoffs = {
                 minRequests: t.sharedThroughputMinRequests,
                 poolThrottlePct: t.sharedThroughputPoolThrottlePct,
@@ -155,7 +155,7 @@ export class SharedThroughputStarvationDetector extends Detector {
             };
             return input.trafficIntervals
                 ? evaluateSharedIntervals(input, cutoffs)
-                : this.evaluateResult(input, cutoffs);
+                : [this.evaluateResult(input, cutoffs)];
         });
     }
 }

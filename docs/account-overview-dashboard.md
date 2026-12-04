@@ -244,12 +244,14 @@ are not zeros, and for shared throughput the readings must cover every verified 
 a different metric or a different container, or one split by region, cannot establish offer-wide idleness.
 Manual and autoscale sizing show the utilization that was measured. A reduction requires 30 days of completed
 hourly evidence, and no reduction is suggested if the analytical target would leave capacity unchanged.
+An observed utilization band is not a completed sizing check when the required history is incomplete.
 Manual/autoscale comparisons hold configured capacity constant and apply the billing floor and regional terms
 hour by hour. A complete recent week can prompt an ungraded review; a favorable complete month can support a
 Medium recommendation. Independently qualifying sizing and mode-change recommendations remain visible as alternatives,
 not additive savings. A recommendation to retire the offer takes precedence over both.
 For compatible accounts, serverless evaluation compares measured consumption against daily billed throughput
 and matching regional rates over 30 complete UTC days. A favorable result prompts evaluation, not migration.
+Incomplete history or unavailable pricing leaves the economic check incomplete without hiding observed consumption.
 Reservation coverage is also an ungraded observation: configured RU/s is not a measured billing baseline.
 Paid continuous backup on an inferred non-production account is a retention review, not a graded issue.
 An estimate requires a complete storage snapshot and matching retail prices; it represents storage cost, not savings.

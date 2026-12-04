@@ -63,7 +63,10 @@ function evaluateServerlessEconomics(input: ServerlessEconomics): DetectorEvalua
         serverlessEconomicsState: state,
     };
     return {
-        rootCause: state === 'eligibility_unverified' ? 'insufficient_data' : state,
+        rootCause:
+            state === 'eligibility_unverified' || state === 'incomplete_history' || state === 'pricing_unavailable'
+                ? 'insufficient_data'
+                : state,
         observation,
         ...(state === 'serverless_candidate' && {
             advisory: {

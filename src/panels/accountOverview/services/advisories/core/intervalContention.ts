@@ -60,14 +60,14 @@ export function evaluateIngestionIntervals(input: UncontrolledIngestionInput): D
                       'Operation attribution or request evidence is incomplete; the measured 429 count may be a lower bound.',
                   )
                 : '');
-        return { severity, start, description };
+        return { severity, start, description, incomplete };
     });
     const candidate = readings
         .filter(({ severity }) => severity)
         .sort((a, b) => Number(b.severity === 'High') - Number(a.severity === 'High') || b.start - a.start)[0];
     return readings.length
-        ? readings.map(({ severity, start, description }): DetectorEvaluation => ({
-              rootCause: severity ? 'uncontrolled_ingestion' : 'observed_operations',
+        ? readings.map(({ severity, start, description, incomplete }): DetectorEvaluation => ({
+              rootCause: incomplete ? 'insufficient_data' : severity ? 'uncontrolled_ingestion' : 'observed_operations',
               observation: { rule, scope, intervalStart: start, description },
               ...(candidate?.start === start &&
                   severity && {
@@ -95,15 +95,7 @@ export function evaluateIngestionIntervals(input: UncontrolledIngestionInput): D
         : [{ rootCause: 'insufficient_data' }];
 }
 
-function sharedPairs(
-    interval: NonNullable<SharedThroughputInput['trafficIntervals']>[number],
-    members: ReadonlySet<string>,
-    t: SharedThroughputThresholds,
-) {
-    const rows = interval.collections.filter(({ containerId }) => members.has(containerId));
-    if (!interval.complete || rows.length !== members.size) {
-        return [];
-    }
+function sharedPairs(rows: SharedThroughputInput['collections'], start: number, t: SharedThroughputThresholds) {
     const active = rows.filter(({ requests }) => requests >= t.minRequests);
     const ru = active.reduce((sum, item) => sum + item.ruConsumed, 0);
     const requests = active.reduce((sum, item) => sum + item.requests, 0);
@@ -127,29 +119,37 @@ function sharedPairs(
                         (100 * target.ruConsumed) / ru <= t.victimSharePct &&
                         (100 * target.throttledRequests) / target.requests >= t.victimThrottlePct,
                 )
-                .map((target) => ({ source, target, time: interval.start })),
+                .map((target) => ({ source, target, time: start })),
         );
 }
 
 export function evaluateSharedIntervals(
     input: SharedThroughputInput,
     t: SharedThroughputThresholds,
-): DetectorEvaluation {
+): DetectorEvaluation[] {
     const rule = 'SharedThroughputStarvation';
     const members = new Set(input.sharedContainerIds);
     const scope = input.databaseId;
-    const intervals = input.trafficIntervals ?? [];
-    const observed = intervals.reduce(
-        (sum, interval) =>
-            sum +
-            interval.collections
-                .filter(({ containerId }) => members.has(containerId))
-                .reduce((count, item) => count + item.throttledRequests, 0),
-        0,
-    );
-    const pairs = intervals
-        .filter(({ start }) => start + fiveMinutes <= (input.observationEnd ?? -Infinity))
-        .flatMap((interval) => sharedPairs(interval, members, t));
+    const intervals = (input.trafficIntervals ?? []).map(({ start, complete, collections }) => {
+        const rows = collections.filter(({ containerId }) => members.has(containerId));
+        const verified =
+            complete &&
+            rows.length === members.size &&
+            new Set(rows.map(({ containerId }) => containerId)).size === members.size;
+        return { start, rows, verified };
+    });
+    const observedRows = intervals.flatMap(({ rows }) => rows);
+    if (!observedRows.length) {
+        return [{ rootCause: 'insufficient_data' }];
+    }
+
+    const observed = observedRows.reduce((sum, item) => sum + item.throttledRequests, 0);
+    const completed = intervals.filter(({ start }) => start + fiveMinutes <= (input.observationEnd ?? -Infinity));
+    const usable = members.size >= 2 ? completed.filter(({ verified }) => verified) : [];
+    // Report one coverage gap per database; an open trailing interval is outside the completed window.
+    const coverageGaps =
+        usable.length > 0 && completed.length > usable.length ? [{ rootCause: 'insufficient_data' }] : [];
+    const pairs = usable.flatMap(({ rows, start }) => sharedPairs(rows, start, t));
     const key = ({ source, target }: (typeof pairs)[number], time: number) =>
         JSON.stringify([source.containerId, target.containerId, time]);
     const byKey = new Map(pairs.map((item) => [key(item, item.time), item]));
@@ -163,13 +163,11 @@ export function evaluateSharedIntervals(
         : measured;
     const observation: DerivedObservation = { rule, scope, description };
     if (!witness) {
-        return {
-            rootCause: pair ? 'possible_contention' : intervals.length ? 'observations_only' : 'insufficient_data',
-            observation,
-        };
+        const rootCause = pair ? 'possible_contention' : usable.length ? 'observations_only' : 'insufficient_data';
+        return [{ rootCause, observation }, ...coverageGaps];
     }
     const previous = byKey.get(key(witness, witness.time - fiveMinutes))!;
-    return {
+    const evaluation: DetectorEvaluation = {
         rootCause: 'starvation',
         observation,
         advisory: {
@@ -202,4 +200,5 @@ export function evaluateSharedIntervals(
             actionEligibility: 'requiresValidation',
         },
     };
+    return [evaluation, ...coverageGaps];
 }

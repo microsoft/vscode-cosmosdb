@@ -85,7 +85,7 @@ function evaluateAutoscaleMaxOverProvisioned(
           }
         : undefined;
     if (trailing !== undefined && trailing < 720) {
-        return { band: utilizationBand(peak, bandPercent), observation };
+        return { band: utilizationBand(peak, bandPercent), observation, insufficientHistory: true };
     }
     if (
         !history &&

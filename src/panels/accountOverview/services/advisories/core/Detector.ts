@@ -25,7 +25,7 @@ export type DetectorEvaluation = {
     advisory?: DerivedAdvisory;
     observation?: DerivedObservation;
     capacityThrottling?: ScopedCapacityThrottling;
-} & ({ rootCause: string } | { band: UtilizationBand });
+} & ({ rootCause: string } | { band: UtilizationBand; insufficientHistory?: true });
 
 export interface DetectorAnalysis {
     advisories: DerivedAdvisory[];
@@ -88,7 +88,8 @@ export abstract class Detector {
                 classification === 'insufficient_data' ||
                 classification === 'unknown' ||
                 classification === 'unknown_continuous_tier' ||
-                classification === 'too_few_requests'
+                classification === 'too_few_requests' ||
+                ('band' in evaluation && evaluation.insufficientHistory)
             ) {
                 coverage.insufficientDataCount++;
             } else if (classification && this.notApplicableRootCauses.includes(classification)) {

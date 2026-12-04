@@ -52,7 +52,7 @@ export function evaluateModeComparison(
 ): DetectorEvaluation {
     const rule = isManual ? 'AutoscaleCandidate' : 'AutoscaleToManualCandidate';
     const scope = offerScope(input);
-    const { regions, terms } = input.modeComparison;
+    const { regions } = input.modeComparison;
     const measuredHours = regions.reduce((total, region) => total + region.percentByHour.size, 0);
     const validCapacity = capacity !== undefined && capacity >= 1000 && capacity % (isManual ? 1000 : 100) === 0;
     const month = !!regions.length && regions.every((region) => trailingThroughputHours(region) >= 720);
@@ -71,7 +71,7 @@ export function evaluateModeComparison(
             ? l10n.t('Review whether the measured week is representative before comparing modes over a complete month.')
             : rootCause === 'regional_prices_required'
               ? l10n.t('Projected regional costs move in opposite directions. Separate regional prices are required.')
-              : !terms || !validCapacity
+              : rootCause === 'unverified_terms'
                 ? l10n.t('A supported equal-capacity price comparison could not be verified.')
                 : rootCause === 'incomplete_week'
                   ? l10n.t('The most recent week is not fully measured in every required region.')
@@ -86,7 +86,10 @@ export function evaluateModeComparison(
     };
     if (rootCause !== 'lower_estimated_cost') {
         return {
-            rootCause: !measuredHours || rootCause === 'incomplete_week' ? 'insufficient_data' : rootCause,
+            rootCause:
+                measuredHours && (rootCause === 'review' || rootCause === 'not_cheaper')
+                    ? rootCause
+                    : 'insufficient_data',
             observation,
         };
     }

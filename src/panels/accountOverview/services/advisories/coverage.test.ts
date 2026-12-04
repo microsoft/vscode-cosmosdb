@@ -408,6 +408,261 @@ describe('pure detector coverage', () => {
         }
     });
 
+    it('preserves measured sizing observations when a single missing hour prevents a complete month', () => {
+        const history = throughputHistory(
+            720 * HOUR,
+            Array.from({ length: 720 }, (_, i) => [i * HOUR, i === 100 ? undefined : 5] as const),
+        );
+        const result = analyzeDerivedAdvisories(
+            {
+                ...emptyInputs,
+                manualThroughput: [{ databaseId: 'db', provisionedRu: 10_000, ruPercents: [], hourlyHistory: history }],
+                autoscaleUtilizations: [
+                    {
+                        databaseId: 'db',
+                        configuredMaxRu: 10_000,
+                        peakPercent: 5,
+                        avgPercent: 5,
+                        sampleCount: 719,
+                        hourlyHistory: history,
+                    },
+                ],
+            },
+            DEFAULT_ADVISORY_THRESHOLDS,
+        );
+
+        for (const rule of ['OverProvisioning', 'AutoscaleMaxOverProvisioned'] as const) {
+            expect(result.detectorCoverage.find((item) => item.rule === rule)).toEqual(
+                entry(rule, { insufficientDataCount: 1 }),
+            );
+            expect(result.observations?.find((item) => item.rule === rule)?.description).toContain('719');
+            expect(result.advisories.some((item) => item.rule === rule)).toBe(false);
+        }
+    });
+
+    it.each([
+        { sampleCount: 23, age: 7, complete: false },
+        { sampleCount: 24, age: 6, complete: false },
+        { sampleCount: 24, age: 7, complete: true },
+    ])(
+        'requires manual sizing eligibility with $sampleCount samples and $age days of age',
+        ({ sampleCount, age, complete }) => {
+            const result = analyzeDerivedAdvisories(
+                {
+                    ...emptyInputs,
+                    manualThroughput: [
+                        {
+                            databaseId: 'db',
+                            provisionedRu: 10_000,
+                            ruPercents: Array<number>(sampleCount).fill(5),
+                            resourceAgeDays: age,
+                        },
+                    ],
+                },
+                DEFAULT_ADVISORY_THRESHOLDS,
+            );
+            expect(result.detectorCoverage.find(({ rule }) => rule === 'OverProvisioning')).toEqual(
+                entry('OverProvisioning', {
+                    status: complete ? 'evaluated' : 'insufficientData',
+                    evaluatedCount: Number(complete),
+                    matchedCount: Number(complete),
+                    insufficientDataCount: Number(!complete),
+                }),
+            );
+        },
+    );
+
+    it.each([
+        { state: 'unverified_terms', manualFactors: undefined, complete: false },
+        { state: 'regional_prices_required', manualFactors: [1, 1], complete: false },
+        { state: 'not_cheaper', manualFactors: [0.1, 0.1], complete: true },
+    ])('separates $state mode comparison evidence from completed checks', ({ state, manualFactors, complete }) => {
+        const modeComparison = {
+            regions: [5, 100].map((percent) =>
+                throughputHistory(
+                    720 * HOUR,
+                    Array.from({ length: 720 }, (_, i) => [i * HOUR, percent] as const),
+                ),
+            ),
+            terms: manualFactors ? { manualFactors, autoscaleFactor: 1.5, modelGlobalPeak: false } : undefined,
+        };
+        const result = analyzeDerivedAdvisories(
+            {
+                ...emptyInputs,
+                manualThroughput: [{ databaseId: 'db', provisionedRu: 1000, ruPercents: [], modeComparison }],
+            },
+            DEFAULT_ADVISORY_THRESHOLDS,
+        );
+
+        expect(result.detectorCoverage.find(({ rule }) => rule === 'AutoscaleCandidate')).toEqual(
+            entry('AutoscaleCandidate', {
+                status: complete ? 'evaluated' : 'insufficientData',
+                evaluatedCount: Number(complete),
+                insufficientDataCount: Number(!complete),
+            }),
+        );
+        expect(result.observations?.find(({ rule }) => rule === 'AutoscaleCandidate')?.throughputComparisonResult).toBe(
+            state,
+        );
+        expect(result.advisories).toEqual([]);
+    });
+
+    it.each(['incomplete_history', 'pricing_unavailable', 'not_cheaper'] as const)(
+        'preserves Serverless economics state %s without counting missing inputs as success',
+        (state) => {
+            const complete = state === 'not_cheaper';
+            const hours = state === 'incomplete_history' ? 719 : 720;
+            const result = analyzeDerivedAdvisories(
+                {
+                    ...emptyInputs,
+                    serverlessEconomics: {
+                        state,
+                        measuredHours: hours,
+                        comparisonHours: hours,
+                        observedRu: 1200,
+                        ...(complete && {
+                            bill: { currency: 'USD', actual: 10, alternative: 12, start: 0, end: 30 * DAY },
+                        }),
+                    },
+                },
+                DEFAULT_ADVISORY_THRESHOLDS,
+            );
+
+            expect(result.detectorCoverage.find(({ rule }) => rule === 'ServerlessCandidate')).toEqual(
+                entry('ServerlessCandidate', {
+                    status: complete ? 'evaluated' : 'insufficientData',
+                    evaluatedCount: Number(complete),
+                    insufficientDataCount: Number(!complete),
+                }),
+            );
+            expect(result.observations?.find(({ rule }) => rule === 'ServerlessCandidate')).toMatchObject({
+                serverlessEconomicsState: state,
+                description: expect.stringContaining('Observed'),
+            });
+            expect(result.advisories).toEqual([]);
+        },
+    );
+
+    it.each([false, true])('preserves ingestion counts and reports incomplete intervals (mixed: %s)', (mixed) => {
+        const reading = {
+            start: 0,
+            groups: [{ operation: 'writes', requests: 100, throttled: 20, ru: 500, incomplete: true }],
+        };
+        const result = analyzeDerivedAdvisories(
+            {
+                ...emptyInputs,
+                ingestion: [
+                    {
+                        databaseId: 'db',
+                        containerId: 'c',
+                        writeRu: 0,
+                        totalRu: 0,
+                        totalRequests: 0,
+                        throttledRequests: 0,
+                        burstFactor: 0,
+                        operationIntervals: [
+                            reading,
+                            ...(mixed
+                                ? [
+                                      {
+                                          start: 300_000,
+                                          groups: [
+                                              {
+                                                  operation: 'writes',
+                                                  requests: 100,
+                                                  throttled: 1,
+                                                  ru: 500,
+                                                  incomplete: false,
+                                              },
+                                          ],
+                                      },
+                                  ]
+                                : []),
+                        ],
+                    },
+                ],
+            },
+            DEFAULT_ADVISORY_THRESHOLDS,
+        );
+
+        expect(result.detectorCoverage.find(({ rule }) => rule === 'UncontrolledIngestion')).toEqual(
+            entry('UncontrolledIngestion', {
+                status: mixed ? 'partial' : 'insufficientData',
+                evaluatedCount: Number(mixed),
+                insufficientDataCount: 1,
+            }),
+        );
+        expect(result.observations?.find(({ rule }) => rule === 'UncontrolledIngestion')?.description).toContain(
+            '20 of 100 writes',
+        );
+        expect(result.advisories).toEqual([]);
+    });
+
+    it.each(['incomplete', 'missing', 'duplicate', 'open', 'mixed', 'matched', 'complete'] as const)(
+        'reports shared throughput coverage separately from observed counts (%s intervals)',
+        (state) => {
+            const source = { containerId: 'a', requests: 500, throttledRequests: 10, ruConsumed: 250 };
+            const target = { containerId: 'b', requests: 500, throttledRequests: 10, ruConsumed: 250 };
+            const complete = { start: 0, complete: true, collections: [source, target] };
+            const missing = { start: 300_000, complete: true, collections: [source] };
+            const qualifying = {
+                ...complete,
+                collections: [
+                    { ...source, ruConsumed: 950 },
+                    { ...target, throttledRequests: 50, ruConsumed: 50 },
+                ],
+            };
+            const intervals = {
+                incomplete: [{ ...complete, complete: false }],
+                missing: [missing],
+                duplicate: [{ ...complete, collections: [source, source] }],
+                open: [{ ...complete, start: 600_000 }],
+                mixed: [complete, missing],
+                matched: [qualifying, { ...qualifying, start: 300_000 }, { ...missing, start: 600_000 }],
+                complete: [complete],
+            };
+            const mixed = state === 'mixed' || state === 'matched';
+            const observed = {
+                incomplete: 20,
+                missing: 10,
+                duplicate: 20,
+                open: 20,
+                mixed: 30,
+                matched: 130,
+                complete: 20,
+            };
+            const result = analyzeDerivedAdvisories(
+                {
+                    ...emptyInputs,
+                    sharedThroughput: [
+                        {
+                            databaseId: 'db',
+                            sharedRu: 1000,
+                            sharedContainerIds: ['a', 'b'],
+                            collections: [],
+                            observationEnd: state === 'matched' ? 900_000 : 600_000,
+                            trafficIntervals: intervals[state],
+                        },
+                    ],
+                },
+                DEFAULT_ADVISORY_THRESHOLDS,
+            );
+
+            expect(result.detectorCoverage.find(({ rule }) => rule === 'SharedThroughputStarvation')).toEqual(
+                entry('SharedThroughputStarvation', {
+                    status: mixed ? 'partial' : state === 'complete' ? 'evaluated' : 'insufficientData',
+                    evaluatedCount: Number(mixed || state === 'complete'),
+                    matchedCount: Number(state === 'matched'),
+                    insufficientDataCount: Number(state !== 'complete'),
+                }),
+            );
+            expect(
+                result.observations?.find(({ rule }) => rule === 'SharedThroughputStarvation')?.description,
+            ).toContain(`${observed[state]} observed HTTP 429 responses`);
+            expect(result.advisories).toHaveLength(Number(state === 'matched'));
+        },
+    );
+
     it.each([
         { rule: 'StorageSkewRisk', sizes: [[30], [30], []], status: 'evaluated', matches: 0 },
         { rule: 'StorageSkewRisk', sizes: [[0.5], [0.1], []], status: 'evaluated', matches: 0 },

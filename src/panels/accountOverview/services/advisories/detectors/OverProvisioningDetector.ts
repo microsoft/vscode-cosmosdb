@@ -184,7 +184,10 @@ function evaluateManualThroughput(
                   l10n.t('Usage was low in the measured week. Review whether it is typical before changing throughput.')
                 : measured,
         };
-        if (trailing < 720 || band === 'ok') {
+        if (trailing < 720) {
+            return { band, observation, insufficientHistory: true };
+        }
+        if (band === 'ok') {
             return { band, observation };
         }
         const advisory = evaluateOverProvisioning(
@@ -212,7 +215,7 @@ function evaluateManualThroughput(
         samples.length < DIAGNOSTIC_POLICY.overProvisioning.minSamples ||
         !hasMinimumKnownResourceAge(input.resourceAgeDays, DIAGNOSTIC_POLICY.overProvisioning.minResourceAgeDays)
     ) {
-        return { band };
+        return { band, insufficientHistory: true };
     }
     const advisory = evaluateOverProvisioning(
         p99,

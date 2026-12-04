@@ -99,6 +99,8 @@ export type UtilizationBand = 'idle' | 'low' | 'moderate' | 'ok' | 'insufficient
 /** Production sizing observations remain inspectable even when a finding is withheld. */
 export interface ProvisioningEvaluation {
     band: UtilizationBand;
+    /** A measured utilization band does not establish that the sizing check had enough history. */
+    insufficientHistory?: true;
     recommendedRu?: number;
     recoverableRu?: number;
     advisory?: DerivedAdvisory;

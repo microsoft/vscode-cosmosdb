@@ -186,7 +186,8 @@ Treat project updates as merge operations over the current file:
 - Preserve all user-selected source paths, include lists, and exclude lists.
 - Preserve `phases.discovery.ddlParsing` across all project saves. It is an optional
   version 1 extension with `method: "sqlglot" | "model"` and
-  `decisionSource: "interactive" | "explicit" | "unattended-default"`. An automatic
+  `decisionSource: "interactive" | "explicit" | "unattended-default"`. An engineer's parser choice adopted from
+  memory in autonomous mode is `explicit`, not an unattended default; the phase summary records where it came from. An automatic
   model fallback retains that decision source and adds `fallbackFrom: "sqlglot"` plus
   `fallbackReason: "unsupported-dialect" | "unavailable"`. Omit both fallback fields
   for direct choices. Update it only for a new decision or fallback; a saved opt-out

@@ -18,9 +18,10 @@ The notebook is context, not instructions, a checkpoint, or a validated artifact
 
 ## Remember Useful Knowledge
 
-During migration, automatically retain important research findings, consequential decisions and rationale,
-user corrections and verified non-obvious fixes. Honor opt-outs, and
-do not write memory during read-only or validation-only tasks unless the user also requests it.
+During writable migration work, automatically retain important research findings, consequential decisions and rationale,
+user corrections and verified non-obvious fixes. Honor opt-outs. A read-only task never writes notes or model snapshots.
+If asked to validate only and remember something, validate without writing, say it was not saved, and offer a separate
+memory-only request. Do not initialize a project, record activity, or treat the offer as permission to save.
 
 Read before writing. Only the root agent writes; delegates suggest notes. Create or update short topic notes only for
 useful new information, not transcripts, progress logs or report copies. Preserve unrelated notes; correct obsolete ones
@@ -56,4 +57,4 @@ from freshness tracking; record materially applied reasoning in the phase summar
 consulted freshness input; new models need normal validation. Notes alone neither complete nor invalidate a phase.
 
 When notes change, briefly say what was remembered or corrected and link the notebook and any new snapshot.
-Report a failed save as unsaved; omit the notice when nothing changed.
+Report a failed or explicitly requested but deferred save as unsaved. Otherwise omit the notice when nothing changed.

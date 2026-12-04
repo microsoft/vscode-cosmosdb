@@ -130,7 +130,7 @@ For each decision present:
 
 Record choice and rationale in the existing phase summary, not new project fields (`phases.discovery.ddlParsing`
 holds only the current choice). Keep one result per phase and one summary per domain, plus the approved canonical
-model, executable provisioning inputs and optional [migration memory](./memory.md). Automatically remember important
+model, executable provisioning inputs and optional [migration memory](./memory.md). During writable work, automatically remember important
 reusable findings/decisions; that does not authorize reuse elsewhere. Explain and get approval before another durable
 artifact; unattended, note the need in the existing summary and stop.
 
@@ -160,7 +160,7 @@ with a report link or a diagnostic label.
 
 When memory was created or updated, briefly state what was remembered or corrected and
 link to `.cosmosdb-migration/memory.md` and any newly preserved model. Omit this notice
-when nothing changed; never imply a failed write succeeded. A memory-only request needs
+when nothing changed, except to explain that a requested save failed or was deferred; never imply success. A memory-only request needs
 only this short outcome and links, not a phase checkpoint or completion claim.
 
 Report `complete`, `blocked`, or `complete with warnings`, substantive findings, identified discrepancies, selected

@@ -195,9 +195,10 @@ application-code changes still need explicit authorization. See the
 
 ### Remember Findings and Models
 
-The agent reads `.cosmosdb-migration/memory.md` when present and automatically retains
+The agent reads `.cosmosdb-migration/memory.md` when present. During writable work it retains
 important decisions, research findings, and verified fixes there, reporting additions at
-the end of the task. These are concise Markdown notes in the application project, not
+the end of the task. Validation-only never saves notes or model snapshots; ask separately to remember them.
+These are concise Markdown notes in the application project, not
 user-profile memories. You can ask it not to retain information or explicitly ask:
 
 ```text

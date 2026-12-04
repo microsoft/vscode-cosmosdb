@@ -45,7 +45,10 @@ queries, paid services, installs and network access. Other project edits remain 
 
 ## Phase Routes
 
-Load the requested phase; stop at its checkpoint. In unscoped runs load the next phase when reached.
+For a **read-only code-migration readiness review**, follow the [handoff review](./references/workflow/handoff-review.md)
+instead of loading the phase procedure. Stop when current readiness, the impact of any change, and the next action are supported.
+
+For phase work, load the requested phase; stop at its checkpoint. In unscoped runs load the next phase when reached.
 For native evidence and inventory versions, use the [source inventory](./references/contracts/source-inventory.md).
 For target lineage or executable conversion examples, use [target mapping](./references/contracts/target-mapping.md).
 Use [MongoDB](./references/sources/mongodb.md)
@@ -73,8 +76,7 @@ or [unfamiliar sources](./references/sources/unfamiliar.md) where applicable.
   and apply the [routing comparison](./references/phases/schema-conversion.md#partition-key-and-query-requirements) before merge.
 - [`provisioning`](./references/phases/provisioning.md) — generate local artifacts without cloud mutation.
   `provisioning-step`: `target-account` or `resources-and-data`. Resource/data changes require current `allow-provisioning: true`.
-- [`code-migration`](./references/phases/code-migration.md) — for readiness reviews read [Iterative Handoff](./references/phases/code-migration.md#iterative-handoff),
-  not execution procedures. Use the accepted-model handoff, not live analytical freshness
+- [`code-migration`](./references/phases/code-migration.md) — use the accepted-model handoff, not live analytical freshness
   of migrated code. History is not current readiness. Code-migration planning does not authorize application edits;
   act on explicit migrate/apply/execute intent, never from persisted metadata. Without code follow the
   [schema-only response checklist](./references/phases/code-migration.md#schema-only-code-migration-requests),

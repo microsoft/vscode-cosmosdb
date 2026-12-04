@@ -253,6 +253,34 @@ test('mixed variants and missing/null require executable cases rather than descr
     assert.throws(validate, /example failed/u);
 });
 
+test('mixed BSON integer widths round-trip through a string target in authoritative reshape evidence', t => {
+    const data = fixture(workspace(t));
+    const dataset = data.inventory.datasets[0];
+    dataset.fields.push({ id: 'counter', path: [property('counter')], nativeTypes: ['int32', 'int64'],
+        presence: 'optional', nullable: true, evidence: [sourcePath] });
+    const ref = { dataset: dataset.id, field: 'counter' };
+    data.entity.attributes.push({ target: 'counter', type: 'string', source: { ...ref, type: 'int32' }, optional: true, nullable: true });
+    const cases = [
+        { nativeTypes: ['int32'], inputs: [value({ $numberInt: '7' })], output: value('{"$numberInt":"7"}') },
+        { nativeTypes: ['int64'], inputs: [value({ $numberLong: '7' })], output: value('{"$numberLong":"7"}') },
+        { nativeTypes: ['int64'], inputs: [value({ $numberLong: '9007199254740993' })], output: value('{"$numberLong":"9007199254740993"}') },
+        { inputs: [value(null)], output: value(null) }, { inputs: [missing], output: missing },
+    ];
+    const [decision] = data.evidence.documentMappings;
+    const [base] = decision.examples;
+    data.evidence.fieldMappings.push({ domain: decision.domain, container: decision.container, entity: decision.entity,
+        target: 'counter', operation: 'json-string', inputs: [ref], examples: cases });
+    decision.examples = cases.map(({ inputs: [input], output }) => input.state === 'missing' ? base : {
+        source: { ...base.source, counter: input.value }, output: { ...base.output, counter: output.value },
+    });
+    refreshDocumentModel(data);
+    const validate = () => validateConversionEvidence(data.project, data.inventory, data.models, data.root, data.evidence);
+    assert.match(validate()[0].message, /Preserve mode/u);
+    Object.assign(decision, { mode: 'reshape', justification: { benefit: 'reliability', evidence: [sourcePath],
+        rationale: 'Retain the native width and exact digits.', tradeoffs: 'Decode the tagged text before arithmetic.' } });
+    assert.deepEqual(validate(), []);
+});
+
 test('required behavior needs a passing executable check or explicit approved replacement', t => {
     const data = fixture(workspace(t));
     data.inventory.semantics.push({ id: 'transaction', kind: 'atomicity', datasets: ['orders'],
@@ -1073,6 +1101,9 @@ test('only a justified projection can omit known and unknown document properties
     assert.throws(() => executeDocumentMapping(data.inventory, entity, mappings, decision,
         { ...source, _etag: 'unmapped' }), /collides/u);
     const validate = () => validateMappingEvidence(data.inventory, data.models, data.evidence, new Map([['orders', 'Orders']]));
+    authority.mode = 'preserve';
+    assert.throws(validate, /across targets/u);
+    authority.mode = 'reshape';
     delete decision.justification;
     assert.throws(validate, /evidenced Cosmos DB benefit/u);
     decision.justification = justification;

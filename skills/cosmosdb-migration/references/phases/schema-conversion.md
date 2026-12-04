@@ -45,6 +45,12 @@ evidence, validation, and canonical model contract on every run. The host agent
 may use multiple passes, tools, or domain subagents when
 complexity requires them; call count and decomposition are implementation details.
 
+Read `phases.schemaConversion.schemaConversionInstructions` before choosing a layout. If delegating, quote the
+saved text verbatim in **both modeling and evidence assignments**. State any current user override separately.
+Distinguish confirmed constraints from candidate designs: ask for a comparison, not a justification of a
+preselected key, container count, or routing exception. The root agent checks the returned operations and evidence
+against the instructions before merging. Apply the same decision rules when working without subagents.
+
 ## Prerequisites
 
 - `phases.assessment.status` is `complete`.
@@ -137,6 +143,14 @@ For a derived lookup that needs only selected fields, declare its target as `kin
 `sourceDispositions` and use `mode:"projection"` in its whole-document evidence. Show the exact lookup shape
 and preserve the full document on the authoritative target. Explain how stale or missing lookup entries
 affect readers; a passing mapping example does not verify synchronization.
+
+In the handoff from model design to conversion evidence, distinguish each target's **ownership** from its
+**mapping mode**. Do not prescribe `preserve` for every authority. For each document dataset, check all its
+targets together and agree on the mode, field operations, and lossless representations using the
+[executable evidence contract](../contracts/source-inventory.md#document-preservation). Repair a conflicting
+evidence brief or summary rather than abandoning an approved routed lookup. A passing domain model check
+does not validate the manifest: replay the examples and validate the assembled conversion evidence.
+
 Without code, ask about intended lookups, writes, atomicity, retention, scale, and size before selecting partition
 or indexing optimizations. Unknown workload supports a provisional conservative design, not invented query evidence.
 
@@ -514,6 +528,19 @@ evidence and semantics; it adds no heuristic numeric validation gates or artifac
   materialized views, change feed, synthetic or hierarchical keys, caching, or
   accepting infrequent cost.
 
+For each proposed fan-out, compare it with a concrete routed alternative for that pattern in the domain summary.
+Name the key the caller knows, the reads and writes each design needs, and how each preserves the consumer's result
+and consistency requirements. Rejecting a mutable partition key on the authoritative item does not rule out a
+separate reverse lookup. If proposing one, explain how stale entries are verified and how missing entries are
+detected or prevented; rereading returned candidates cannot establish completeness. If no routed option is safe,
+identify the specific missing guarantee. Use workload estimates as estimates, not measured savings.
+
+If the engineer asked to avoid cross-partition queries and fan-out is still recommended, present the affected
+pattern, alternatives, tradeoffs, and recommendation for an explicit decision. Until the engineer accepts that
+exception, report it as **proposed**, including in the handoff; an old model, a passing validator, or approval of
+unrelated write behavior is not consent. If no answer is available, record the open choice in the existing summary
+and continue unaffected work. Do not select a design that violates an explicit prohibition.
+
 Pass the access-pattern mapping and cross-partition analysis directly into index
 policy design. Do not assume those analyses exist in canonical model fields.
 Resolve current indexing guidance from the required `cosmosdb-best-practices` peer
@@ -640,6 +667,8 @@ tables. The root summary includes the database/container inventory, cross-domain
 relationships, capacity totals, serverless checks, unresolved evidence, and links to
 domain summaries.
 
+Illustrate the intended document shape with source-backed fields, modeled target fields, and realistic synthetic
+values. Explain how unmapped properties are handled in prose; do not display invented test fields as application data.
 Write each example document in its own fenced `json` block. Serialize it like
 `JSON.stringify(document, null, 2)`: one property per line, two-space indentation,
 and nested objects and arrays expanded across lines. Never emit minified or single-line

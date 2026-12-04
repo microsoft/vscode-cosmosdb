@@ -283,6 +283,11 @@ Record one `documentMappings[]` entry per document-sourced target entity:
 ```
 
 Examples must be complete documents matching the actual entity mappings, not isolated field samples.
+In project summaries and conversion manifests, take source field names and paths from the inventory or
+selected source evidence. Use realistic synthetic values of the evidenced types. Target examples may also contain
+fields introduced by the mapping, such as `id`, `docType`, or a derived routing key. Preserve additional properties present in
+the source; do not invent root or nested properties to demonstrate that behavior. Use isolated test fixtures
+for cases that need a genuinely unseen property.
 `executeDocumentMapping` in `mapping-examples.mjs` replays the field mappings, preserves unaccounted root properties by default,
 checks metadata collisions, and resolves identity. It takes the inventory, entity, that entity's field mappings,
 document decision, source object, and optional `{partitionKeys, generatedId, defaultTtl}`. A generated UUID example supplies
@@ -315,10 +320,18 @@ extension, not fabricated successful examples.
 For a derived target that needs only selected fields, use `mode:"projection"` with the same justification.
 Every `sourceDispositions` entry naming that target must classify it as `projection`; omission is not allowed
 on authoritative, embedded, or consolidated targets. A projection emits only mapped fields, identity, and
-discriminator. Show the exact output from a full source example with unselected known and unknown properties.
+discriminator. Show the exact output from a full source example, including unselected fields in the input
+when the source evidence supports them. Describe what happens to other properties without inventing any.
 Identity, routing, metadata collisions, types, and missing/null checks still apply. The authoritative target
 must preserve known and unknown content independently; a projection never supplies authoritative coverage.
 These examples verify document shape, not how the projection stays current.
+
+For example, if one document dataset feeds both a full authority and a routed lookup, record the authority as
+`kind:"authoritative"` with `mode:"reshape"` and the lookup as `kind:"projection"` with `mode:"projection"`.
+Justify both modes with the lookup benefit, evidence and write/consistency costs. Even if the authority's fields
+keep their names and shape, the validator counts **all targets of the source dataset**. A successful replay of
+the authority alone in `preserve` mode does not validate the pair. A different dataset with just one standalone
+target and preserve-compatible operations can still use `preserve`.
 
 This document-evidence requirement is a conversion-contract change. Existing version-2 document models lacking
 it need renewed conversion review; do not infer preservation or manufacture examples from old outputs.
@@ -346,7 +359,21 @@ Optional/unknown and nullable/unknown inputs require missing and null examples r
 For heterogeneous native types, each example records `nativeTypes` aligned with its inputs;
 cover every declared variant with a present-value example. Mixed native variants cannot use
 untyped scalar extraction that would collapse BSON identity into an ordinary string.
-For example:
+
+For a string target that must distinguish BSON Int32 from Int64, use `json-string` on the **tagged input**.
+Replay the same value at both widths (`{"$numberInt":"7"}` and `{"$numberLong":"7"}`): parsing each target
+string must recover the original tag and digits. Test an Int64 beyond the safe integer range without passing
+it through a floating-point number. `extended-json-string` can extract exact digits for a known Int64, but
+does not accept `$numberInt`; bare decimal text would also lose the width. Missing remains absent and null
+remains JSON null, not the string `"null"`.
+
+In whole-document `preserve` mode, `json-string` is supported only when every inventoried input type is a known
+JSON scalar (`string`, `integer`, `number`, `boolean`, or `null`). For a tagged or `unknown` field stored as JSON
+text on an authority, use `reshape` with a reliability justification even if that dataset has no projection.
+Keep the field name and the rest of the payload. This preserves the supplied JSON representation, not proof of
+the original native type: require type-aware extraction rather than guessing from wrapper-like business data.
+
+By contrast, scalar extraction is appropriate for a single known ObjectId type:
 
 ```json
 {

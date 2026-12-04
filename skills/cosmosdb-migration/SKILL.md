@@ -120,6 +120,11 @@ an explicitly approved lossless rename to `id` is also valid. Decide partition r
 Without code, ask about intended lookups, writes, transaction scope, retention, and scale. Distinguish user-declared
 requirements and schema-inferred candidates from measured workload; do not make code availability a modeling prerequisite.
 
+Before assigning schema-conversion work, read the saved phase instructions and pass them verbatim to each
+modeler and evidence author. Check their recommendations against those instructions before merging; follow the
+[routing comparison and decision rules](./references/phases/schema-conversion.md#partition-key-and-query-requirements)
+for any proposed fan-out.
+
 The root agent alone writes shared project state. Read current state before updates; use
 `project-state.mjs` scoped reads/updates with revision checks, falling back to direct reads if needed.
 Never blindly retry a revision conflict. Preserve version-1 project fields and unknown properties.

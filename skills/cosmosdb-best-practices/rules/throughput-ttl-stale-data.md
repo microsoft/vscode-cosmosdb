@@ -26,26 +26,30 @@ await container.CreateItemAsync(evt, new PartitionKey(evt.DeviceId));
 
 **Correct (container TTL plus a per-item override for stale telemetry):**
 
+Before changing a populated container, check its current TTL setting and use existing items' `_ts` and root `ttl` values to identify what would expire immediately. Enabling TTL activates existing positive item overrides, even when the new container default is `-1`. Shortening an already-enabled default affects only items that inherit it: positive overrides retain their own duration, and `ttl: -1` items do not expire. Confirm the affected data is approved for deletion before applying the change; storage pressure alone is not a retention policy.
+
 ```csharp
 // Default TTL expires items after the retention window.
 var props = await container.ReadContainerAsync();
 props.Resource.DefaultTimeToLive = 60 * 60 * 24 * 90; // 90 days
 await container.ReplaceContainerAsync(props.Resource);
 
+// Set this only on events that need a shorter window. Otherwise the item inherits 90 days.
+evt.Ttl = 60 * 60 * 24 * 7;
+await container.UpsertItemAsync(evt, new PartitionKey(evt.DeviceId));
+```
+
+```csharp
 public class TelemetryEvent
 {
     public string Id { get; set; } = default!;
     public string DeviceId { get; set; } = default!;
     public DateTime Timestamp { get; set; }
 
-    // Per-item TTL only works if the property serializes to the JSON name "ttl".
-    // The .NET SDK's default (Newtonsoft) serializer uses the property name as-is,
-    // so map it explicitly:
-    [JsonProperty(PropertyName = "ttl")]  // using Newtonsoft.Json;
-    public int? Ttl { get; set; } = 60 * 60 * 24 * 7; // 7 days — overrides the 90-day container default for this item
+    // With Newtonsoft.Json, an unset override must be omitted, not written as "ttl": null.
+    [JsonProperty(PropertyName = "ttl", NullValueHandling = NullValueHandling.Ignore)]
+    public int? Ttl { get; set; }
 }
-
-await container.UpsertItemAsync(evt, new PartitionKey(evt.DeviceId));
 ```
 
 Guidance:

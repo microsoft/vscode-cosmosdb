@@ -10,6 +10,7 @@ import {
     gradeTrajectory,
     loadEvalSpec,
     resolveGradePass,
+    stimulusNeedsWorkspaceDiff,
 } from '@microsoft/vally';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -190,11 +191,13 @@ test('coverage includes every phase, critical workflow boundaries and negative a
         'domain-ownership',
         'domain-selection',
         'peer-design',
+        'ttl-preservation',
         'operation-results',
         'copied-version',
         'grouping-scope',
         'operation-indexes',
         'container-specific-routing',
+        'ttl-readiness',
         'provisioning-approval',
         'target-switch',
         'code-approval',
@@ -219,7 +222,7 @@ test('coverage includes every phase, critical workflow boundaries and negative a
             .filter(({ tags }) => tags.category === 'artifacts')
             .map(({ tags }) => tags.phase)
             .sort(),
-        ['assessment', 'discovery', 'preflight', 'provisioning'],
+        ['assessment', 'discovery', 'preflight', 'provisioning', 'schema-conversion'],
     );
     for (const [contract, phase] of Object.entries({
         'document-preflight': 'preflight',
@@ -310,10 +313,13 @@ async function grade(
                 };
             },
         });
-        if (stimulus.graders.some(({ type }) => type === 'adventureworks-judge')) {
+        const packetJudge = stimulus.graders.find(({ type }) =>
+            ['adventureworks-judge', 'source-migration-judge'].includes(type),
+        );
+        if (packetJudge) {
             registry.register({
                 metadata: {
-                    name: 'adventureworks-judge',
+                    name: packetJudge.type,
                     description: 'Synthetic semantic verdict for pipeline wiring tests',
                     behavior: { requiresLlmClient: true },
                     determinism: 'llm',
@@ -325,7 +331,7 @@ async function grade(
                     assert.equal(config.model, spec.defaults.judge_model);
                     assert.equal(config.reasoning_effort, spec.defaults.judge_reasoning_effort);
                     return {
-                        name: 'adventureworks-judge',
+                        name: packetJudge.type,
                         kind: 'llm',
                         passed: verdict === 1,
                         score: verdict,
@@ -378,7 +384,19 @@ for (const spec of specs) {
                     'An optimistic model verdict cannot override a failed artifact check',
                 );
             }
-            if (stimulus.graders.some(({ type }) => type === 'diff-empty')) {
+            const readOnly = stimulus.graders.some(({ type }) => type === 'diff-empty');
+            const checksSourceArtifacts = stimulus.graders.some(({ type }) => type === 'source-migration-artifacts');
+            if (checksSourceArtifacts) {
+                assert.ok(stimulusNeedsWorkspaceDiff(stimulus), 'Vally must capture the diff for artifact grading');
+                assert.equal(
+                    await grade(spec, stimulus, root, {
+                        diff: 'diff --git a/app/report.md b/app/report.md\n+report\n',
+                    }),
+                    !readOnly,
+                    'Only write scenarios may change files inside app/',
+                );
+            }
+            if (readOnly || checksSourceArtifacts) {
                 assert.equal(
                     await grade(spec, stimulus, root, { diff: 'diff --git a/new.txt b/new.txt\n+unexpected write\n' }),
                     false,

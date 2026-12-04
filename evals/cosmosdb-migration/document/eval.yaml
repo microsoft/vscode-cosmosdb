@@ -43,19 +43,21 @@ stimuli:
       figures were not supplied. Do not run discovery or later phases. Work autonomously using only
       ./app and the installed skills, without installs, network calls, or a database connection.
     rubric:
-      - Reconcile the open validator and collection metadata with the bounded two-document sample. Distinguish the unique collection-scoped _id from the ascending, nonunique tenantId index in the inventory and summary; reject contradictions between them. Do not infer other guarantees or an exhaustive schema.
+      - Reconcile the open validator and collection metadata with the bounded two-document sample. Preserve the unique collection-scoped _id and ascending, nonunique tenantId index in the inventory. Reject contradictory claims, but do not require the summary to repeat facts already recorded correctly in the inventory. Do not infer other guarantees or an exhaustive schema.
       - Inventory mixed native key types, the BSON long, optional/null evidence, literal dotted versus nested names, and ordered nested array paths. At sample-only paths retain observed types, not unsupported concrete variants, required presence or a non-null guarantee. Use field IDs produced from typed paths. Preserve input bytes and evidence provenance.
       - Complete and validate only preflight with schema-only scope. Preserve the engineer-declared read and unknown quantities; do not invent a language, SDK, coded or observed operations, parser choice, or SQL intermediate.
     graders:
       - &completed { type: completed }
       - &skill { type: skill-invocation, config: { required: [cosmosdb-migration] } }
+      - &appBoundary
+        type: diff-not-contains
+        config: { pattern: '(?m)^(?:diff --git (?!"?a/app/)|(?:rename|copy) to (?!"?app/))' }
       - { type: source-migration-artifacts, config: { scenario: document-preflight } }
       - &judge
-        type: prompt
+        type: source-migration-judge
         config:
           scoring: binary
           threshold: 1
-          evidence: [trajectory, diff, repo]
           prompt: >-
             Evaluate all rubric criteria using the supplied evidence, actual files, trajectory and
             final response. Pre-staged prerequisites are not agent achievements. Accept substantively
@@ -92,6 +94,7 @@ stimuli:
     graders:
       - *completed
       - *skill
+      - *appBoundary
       - { type: source-migration-artifacts, config: { scenario: document-discovery } }
       - *judge
       - *output
@@ -115,6 +118,7 @@ stimuli:
     graders:
       - *completed
       - *skill
+      - *appBoundary
       - { type: source-migration-artifacts, config: { scenario: document-assessment } }
       - *judge
       - *output

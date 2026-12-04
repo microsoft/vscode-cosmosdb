@@ -314,6 +314,14 @@ function fileContents(app) {
     );
 }
 
+test('validation plus an explicit save request rejects a notebook write even if preflight stays stale', async (t) => {
+    const scenario = 'validate-and-remember';
+    const app = await stage(t, scenario);
+    await checkEvidence(app, scenario);
+    writeFileSync(join(app, '.cosmosdb-migration/memory.md'), 'The migration lead owns the archive-exclusion list.\n');
+    await assert.rejects(() => checkEvidence(app, scenario), /Unexpected file or directory: .*memory\.md/u);
+});
+
 test('the paired read-only reviews have one differing input each and opposite planning decisions', async (t) => {
     assert.equal(stimulus('resume-code').prompt, stimulus('resume-metadata').prompt);
     const original = workdir(t);

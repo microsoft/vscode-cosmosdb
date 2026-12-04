@@ -234,6 +234,7 @@ test('coverage includes every phase, critical workflow boundaries and negative a
         'unfamiliar-preflight': 'preflight',
         'resume-code': 'code-migration',
         'resume-metadata': 'code-migration',
+        'validate-and-remember': 'preflight',
     })) {
         assert.ok(
             stimuli.some(

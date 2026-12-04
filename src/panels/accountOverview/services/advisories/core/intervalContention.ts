@@ -132,20 +132,31 @@ export function evaluateSharedIntervals(
     const members = new Set(input.sharedContainerIds);
     const scope = input.databaseId;
     const intervals = (input.trafficIntervals ?? []).map(({ start, complete, collections }) => {
-        const byMember = new Map<string, (typeof collections)[number]>();
+        const byMember = new Map<string, (typeof collections)[number] | null>();
         let duplicate = false;
 
         for (const row of collections) {
-            if (members.has(row.containerId)) {
-                if (byMember.has(row.containerId)) {
-                    duplicate = true;
-                } else {
-                    byMember.set(row.containerId, row);
-                }
+            if (!members.has(row.containerId)) {
+                continue;
+            }
+
+            const previous = byMember.get(row.containerId);
+
+            if (previous === undefined) {
+                byMember.set(row.containerId, row);
+                continue;
+            }
+
+            duplicate = true;
+            if (
+                previous &&
+                (previous.requests !== row.requests || previous.throttledRequests !== row.throttledRequests)
+            ) {
+                byMember.set(row.containerId, null);
             }
         }
 
-        const rows = [...byMember.values()];
+        const rows = [...byMember.values()].filter((row) => row !== null);
         const measuredRows = rows.filter(
             (row): row is CollectionTrafficInput => row.ruConsumed !== undefined && Number.isFinite(row.ruConsumed),
         );
@@ -154,38 +165,42 @@ export function evaluateSharedIntervals(
         return { start, rows, measuredRows, verified };
     });
     const observedRows = intervals.flatMap(({ rows }) => rows);
-    if (!observedRows.length) {
+    const measured = observedRows.length
+        ? l10n.t('Verified shared members returned {count} observed HTTP 429 responses.', {
+              count: observedRows.reduce((sum, item) => sum + item.throttledRequests, 0),
+          })
+        : undefined;
+
+    if (members.size === 1) {
+        return [
+            {
+                rootCause: 'single_collection',
+                observation: measured ? { rule, scope, description: measured } : undefined,
+            },
+        ];
+    }
+
+    if (!measured) {
         return [{ rootCause: 'insufficient_data' }];
     }
 
-    const observed = observedRows.reduce((sum, item) => sum + item.throttledRequests, 0);
     const completed = intervals.filter(({ start }) => start + fiveMinutes <= (input.observationEnd ?? -Infinity));
     const usable = completed.filter(({ verified }) => verified);
     // Report one coverage gap per database; an open trailing interval is outside the completed window.
     const coverageGaps =
         usable.length > 0 && completed.length > usable.length ? [{ rootCause: 'insufficient_data' }] : [];
-    const pairs =
-        members.size < 2 ? [] : usable.flatMap(({ measuredRows, start }) => sharedPairs(measuredRows, start, t));
+    const pairs = usable.flatMap(({ measuredRows, start }) => sharedPairs(measuredRows, start, t));
     const key = ({ source, target }: (typeof pairs)[number], time: number) =>
         JSON.stringify([source.containerId, target.containerId, time]);
     const byKey = new Map(pairs.map((item) => [key(item, item.time), item]));
     const witness = pairs.find((item) => byKey.has(key(item, item.time - fiveMinutes)));
     const pair = witness ?? pairs[0];
-    const measured = l10n.t('Verified shared members returned {count} observed HTTP 429 responses.', {
-        count: observed,
-    });
     const description = pair
         ? measured + ' ' + (witness ? l10n.t('Likely contention.') : l10n.t('Possible contention.'))
         : measured;
     const observation: DerivedObservation = { rule, scope, description };
     if (!witness) {
-        const rootCause = pair
-            ? 'possible_contention'
-            : !usable.length
-              ? 'insufficient_data'
-              : members.size === 1
-                ? 'single_collection'
-                : 'observations_only';
+        const rootCause = pair ? 'possible_contention' : usable.length ? 'observations_only' : 'insufficient_data';
 
         return [{ rootCause, observation }, ...coverageGaps];
     }

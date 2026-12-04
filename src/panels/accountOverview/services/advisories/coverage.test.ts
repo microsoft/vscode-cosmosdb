@@ -632,6 +632,7 @@ describe('pure detector coverage', () => {
         'matched',
         'complete',
         'single',
+        'singleMissingRU',
     ] as const)('reports shared throughput coverage separately from observed counts (%s intervals)', (state) => {
         const source = { containerId: 'a', requests: 500, throttledRequests: 10, ruConsumed: 250 };
         const target = { containerId: 'b', requests: 500, throttledRequests: 10, ruConsumed: 250 };
@@ -654,8 +655,10 @@ describe('pure detector coverage', () => {
             matched: [qualifying, { ...qualifying, start: 300_000 }, { ...missing, start: 600_000 }],
             complete: [complete],
             single: [missing],
+            singleMissingRU: [{ ...missing, complete: false, collections: [{ ...source, ruConsumed: undefined }] }],
         };
         const mixed = state === 'mixed' || state === 'matched';
+        const single = state === 'single' || state === 'singleMissingRU';
         const observed = {
             incomplete: 20,
             missing: 10,
@@ -666,6 +669,7 @@ describe('pure detector coverage', () => {
             matched: 130,
             complete: 20,
             single: 10,
+            singleMissingRU: 10,
         };
         const result = analyzeDerivedAdvisories(
             {
@@ -674,7 +678,7 @@ describe('pure detector coverage', () => {
                     {
                         databaseId: 'db',
                         sharedRu: 1000,
-                        sharedContainerIds: state === 'single' ? ['a'] : ['a', 'b'],
+                        sharedContainerIds: single ? ['a'] : ['a', 'b'],
                         collections: [],
                         observationEnd: state === 'matched' ? 900_000 : 600_000,
                         trafficIntervals: intervals[state],
@@ -690,13 +694,13 @@ describe('pure detector coverage', () => {
                     ? 'partial'
                     : state === 'complete'
                       ? 'evaluated'
-                      : state === 'single'
+                      : single
                         ? 'notApplicable'
                         : 'insufficientData',
                 evaluatedCount: Number(mixed || state === 'complete'),
                 matchedCount: Number(state === 'matched'),
-                notApplicableCount: Number(state === 'single'),
-                insufficientDataCount: Number(state !== 'complete' && state !== 'single'),
+                notApplicableCount: Number(single),
+                insufficientDataCount: Number(state !== 'complete' && !single),
             }),
         );
         expect(result.observations?.find(({ rule }) => rule === 'SharedThroughputStarvation')?.description).toContain(

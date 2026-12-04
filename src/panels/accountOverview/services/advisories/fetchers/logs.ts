@@ -765,9 +765,12 @@ export async function fetchSharedTrafficIntervals(
                 const { requests, throttled, ru } = row;
                 const ruConsumed = validNumber(ru) ? ru : undefined;
 
-                if (!containerId || interval.collections.some((item) => item.containerId === containerId)) {
-                    interval.complete = false;
-                } else if (validNumber(requests, true) && validNumber(throttled, true) && throttled <= requests) {
+                if (
+                    containerId &&
+                    validNumber(requests, true) &&
+                    validNumber(throttled, true) &&
+                    throttled <= requests
+                ) {
                     interval.collections.push({ containerId, requests, throttledRequests: throttled, ruConsumed });
                 } else {
                     interval.complete = false;

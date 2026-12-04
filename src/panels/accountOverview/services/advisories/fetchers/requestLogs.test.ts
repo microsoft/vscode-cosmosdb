@@ -5,6 +5,8 @@
 
 import { LogsQueryResultStatus, type LogsQueryResult, type LogsTable } from '@azure/monitor-query-logs';
 import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_ADVISORY_THRESHOLDS } from '../core/thresholds';
+import { sharedThroughputStarvationDetector } from '../detectors/SharedThroughputStarvationDetector';
 import {
     fetchConsistencyReadRu,
     fetchCrossPartitionShapes,
@@ -177,6 +179,53 @@ describe('weighted five-minute request logs', () => {
                 ],
             },
         ]);
+    });
+
+    it.each([
+        { reverse: false, otherThrottled: 50, observed: 30 },
+        { reverse: true, otherThrottled: 50, observed: 30 },
+        { reverse: false, otherThrottled: 12, observed: 42 },
+        { reverse: true, otherThrottled: 12, observed: 42 },
+    ])('counts only agreed shared observations ($otherThrottled responses, reverse: $reverse)', async (testCase) => {
+        const { reverse, otherThrottled, observed } = testCase;
+        const interval = SPAN.startTime.toISOString();
+        const rows = [
+            [interval, 'member', 100, 12, null, 0],
+            [interval, 'member', 100, otherThrottled, 400, 0],
+            [interval, 'sibling', 200, 30, 190, 0],
+        ];
+        const queryResource = vi
+            .fn<LogsQueryExecutor['queryResource']>()
+            .mockResolvedValue(
+                success(
+                    ['interval', 'CollectionName', 'requests', 'throttled', 'ru', 'invalidRows'],
+                    reverse ? rows.toReversed() : rows,
+                ),
+            );
+        const input = await fetchSharedTrafficIntervals(
+            { queryResource },
+            RESOURCE,
+            'db',
+            4000,
+            SPAN,
+            vi.fn(),
+            'CDBDataPlaneRequests5M',
+        );
+        const result = sharedThroughputStarvationDetector.analyze({
+            inputs: {
+                weeklyRuPercents: [],
+                hasManualThroughput: false,
+                partitions: [],
+                storage: [],
+                indexing: [],
+                sharedThroughput: [{ ...input, sharedContainerIds: ['member', 'sibling'], observationEnd: NOW }],
+            },
+            thresholds: DEFAULT_ADVISORY_THRESHOLDS,
+        });
+
+        expect(result.observations?.[0].description).toContain(`${observed} observed HTTP 429 responses`);
+        expect(result.coverage).toMatchObject({ status: 'insufficientData', evaluatedCount: 0 });
+        expect(result.advisories).toEqual([]);
     });
 
     it.each([true, false])('distinguishes empty ingestion results with valid schema: %s', async (valid) => {

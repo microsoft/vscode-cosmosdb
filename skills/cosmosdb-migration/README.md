@@ -7,7 +7,8 @@ target provisioning with sample data, and application code migration.
 Sources may be relational, document-oriented, or unfamiliar. A typed inventory preserves native
 identity, fields, coverage, provenance, and behavior obligations. DDL and SQLGlot are optional for
 unrelated evidence; even relational code inventories need no generated SQL. The destination remains
-NoSQL, never implicitly the source-compatible API. See the [common contract](./references/contracts/source-inventory.md),
+NoSQL, never implicitly the source-compatible API. See the [source inventory](./references/contracts/source-inventory.md),
+[target mapping](./references/contracts/target-mapping.md),
 [MongoDB guidance](./references/sources/mongodb.md), and [unfamiliar sources](./references/sources/unfamiliar.md).
 Existing version-1 projects resume through validated in-memory normalization without rewriting
 artifacts, selections, or historical execution records.
@@ -22,8 +23,8 @@ the migration complexity. Whole-document examples verify preservation, including
 individual field coverage is not a reason to flatten or duplicate the source document.
 
 This README is for people installing and using the skill. The agent's entry point
-is [SKILL.md](./SKILL.md); its linked references define the workflow. You do not need
-to repeat those procedures in your requests.
+is [SKILL.md](./SKILL.md). It routes each task to the applicable phase and contract sections;
+unrelated phases are not startup reading. You do not need to repeat those procedures in your requests.
 
 ## Requirements
 
@@ -194,9 +195,10 @@ application-code changes still need explicit authorization. See the
 
 ### Remember Findings and Models
 
-The agent reads `.cosmosdb-migration/memory.md` when present and automatically retains
+The agent reads `.cosmosdb-migration/memory.md` when present. During writable work it retains
 important decisions, research findings, and verified fixes there, reporting additions at
-the end of the task. These are concise Markdown notes in the application project, not
+the end of the task. Validation-only never saves notes or model snapshots; ask separately to remember them.
+These are concise Markdown notes in the application project, not
 user-profile memories. You can ask it not to retain information or explicitly ask:
 
 ```text

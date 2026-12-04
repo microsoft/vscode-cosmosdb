@@ -2,11 +2,8 @@
 
 Apply this contract to every named phase from `preflight` through `code-migration`.
 
-For mutating invocations, report `execution` activity using
-[Run Activity](../contracts/project-state-and-artifacts.md#run-activity). Record `waiting-for-decision` before asking
-for in-run input and `running` after the answer. A terminal blocker ends activity as `blocked`; a user-requested stop
-ends it as `cancelled`. Complete activity only after the requested scope validates and its final checkpoint is saved.
-This does not change the existing phase-status enum or authorize resource mutations.
+For mutating invocations follow [Run Activity](../contracts/project-state-and-artifacts.md#run-activity);
+activity is not phase status or mutation consent. Complete it only after the scope validates and its checkpoint is saved.
 Before ending a run as `blocked`, follow [Blocker Resolution](#blocker-resolution), including for tooling failures.
 
 ## Review and Fix
@@ -43,12 +40,9 @@ this contract overrides mode fallback, rerun defaults, memory writes, and activi
 
 ### Interactive
 
-Interactive mode is available only when the host can pause execution, present choices,
-and receive the user's answer in the same run. It is the default when the user does
-not specify a mode and the host supports those capabilities. Otherwise use autonomous
-mode. If the user explicitly requests interactive mode on an incapable host, report
-the fallback and continue autonomously; do not emit a question that the host cannot
-answer. Treat unknown host interaction capability as unsupported.
+Interactive mode is available only when the host can pause execution, present choices and receive answers in-run;
+then it is the default. Unknown capability counts as unsupported. Otherwise run autonomously,
+disclosing fallback from requested interactive mode; never prompt an incapable host.
 
 - Pause after every completed phase, including standalone `preflight`. When preflight
   is preparation within a Discovery request, report its checkpoint and continue into
@@ -107,29 +101,14 @@ preflight preparation in scope; its final checkpoint is Discovery, not preflight
 
 ## Discovering Decisions
 
-Continuously compare authoritative inputs, other evidence, generated artifacts,
-validation results, and best-practice guidance. Create a decision candidate when:
+Compare authoritative inputs (including engineer values), code, generated evidence, validators and peer guidance.
+Raise material conflicts, unknowns or design alternatives affecting cost, performance, consistency, availability,
+security or architecture; changes that overwrite, exclude, merge, rename or discard user work; preview/unsupported SDKs
+for code migration; and external effects or tool repairs/updates needing permission. Skip cosmetic or invariant choices:
+supplied DDL stays authoritative; offer to retain the warning or stop for correction, not rewrite it from code.
 
-- Two evidence sources materially disagree.
-- An engineer-authored value conflicts with code or generated analysis.
-- More than one valid Cosmos DB design has a meaningful tradeoff.
-- A warning changes cost, performance, consistency, availability, security, or
-  application architecture.
-- Proceeding would overwrite, exclude, merge, rename, or discard user work.
-- Required information is missing and assumptions would materially affect output.
-- SDK compatibility is preview or unsupported and code migration is requested.
-- Provisioning or another external side effect needs authorization.
-- A failed tool or validator needs a repair, dependency update, or permission outside the current scope.
-
-Do not ask about cosmetic choices or decisions fixed by a hard invariant. For
-example, supplied DDL remains authoritative; ask whether to continue with a warning
-or stop for correction, not whether to silently rewrite it from code.
-
-On resume or regeneration, reassess retained decisions and blockers against current
-scope and evidence. Preserve applicable requirements and explicit restrictions;
-retire obsolete assumptions and reopen materially changed choices. A prior request
-to stop ends only that invocation; it does not permanently reject an option. Record changed
-dispositions and their rationale in the existing phase summary.
+On resume/regeneration retain applicable requirements and restrictions, retire obsolete assumptions, reopen material
+changes, and explain changed dispositions in the phase summary. Stopping an invocation is not permanent rejection.
 
 ## Decision Prompt
 
@@ -142,50 +121,18 @@ design work already in scope. When evidence is unavailable, keep that choice ope
 and continue independent work; offer deferral of the affected choice where useful,
 without treating deferral as approval or completed validation.
 
-For each decision include:
+For each decision present:
 
-1. Stable short identifier and severity: `blocking`, `warning`, or `advisory`.
-2. The discrepancy or choice in one sentence.
-3. Concise evidence with source artifact paths.
-4. Impact on later phases or generated outputs.
-5. Two to four concrete options, each with consequences.
-6. A recommended option only when evidence supports one.
-7. A `Recommendation rationale` immediately after the options. In one to three
-  sentences, cite the relevant evidence and constraints, compare the recommended
-  option with the material alternatives, and explain why its tradeoffs best fit this
-  migration. Never use only labels such as `Recommended`, `best practice`, or
-  `preferred` as the explanation.
-8. An open-ended `Other` option when the host supports free-form input.
+1. Stable short ID, `blocking`/`warning`/`advisory`, one-sentence choice, evidence paths and downstream impact.
+2. Two to four concrete options with consequences; add free-form `Other` where supported. Recommend only on evidence.
+3. Immediately after the options give `Recommendation rationale`: in 1–3 sentences cite evidence and constraints,
+   compare material alternatives and explain the tradeoff. A `Recommended` label alone is not a rationale.
 
-Example:
-
-```text
-DDL-001 (warning): Orders.Status exists in code but not in supplied DDL.
-Evidence: db/schema.sql; src/Order.cs
-Impact: The field will not be included in the authoritative source model.
-
-Options:
-1. Continue using supplied DDL and retain this warning. (Recommended)
-2. Stop so I can update or replace the supplied DDL.
-3. Exclude the affected application area from this migration.
-4. Other.
-
-Recommendation rationale: Option 1 preserves the supplied DDL as the authoritative
-schema while retaining a visible discrepancy for code migration. Option 2 delays all
-downstream work, and option 3 drops application scope without evidence that the field
-is irrelevant.
-```
-
-Record the selected option and rationale in the current phase summary. Do not add
-new fields to `project.json` for decision history. The defined
-`phases.discovery.ddlParsing` field stores the current parsing choice, not a history.
-Keep one result per phase and one summary per domain, apart from the approved
-canonical root model, executable provisioning inputs, and optional
-[migration memory](./memory.md). Automatically retain important reusable findings and
-decisions in local memory without a separate approval prompt; this does not grant approval
-to reuse a consequential choice in a different context. Explain and obtain approval
-before creating another durable artifact; an unattended run records the pending need
-in the existing summary and stops rather than creating the extra file.
+Record choice and rationale in the existing phase summary, not new project fields (`phases.discovery.ddlParsing`
+holds only the current choice). Keep one result per phase and one summary per domain, plus the approved canonical
+model, executable provisioning inputs and optional [migration memory](./memory.md). During writable work, automatically remember important
+reusable findings/decisions; that does not authorize reuse elsewhere. Explain and get approval before another durable
+artifact; unattended, note the need in the existing summary and stop.
 
 ## Phase Checkpoint
 
@@ -213,39 +160,13 @@ with a report link or a diagnostic label.
 
 When memory was created or updated, briefly state what was remembered or corrected and
 link to `.cosmosdb-migration/memory.md` and any newly preserved model. Omit this notice
-when nothing changed; never imply a failed write succeeded. A memory-only request needs
+when nothing changed, except to explain that a requested save failed or was deferred; never imply success. A memory-only request needs
 only this short outcome and links, not a phase checkpoint or completion claim.
 
-Use the following content as a checklist, adapting its presentation to the task:
-
-```text
-<phase-name> — <complete | blocked | complete with warnings>
-
-Summary:
-<Two to five concise bullets describing key findings, decisions, and migration implications.>
-
-Details:
-- [<report label>](<workspace-relative report path>)
-
-Generated or updated artifacts:
-- <workspace-relative path> — <created | updated | preserved> — <purpose>
-
-Discrepancies and warnings:
-- <identifier and short description, or "None">
-
-Decisions:
-- <confirmed decision and selected option, pending decision, or "None">
-
-Validation:
-- <checks run and result>
-
-Next:
-<next action, pending decision, or requested stopping point>
-```
-
-List only artifacts that exist, using workspace-relative paths. Distinguish files
-created, updated, and deliberately preserved. Include `project.json` when the phase
-changed it.
+Report `complete`, `blocked`, or `complete with warnings`, substantive findings, identified discrepancies, selected
+or pending decisions, checks run and their results, and the next action or stopping point.
+**Generated or updated artifacts:** give each existing workspace-relative path, purpose and created/updated/preserved
+status; include `project.json` when changed.
 
 Provide clickable Markdown links to the applicable in-depth summary or report in the
 actual reply, not bare paths, inline-code filenames, or a fenced block containing links.

@@ -365,6 +365,54 @@ describe('modular ARM client factories', () => {
             expect(run.sendRequest).toHaveBeenCalledTimes(2);
         });
 
+        it.each([
+            { cancel: 'deadline', waitUntil: 20_000 },
+            { cancel: 'parent', waitUntil: 1_000 },
+        ])('releases Serverless pricing at $cancel when the SDK does not settle on abort', async (testCase) => {
+            const { cancel, waitUntil } = testCase;
+            const run = await probe({});
+            const parent = new AbortController();
+            const pending = Promise.withResolvers<PipelineResponse>();
+            const send = vi.spyOn(run.client.pipeline, 'sendRequest').mockReturnValue(pending.promise);
+            const onFailure = vi.fn(classifyCostFailure);
+            const result = compareServerlessPrices(
+                run.client,
+                {
+                    subscriptionId: 'sub-1',
+                    resourceManagerEndpoint: 'https://management.azure.com',
+                    locationNames: ['East US'],
+                    abortSignal: parent.signal,
+                },
+                'account',
+                {
+                    start: Date.UTC(2026, 9, 13),
+                    end: Date.UTC(2026, 10, 12),
+                    observedRu: 0,
+                    measuredHours: 720,
+                    comparisonHours: 720,
+                    dailyRu: new Map(),
+                },
+            ).catch(onFailure);
+
+            try {
+                await vi.advanceTimersByTimeAsync(waitUntil - 1);
+                expect(send).toHaveBeenCalledTimes(2);
+                expect(onFailure).not.toHaveBeenCalled();
+
+                if (cancel === 'parent') {
+                    parent.abort();
+                }
+
+                await vi.advanceTimersByTimeAsync(1);
+                expect(onFailure).toHaveBeenCalledOnce();
+                expect(await result).toBe('timeout');
+                expect(send.mock.calls.map(([, request]) => request.abortSignal?.aborted)).toEqual([true, true]);
+            } finally {
+                pending.reject(new Error('Authentication did not complete.'));
+                await result;
+            }
+        });
+
         it('retries through the production Cost Management reader without changing its request or result', async () => {
             const run = await probe({ [qpu]: '1' });
             const send = run.client.pipeline.sendRequest.bind(run.client.pipeline);

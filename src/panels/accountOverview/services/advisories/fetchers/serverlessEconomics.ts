@@ -137,9 +137,23 @@ export async function compareServerlessPrices(
     consumption: Awaited<ReturnType<typeof readServerlessConsumption>>,
 ) {
     const { start, end, dailyRu } = consumption;
-    const dailyCosts = await withCostDeadline(context.abortSignal, (abortSignal) =>
-        getDailyServerlessCosts(client, { ...context, abortSignal }, resourceId, start, end),
-    );
+    const dailyCosts = await withCostDeadline(context.abortSignal, async (abortSignal) => {
+        const { promise: aborted, reject } = Promise.withResolvers<never>();
+        const onAbort = () => reject(abortSignal.reason);
+
+        abortSignal.throwIfAborted();
+        abortSignal.addEventListener('abort', onAbort, { once: true });
+
+        try {
+            // The SDK can wait for an authentication challenge even after its requests are aborted.
+            return await Promise.race([
+                aborted,
+                getDailyServerlessCosts(client, { ...context, abortSignal }, resourceId, start, end),
+            ]);
+        } finally {
+            abortSignal.removeEventListener('abort', onAbort);
+        }
+    });
     let actual = 0;
     let alternative = 0;
 

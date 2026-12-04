@@ -292,7 +292,8 @@ EF/model evidence. The access/boundary packet alone carries the audit and any ge
 verify that the agent did not synthesize DDL or advance beyond discovery. Shared contextual files are repeated
 where necessary, not shortened.
 Selected text files other than the dependency plan projection are complete. That projection lists omitted sections;
-the project-state projection lists omitted freshness/activity/history fields. JSON is compactly serialized.
+the project-state projection lists omitted freshness/activity/history fields. In version 2 of the AdventureWorks
+packet, JSON files are embedded as JSON values rather than escaped strings. The byte limit applies to the serialized packet.
 Every selected file carries its path, role, original byte count and SHA-256. The packet also includes the
 independent structural-validation result, final agent answer,
 assistant messages, full command arguments and tool-result success flags. Repeated skill bodies and migration

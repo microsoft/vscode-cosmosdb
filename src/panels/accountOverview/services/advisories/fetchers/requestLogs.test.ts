@@ -5,9 +5,13 @@
 
 import { LogsQueryResultStatus, type LogsQueryResult, type LogsTable } from '@azure/monitor-query-logs';
 import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_ADVISORY_THRESHOLDS } from '../core/thresholds';
+import { sharedThroughputStarvationDetector } from '../detectors/SharedThroughputStarvationDetector';
 import {
     fetchConsistencyReadRu,
     fetchCrossPartitionShapes,
+    fetchIngestionIntervals,
+    fetchSharedTrafficIntervals,
     fetchSharedThroughputTraffic,
     fetchUncontrolledIngestion,
     logWindow,
@@ -106,8 +110,157 @@ describe('weighted five-minute request logs', () => {
             startTime: new Date('2026-11-10T09:15:00Z'),
             endTime: new Date('2026-11-11T09:15:00Z'),
         });
+
         expect(SPAN.endTime.getTime() - SPAN.startTime.getTime()).toBe(86_400_000);
         expect(requestLogWindow('CDBDataPlaneRequests', NOW)).toEqual(logWindow(NOW));
+    });
+
+    it('skips the partial leading raw bin without discarding complete bins or the open tail', async () => {
+        const firstFull = '2026-11-10T09:20:00.000Z';
+        const secondFull = '2026-11-10T09:25:00.000Z';
+        const open = '2026-11-11T09:15:00.000Z';
+        const queryResource = vi.fn<LogsQueryExecutor['queryResource']>(async (_id, query, window) => {
+            const times = [
+                ...(window.startTime.getTime() < Date.parse(firstFull) ? ['2026-11-10T09:15:00.000Z'] : []),
+                firstFull,
+                secondFull,
+                open,
+            ];
+            expect(query).toContain(`TimeGenerated >= datetime(${firstFull})`);
+            return success(
+                ['interval', 'CollectionName', 'requests', 'throttled', 'ru', 'invalidRows'],
+                times.map((time) => [time, 'member', 1000, 100, 500, 0]),
+            );
+        });
+        const result = await fetchSharedTrafficIntervals(
+            { queryResource },
+            RESOURCE,
+            'db',
+            4000,
+            logWindow(NOW),
+            vi.fn(),
+            'CDBDataPlaneRequests',
+        );
+
+        expect(result.trafficIntervals?.map(({ start }) => start)).toEqual(
+            [firstFull, secondFull, open].map(Date.parse),
+        );
+        expect(result.requestLogEvidence?.observationEnd).toBe(new Date(NOW).toISOString());
+    });
+
+    it('keeps verified shared traffic counts from a row whose RU cannot be measured', async () => {
+        const interval = SPAN.startTime.toISOString();
+        const queryResource = vi.fn<LogsQueryExecutor['queryResource']>().mockResolvedValue(
+            success(
+                ['interval', 'CollectionName', 'requests', 'throttled', 'ru', 'invalidRows'],
+                [
+                    [interval, 'member', 100, 12, null, 0],
+                    [interval, 'sibling', 200, 30, 190, 0],
+                ],
+            ),
+        );
+        const result = await fetchSharedTrafficIntervals(
+            { queryResource },
+            RESOURCE,
+            'db',
+            4000,
+            SPAN,
+            vi.fn(),
+            'CDBDataPlaneRequests5M',
+        );
+
+        expect(result.trafficIntervals).toEqual([
+            {
+                start: SPAN.startTime.getTime(),
+                complete: false,
+                collections: [
+                    { containerId: 'member', requests: 100, throttledRequests: 12 },
+                    { containerId: 'sibling', requests: 200, throttledRequests: 30, ruConsumed: 190 },
+                ],
+            },
+        ]);
+    });
+
+    it.each([
+        { reverse: false, otherThrottled: 50, observed: 30 },
+        { reverse: true, otherThrottled: 50, observed: 30 },
+        { reverse: false, otherThrottled: 12, observed: 42 },
+        { reverse: true, otherThrottled: 12, observed: 42 },
+    ])('counts only agreed shared observations ($otherThrottled responses, reverse: $reverse)', async (testCase) => {
+        const { reverse, otherThrottled, observed } = testCase;
+        const interval = SPAN.startTime.toISOString();
+        const rows = [
+            [interval, 'member', 100, 12, null, 0],
+            [interval, 'member', 100, otherThrottled, 400, 0],
+            [interval, 'sibling', 200, 30, 190, 0],
+        ];
+        const queryResource = vi
+            .fn<LogsQueryExecutor['queryResource']>()
+            .mockResolvedValue(
+                success(
+                    ['interval', 'CollectionName', 'requests', 'throttled', 'ru', 'invalidRows'],
+                    reverse ? rows.toReversed() : rows,
+                ),
+            );
+        const input = await fetchSharedTrafficIntervals(
+            { queryResource },
+            RESOURCE,
+            'db',
+            4000,
+            SPAN,
+            vi.fn(),
+            'CDBDataPlaneRequests5M',
+        );
+        const result = sharedThroughputStarvationDetector.analyze({
+            inputs: {
+                weeklyRuPercents: [],
+                hasManualThroughput: false,
+                partitions: [],
+                storage: [],
+                indexing: [],
+                sharedThroughput: [{ ...input, sharedContainerIds: ['member', 'sibling'], observationEnd: NOW }],
+            },
+            thresholds: DEFAULT_ADVISORY_THRESHOLDS,
+        });
+
+        expect(result.observations?.[0].description).toContain(`${observed} observed HTTP 429 responses`);
+        expect(result.coverage).toMatchObject({ status: 'insufficientData', evaluatedCount: 0 });
+        expect(result.advisories).toEqual([]);
+    });
+
+    it('accepts empty ingestion results with the expected schema', async () => {
+        const columns = ['interval', 'operation', 'requests', 'throttled', 'ru', 'invalidRows'];
+        const queryResource = vi.fn<LogsQueryExecutor['queryResource']>().mockResolvedValue(success(columns));
+        const report = vi.fn();
+        const result = fetchIngestionIntervals(
+            { queryResource },
+            RESOURCE,
+            'db',
+            'items',
+            SPAN,
+            report,
+            'CDBDataPlaneRequests5M',
+        );
+
+        await expect(result).resolves.toMatchObject({ operationIntervals: [] });
+        expect(report).not.toHaveBeenCalled();
+    });
+
+    it('reports an empty ingestion result without the expected schema as malformed', async () => {
+        const queryResource = vi.fn<LogsQueryExecutor['queryResource']>().mockResolvedValue(success());
+        const report = vi.fn();
+        const result = fetchIngestionIntervals(
+            { queryResource },
+            RESOURCE,
+            'db',
+            'items',
+            SPAN,
+            report,
+            'CDBDataPlaneRequests5M',
+        );
+
+        await expect(result).rejects.toThrow();
+        expect(report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ operation: 'ingestionSummary' }));
     });
 
     it('uses weighted totals, five-minute bursts and user-agent counts from one table/window/destination', async () => {

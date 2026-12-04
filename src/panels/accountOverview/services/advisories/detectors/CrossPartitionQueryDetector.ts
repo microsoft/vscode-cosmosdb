@@ -40,27 +40,59 @@ function evaluateCrossPartitionQuery(
     if (!stats) {
         return { rootCause: 'insufficient_data' };
     }
-    const { totalQueries, containerPartitions, crossPartitionPct, crossQueriesPerSecond, worst } = stats;
+    const { totalQueries, crossQueries, containerPartitions, crossPartitionPct, crossQueriesPerSecond, worst } = stats;
+    const scope = containerKey(input.databaseId, input.containerId);
+    const measured =
+        input.verifiedHistory !== undefined && crossQueries > 0
+            ? {
+                  rule: 'CrossPartitionQuery' as const,
+                  scope,
+                  description: l10n.t('Observed {fanout} fan-out queries out of {total} logical query executions.', {
+                      fanout: crossQueries,
+                      total: totalQueries,
+                  }),
+              }
+            : undefined;
+    if (input.verifiedHistory === false && measured) {
+        return {
+            rootCause: 'insufficient_data',
+            observation: {
+                ...measured,
+                description:
+                    measured.description +
+                    ' ' +
+                    l10n.t(
+                        'A full day of container and logging history was not verified. No query-change recommendation was made.',
+                    ),
+            },
+        };
+    }
     if (totalQueries < thresholds.minQueries || containerPartitions <= 0) {
-        return { rootCause: 'insufficient_data' };
+        return { rootCause: 'insufficient_data', observation: measured };
     }
     if (containerPartitions <= 1) {
         return { rootCause: 'single_partition_container' };
     }
     if (crossPartitionPct < thresholds.medPct || worst === undefined) {
-        return { rootCause: 'mostly_single_partition' };
+        return { rootCause: 'mostly_single_partition', observation: measured };
     }
     if (crossQueriesPerSecond < DIAGNOSTIC_POLICY.crossPartition.minQueriesPerSecond) {
-        return { rootCause: 'occasional_fanout' };
+        return {
+            rootCause: 'occasional_fanout',
+            observation: measured && {
+                ...measured,
+                description: measured.description + ' ' + l10n.t('Fan-out was occasional within the measured window.'),
+            },
+        };
     }
     const severity = fanoutSeverity(containerPartitions, crossQueriesPerSecond);
     const pct = Math.round(crossPartitionPct);
     const shape = shortQueryShape(worst.text);
     const advisory: DerivedAdvisory = {
-        id: `CrossPartitionQuery/${containerKey(input.databaseId, input.containerId)}`,
+        id: `CrossPartitionQuery/${scope}`,
         rule: 'CrossPartitionQuery',
         severity,
-        scope: containerKey(input.databaseId, input.containerId),
+        scope,
         title: l10n.t('Cross-partition query fan-out in {container}', { container: input.containerId }),
         rationale: clampRationale(
             l10n.t(
@@ -86,6 +118,7 @@ function evaluateCrossPartitionQuery(
             fanoutRuDescription(worst),
         evidence: {
             totalQueries,
+            crossQueries,
             containerPartitions,
             crossPartitionPct,
             crossQueriesPerSecond,
@@ -99,7 +132,7 @@ function evaluateCrossPartitionQuery(
             },
         ),
     };
-    return { rootCause: 'cross_partition', advisory };
+    return { rootCause: 'cross_partition', advisory, observation: measured };
 }
 
 export class CrossPartitionQueryDetector extends Detector {

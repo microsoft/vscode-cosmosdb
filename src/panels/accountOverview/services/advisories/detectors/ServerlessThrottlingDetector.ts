@@ -6,8 +6,10 @@
 import * as l10n from '@vscode/l10n';
 import { escapeAdvisoryText } from '../../../advisoryText';
 import { containerKey } from '../../shared';
+import { DAY, HOUR } from '../../units';
 import { Detector, type DetectorContext, type DetectorEvaluation } from '../core/Detector';
 import { clampRationale } from '../core/helpers';
+import { formatIncompleteThrottleHour, formatUtcRequestHour, summarizeRequestStatuses } from '../core/requestMetrics';
 import { DIAGNOSTIC_POLICY } from '../core/thresholds';
 import {
     type AdvisoryEvaluation,
@@ -18,7 +20,118 @@ import {
 
 const SERVERLESS_RU_PER_PARTITION = 5_000;
 
+function hourlyIncidents(
+    input: Extract<ServerlessThrottlingInput, { hours: unknown }>,
+): AdvisoryEvaluation<'ServerlessThrottling'>[] {
+    const policy = DIAGNOSTIC_POLICY.serverlessThrottling;
+    const scope = containerKey(input.databaseId, input.containerId);
+    const end = Math.floor(input.observationEnd / HOUR) * HOUR;
+    const hours = input.hours
+        .map(({ hourStart, counts, incomplete }) => {
+            const { totalRequests, totalThrottled } = summarizeRequestStatuses(counts);
+            const rate = totalRequests > 0 ? (100 * totalThrottled) / totalRequests : 0;
+            const verified = !incomplete && Number.isSafeInteger(totalRequests);
+            const material =
+                verified &&
+                hourStart < end &&
+                totalRequests >= policy.minRequests &&
+                rate >= policy.throttleRatePercent;
+            return { hourStart, totalRequests, totalThrottled, rate, verified, material };
+        })
+        .sort((a, b) => a.hourStart - b.hourStart);
+    const material = hours.filter((hour) => hour.material);
+    const review =
+        material.some((hour, i) => hour.hourStart - (material[i - 1]?.hourStart ?? NaN) === HOUR) ||
+        new Set(material.map(({ hourStart }) => Math.floor(hourStart / DAY))).size >= 3;
+    const worst = material.reduce<(typeof material)[number] | undefined>(
+        (best, hour) =>
+            !best || hour.rate > best.rate || (hour.rate === best.rate && hour.totalThrottled > best.totalThrottled)
+                ? hour
+                : best,
+        undefined,
+    );
+    if (!hours.length) {
+        return [{ rootCause: 'insufficient_data' }];
+    }
+    return hours.map((hour) => {
+        if (hour.totalThrottled === 0) {
+            return { rootCause: hour.verified && hour.totalRequests > 0 ? 'not_throttling' : 'insufficient_data' };
+        }
+        if (!hour.verified) {
+            return {
+                rootCause: 'insufficient_data',
+                observation: {
+                    rule: 'ServerlessThrottling',
+                    scope,
+                    intervalStart: hour.hourStart,
+                    description: formatIncompleteThrottleHour(hour.hourStart, hour.totalThrottled),
+                },
+            };
+        }
+        const description =
+            l10n.t(
+                '{hour} UTC: {throttled} HTTP 429 responses out of {total} attempts ({rate}%). These are server responses, not application failures.',
+                {
+                    hour: formatUtcRequestHour(hour.hourStart),
+                    throttled: hour.totalThrottled,
+                    total: hour.totalRequests,
+                    rate: hour.rate.toFixed(2),
+                },
+            ) + (hour.hourStart >= end ? ' ' + l10n.t('This hour is still in progress.') : '');
+        return {
+            rootCause: 'serverless_throttling',
+            observations: { throttleRatePercent: hour.rate },
+            observation: { rule: 'ServerlessThrottling', scope, intervalStart: hour.hourStart, description },
+            advisory:
+                hour === worst
+                    ? {
+                          id: `ServerlessThrottling:${scope}`,
+                          rule: 'ServerlessThrottling',
+                          scope,
+                          severity:
+                              hour.rate >= policy.highThrottleRatePercent
+                                  ? 'High'
+                                  : hour.rate >= policy.mediumThrottleRatePercent
+                                    ? 'Medium'
+                                    : 'Low',
+                          title: l10n.t('Serverless throttling incident'),
+                          rationale: description,
+                          suggestedAction:
+                              l10n.t(
+                                  'Investigate the affected hour using SDK diagnostics, request bursts, and partition distribution. Serverless has no provisioned RU/s setting to raise.',
+                              ) +
+                              (review
+                                  ? ' ' +
+                                    l10n.t(
+                                        'If this traffic is representative, review account-level capacity options and current migration eligibility before choosing provisioned throughput.',
+                                    )
+                                  : ''),
+                          thresholdReference: l10n.t(
+                              'Completed UTC hour with at least 1,000 attempts: Low at 1%, Medium at 5%, High at 20% HTTP 429 responses',
+                          ),
+                          evidence: {
+                              hourStart: hour.hourStart,
+                              throttledRequests: hour.totalThrottled,
+                              totalRequests: hour.totalRequests,
+                              throttleRatePercent: hour.rate,
+                              capacityReview: review,
+                          },
+                          agentKitRule: review ? 'throughput-serverless' : null,
+                      }
+                    : undefined,
+        };
+    });
+}
+
 function evaluateServerlessThrottling(input: ServerlessThrottlingInput): AdvisoryEvaluation<'ServerlessThrottling'> {
+    if ('hours' in input) {
+        const incidents = hourlyIncidents(input);
+        return (
+            incidents.find((result) => result.advisory) ??
+            incidents.find((result) => result.observation) ??
+            incidents[0]
+        );
+    }
     if (input.totalRequests < DIAGNOSTIC_POLICY.serverlessThrottling.minRequests) {
         return { rootCause: 'insufficient_data' };
     }
@@ -77,7 +190,9 @@ export class ServerlessThrottlingDetector extends Detector {
     evaluate = (...args: Parameters<typeof evaluateServerlessThrottling>) =>
         evaluateServerlessThrottling(...args).advisory;
     protected evaluateInputs(ctx: DetectorContext): DetectorEvaluation[] {
-        return (ctx.inputs.serverlessThrottling ?? []).map((input) => this.evaluateResult(input));
+        return (ctx.inputs.serverlessThrottling ?? []).flatMap((input) =>
+            'hours' in input ? hourlyIncidents(input) : [this.evaluateResult(input)],
+        );
     }
 }
 

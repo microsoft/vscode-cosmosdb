@@ -39,6 +39,8 @@ export interface InventoryContainerRow {
     offerThroughputMode?: OfferThroughputMode;
     /** Container resource creation time from ARM `systemData.createdAt`, when available. */
     resourceCreatedAt?: string;
+    /** Latest possible creation time, from the container's ARM last-modified timestamp. */
+    resourceExistedAt?: string;
     /** Backing throughput-offer resource creation time, when distinct from the container. */
     offerCreatedAt?: string;
     partitionKeyPaths: string[];
@@ -168,6 +170,7 @@ export async function getSqlInventoryDetails(
             const containerId = container.resource?.id ?? container.name ?? '';
             const indexingPolicy = container.resource?.indexingPolicy;
             const containerCreatedAt = getSystemCreatedAt(container);
+            const containerExistedAt = getSqlResourceExistedAt(container);
 
             let throughputMode: ThroughputMode;
             let throughputRU: number | undefined;
@@ -212,7 +215,7 @@ export async function getSqlInventoryDetails(
                             throughputRU,
                             ...(container.resource?.rid && { ownerRid: container.resource.rid }),
                             resourceCreatedAt: containerCreatedAt,
-                            resourceExistedAt: getSqlResourceExistedAt(container),
+                            resourceExistedAt: containerExistedAt,
                             ...(hasMalformedCreationTime(container) && { malformedCreationTime: true as const }),
                         });
                     }
@@ -237,6 +240,7 @@ export async function getSqlInventoryDetails(
                 offerLevel,
                 offerThroughputMode,
                 resourceCreatedAt: containerCreatedAt,
+                ...(containerExistedAt !== undefined && { resourceExistedAt: containerExistedAt }),
                 offerCreatedAt,
                 partitionKeyPaths: container.resource?.partitionKey?.paths ?? [],
                 indexingMode: indexingPolicy?.indexingMode ?? 'consistent',

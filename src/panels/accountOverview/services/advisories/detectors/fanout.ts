@@ -33,6 +33,7 @@ export function fanoutStats(input: CrossPartitionInput, fanoutThreshold: number)
     );
     return {
         totalQueries,
+        crossQueries,
         containerPartitions,
         crossPartitionPct: totalQueries > 0 ? (100 * crossQueries) / totalQueries : 0,
         crossQueriesPerSecond: crossQueries / input.evaluationWindowSeconds,

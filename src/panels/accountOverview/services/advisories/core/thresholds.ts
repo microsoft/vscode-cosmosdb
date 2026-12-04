@@ -77,8 +77,7 @@ export const DIAGNOSTIC_POLICY = {
         peakToAvgRatio: 1.3,
     },
     idle: {
-        minResourceAgeDays: 7,
-        peakRuPerBucket: 50,
+        minResourceAgeDays: 30,
         observation: { windowMs: 30 * DAY, interval: 'PT5M', bucketMs: 5 * MINUTE } satisfies RangeConfig,
     },
     serverless: {
@@ -101,12 +100,6 @@ export const DIAGNOSTIC_POLICY = {
         } satisfies DiagnosticRange,
     },
     storageGrowth: {
-        horizonDays: 180,
-        minMaterialBytes: 1 * GIB,
-        minSlopeBytesPerDay: 0.1 * GIB,
-        minSamples: 2,
-        highDays: 30,
-        mediumDays: 90,
         observation: {
             timeRange: '7D',
             windowMs: 30 * DAY,
@@ -115,12 +108,9 @@ export const DIAGNOSTIC_POLICY = {
         } satisfies DiagnosticRange,
     },
     storageSkew: {
-        minResourceAgeDays: 1,
         balanceRatio: 0.7,
         minPartitions: 2,
         minBusiestBytes: 1 * GIB,
-        highBytes: 40 * GIB,
-        mediumBytes: 25 * GIB,
         observation: {
             timeRange: '7D',
             windowMs: 7 * DAY,
@@ -130,7 +120,6 @@ export const DIAGNOSTIC_POLICY = {
     },
     indexing: {
         usageRatio: 0.3,
-        mediumRatio: 1,
         observation: { windowMs: 6 * HOUR, interval: 'PT5M', bucketMs: 5 * MINUTE } satisfies RangeConfig,
     },
     partitionMerge: {
@@ -169,14 +158,10 @@ export const DIAGNOSTIC_POLICY = {
         victimThrottlePercent: 5,
         victimSharePercent: 20,
     },
-    expensiveConsistency: {
-        minStrongRegions: 1,
-        minBoundedStalenessRegions: 2,
-    },
     multiRegionWrite: {
         minWriteRegions: 2,
     },
-    // CODA's proposed DX-020/021/023 ranking policies, explicitly adopted for native advisories.
+    // DX-020 and DX-021 use the same completed-hour status series.
     accountRequests: {
         minRequests: 1000,
         observation: { windowMs: 7 * DAY, interval: 'PT1H', bucketMs: HOUR } satisfies RangeConfig,
@@ -185,14 +170,6 @@ export const DIAGNOSTIC_POLICY = {
         ratePercent: 1,
         mediumPercent: 5,
         highPercent: 10,
-    },
-    throttlingByOperation: {
-        ratePercent: 1,
-        mediumPercent: 5,
-        highPercent: 20,
-    },
-    reservedCapacity: {
-        minBaselineRu: 3000,
     },
 } as const;
 
@@ -205,10 +182,8 @@ export const DEFAULT_ADVISORY_THRESHOLDS: DerivedAdvisoryThresholds = {
     autoscaleMaxPercent: DIAGNOSTIC_POLICY.autoscaleCandidate.maxPercent,
     autoscaleAvgPercent: DIAGNOSTIC_POLICY.autoscaleCandidate.avgPercent,
     autoscalePeakToAvgRatio: DIAGNOSTIC_POLICY.autoscaleCandidate.peakToAvgRatio,
-    storageGrowthHorizonDays: DIAGNOSTIC_POLICY.storageGrowth.horizonDays,
     storageSkewBalanceRatio: DIAGNOSTIC_POLICY.storageSkew.balanceRatio,
     indexingUsageRatio: DIAGNOSTIC_POLICY.indexing.usageRatio,
-    idlePeakRuPerBucket: DIAGNOSTIC_POLICY.idle.peakRuPerBucket,
     autoscaleToManualAvgPercent: DIAGNOSTIC_POLICY.autoscaleToManual.avgPercent,
     autoscaleToManualPeakToAvgRatio: DIAGNOSTIC_POLICY.autoscaleToManual.peakToAvgRatio,
     serverlessSporadicRatio: DIAGNOSTIC_POLICY.serverless.sporadicRatio,

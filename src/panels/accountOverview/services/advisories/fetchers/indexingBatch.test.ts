@@ -48,7 +48,16 @@ it('projects only complete per-member series and preserves a measured zero', asy
     });
 
     expect(await getIndexingBatch(monitor, 'account', 'db', ["quoted'id", 'other'], now)).toEqual(
-        new Map([["quoted'id", { IndexUsage: 0 }]]),
+        new Map([
+            [
+                "quoted'id",
+                {
+                    IndexUsage: new Map(
+                        series("quoted'id", 0).data.map(({ timeStamp, maximum }) => [timeStamp.valueOf(), maximum]),
+                    ),
+                },
+            ],
+        ]),
     );
     expect(list).toHaveBeenCalledExactlyOnceWith(
         'account',

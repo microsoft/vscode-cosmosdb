@@ -7,6 +7,7 @@ import * as l10n from '@vscode/l10n';
 import { escapeAdvisoryText } from '../../../advisoryText';
 import { Detector, type DetectorContext, type DetectorEvaluation } from '../core/Detector';
 import { clampRationale, hasMinimumKnownResourceAge, offerScope } from '../core/helpers';
+import { evaluateHourlyCapacity } from '../core/hourlyPartitionPressure';
 import { DIAGNOSTIC_POLICY } from '../core/thresholds';
 import {
     type AdvisoryEvaluation,
@@ -225,6 +226,16 @@ export class UnderProvisioningDetector extends Detector {
         const t = ctx.thresholds;
 
         return ctx.inputs.partitions.map((partition) => {
+            if (partition.hourlyPressure) {
+                return evaluateHourlyCapacity(
+                    { ...partition, hourlyPressure: partition.hourlyPressure },
+                    {
+                        hot: t.partitionSaturationPercent,
+                        cool: t.partitionHeadroomPercent,
+                        throttled: t.throttleRatePercent,
+                    },
+                );
+            }
             const result = this.evaluateResult(
                 partition,
                 t.partitionSaturationPercent,

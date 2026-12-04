@@ -28,7 +28,6 @@ import {
     ServerlessThrottlingDetector,
     ShardKeyMisalignmentDetector,
     SharedThroughputStarvationDetector,
-    StorageGrowthRiskDetector,
     StorageSkewRiskDetector,
     UncontrolledIngestionDetector,
     UnderProvisioningDetector,
@@ -64,7 +63,6 @@ const evaluateServerlessCandidate = new ServerlessCandidateDetector().evaluate;
 const evaluateServerlessThrottling = new ServerlessThrottlingDetector().evaluate;
 const evaluateSharedThroughputStarvation = new SharedThroughputStarvationDetector().evaluate;
 const evaluateShardKeyMisalignment = new ShardKeyMisalignmentDetector().evaluate;
-const evaluateStorageGrowthRisk = new StorageGrowthRiskDetector().evaluate;
 const evaluateStorageSkewRisk = new StorageSkewRiskDetector().evaluate;
 const evaluateUncontrolledIngestion = new UncontrolledIngestionDetector().evaluate;
 const evaluateUnderProvisioning = new UnderProvisioningDetector().evaluate;
@@ -106,7 +104,8 @@ function idleInput(overrides: Partial<IdleContainerInput> = {}): IdleContainerIn
     return {
         databaseId: 'db',
         containerId: 'c',
-        peakRuPerBucket: 10,
+        peakRuPerBucket: 0,
+        completeZeroWindow: true,
         resourceAgeDays: 30,
         throughputMode: 'dedicated',
         provisionedRu: 1_000,
@@ -439,25 +438,23 @@ describe('CODA parity — DX-013 AutoscaleToManualCandidate (test_mode_switch.py
 describe('CODA parity — DX-004 IdleContainer (test_idle_container.py)', () => {
     it('active container is not idle (test_active_container_not_idle)', () => {
         expect(
-            evaluateIdleContainer(idleInput({ peakRuPerBucket: 5_000, provisionedRu: 5_000 }), 50, 10_000),
+            evaluateIdleContainer(idleInput({ peakRuPerBucket: 5_000, provisionedRu: 5_000 }), 10_000),
         ).toBeUndefined();
     });
 
     it('idle manual container recovers the whole reservation (test_idle_manual_recovers_full_provisioned)', () => {
-        const v = evaluateIdleContainer(idleInput({ peakRuPerBucket: 0, provisionedRu: 2_000 }), 50, 10_000);
+        const v = evaluateIdleContainer(idleInput({ peakRuPerBucket: 0, provisionedRu: 2_000 }), 10_000);
         expect(v?.rule).toBe('IdleContainer');
         expect(v?.rationale).toContain('2000 RU/s');
     });
 
-    it('idle at the floor is still flagged with savings (test_idle_at_floor_still_flagged_with_savings)', () => {
-        const v = evaluateIdleContainer(idleInput({ peakRuPerBucket: 4, provisionedRu: 400 }), 50, 10_000);
-        expect(v?.rule).toBe('IdleContainer');
+    it('does not present retirement or savings after even a small positive reading', () => {
+        expect(evaluateIdleContainer(idleInput({ peakRuPerBucket: 4, provisionedRu: 400 }), 10_000)).toBeUndefined();
     });
 
     it('idle autoscale recovers only the 10% idle floor (test_idle_autoscale_recovers_idle_floor)', () => {
         const v = evaluateIdleContainer(
             idleInput({ throughputMode: 'autoscale', provisionedRu: 10_000, peakRuPerBucket: 0 }),
-            50,
             100_000,
         );
         expect(v?.rationale).toContain('1000 RU/s');
@@ -465,19 +462,20 @@ describe('CODA parity — DX-004 IdleContainer (test_idle_container.py)', () => 
 
     it('severity is scope-relative: small→High, fleet→Low (test_severity_is_scope_relative)', () => {
         const sig = idleInput({ peakRuPerBucket: 0, provisionedRu: 5_000 });
-        expect(evaluateIdleContainer(sig, 50, 10_000)?.severity).toBe('High');
-        expect(evaluateIdleContainer(sig, 50, 1_000_000)?.severity).toBe('Low');
+        expect(evaluateIdleContainer(sig, 10_000)?.severity).toBe('High');
+        expect(evaluateIdleContainer(sig, 1_000_000)?.severity).toBe('Low');
     });
 
     it('a monthly batch spike is active, not idle (test_monthly_batch_spike_not_flagged_idle)', () => {
         expect(
-            evaluateIdleContainer(idleInput({ peakRuPerBucket: 1_764, provisionedRu: 2_000 }), 50, 10_000),
+            evaluateIdleContainer(idleInput({ peakRuPerBucket: 1_764, provisionedRu: 2_000 }), 10_000),
         ).toBeUndefined();
     });
 
-    it('idle-peak threshold boundary: at→idle, above→active (test_idle_threshold_boundary)', () => {
-        expect(evaluateIdleContainer(idleInput({ peakRuPerBucket: 50 }), 50, 10_000)).toBeDefined();
-        expect(evaluateIdleContainer(idleInput({ peakRuPerBucket: 51 }), 50, 10_000)).toBeUndefined();
+    it('requires complete zero evidence and rejects fractional RU usage', () => {
+        expect(evaluateIdleContainer(idleInput(), 10_000)).toBeDefined();
+        expect(evaluateIdleContainer(idleInput({ completeZeroWindow: false }), 10_000)).toBeUndefined();
+        expect(evaluateIdleContainer(idleInput({ peakRuPerBucket: 0.001 }), 10_000)).toBeUndefined();
     });
 });
 
@@ -571,40 +569,6 @@ describe('CODA parity — DX-014 ServerlessCandidate (test_serverless_candidate.
 });
 
 // -------------------------------------------------------------------------------------------------
-// DX-017 StorageGrowthRisk — parity with coda/tests/test_storage_growth.py
-// -------------------------------------------------------------------------------------------------
-
-describe('CODA parity — DX-017 StorageGrowthRisk (test_storage_growth.py)', () => {
-    it('fast growth to the ceiling is High (test_fast_growth_to_limit_is_high)', () => {
-        const v = evaluateStorageGrowthRisk(storageContainer([storageSeries('0', [41, 42, 43, 44])]), 180);
-        expect(v?.rule).toBe('StorageGrowthRisk');
-        expect(v?.severity).toBe('High');
-    });
-
-    it('a medium horizon grades Medium (test_medium_horizon)', () => {
-        const v = evaluateStorageGrowthRisk(storageContainer([storageSeries('0', [28.5, 29, 29.5, 30])]), 180);
-        expect(v?.severity).toBe('Medium');
-    });
-
-    it('slow growth below the rate floor is stable (test_slow_growth_stable)', () => {
-        expect(
-            evaluateStorageGrowthRisk(storageContainer([storageSeries('0', [45, 45, 45, 45])]), 180),
-        ).toBeUndefined();
-    });
-
-    it('a too-small partition is not flagged (test_too_small_partition)', () => {
-        expect(
-            evaluateStorageGrowthRisk(storageContainer([storageSeries('0', [0.1, 0.2, 0.3, 0.5])]), 180),
-        ).toBeUndefined();
-    });
-
-    it('a full but flat partition is still High (current CODA urgent-case behavior)', () => {
-        const v = evaluateStorageGrowthRisk(storageContainer([storageSeries('0', [51])]), 180);
-        expect(v?.severity).toBe('High');
-    });
-});
-
-// -------------------------------------------------------------------------------------------------
 // DX-015 StorageSkewRisk — parity with coda/tests/test_storage_skew.py
 // -------------------------------------------------------------------------------------------------
 
@@ -622,29 +586,24 @@ describe('CODA parity — DX-015 StorageSkewRisk (test_storage_skew.py)', () => 
         expect(new StorageSkewRiskDetector().evaluateResult(input, 0.7).rootCause).toBe(rootCause);
     });
 
-    it('imbalanced but small is a Low early warning (test_imbalanced_small_is_low_early_warning)', () => {
-        const v = evaluateStorageSkewRisk(storageContainer([storageSeries('0', [2]), storageSeries('1', [0.2])]), 0.7);
-        expect(v?.rule).toBe('StorageSkewRisk');
-        expect(v?.severity).toBe('Low');
+    it.each([2, 30, 45])('physical skew with a %s GiB partition is not a logical-key finding', (size) => {
+        const v = new StorageSkewRiskDetector().evaluateResult(
+            storageContainer([storageSeries('0', [size]), storageSeries('1', [0.2])]),
+            0.7,
+        );
+        expect(v.rootCause).toBe('storage_skew');
+        expect(v.observation?.description).toContain('does not identify a logical partition key');
+        expect(v.advisory).toBeUndefined();
     });
 
-    it('imbalanced mid-size is Medium (test_imbalanced_mid_is_medium)', () => {
-        const v = evaluateStorageSkewRisk(storageContainer([storageSeries('0', [30]), storageSeries('1', [5])]), 0.7);
-        expect(v?.severity).toBe('Medium');
-    });
-
-    it('imbalanced near the ceiling is High (test_imbalanced_near_ceiling_is_high)', () => {
-        const v = evaluateStorageSkewRisk(storageContainer([storageSeries('0', [45]), storageSeries('1', [5])]), 0.7);
-        expect(v?.severity).toBe('High');
-    });
-
-    it('high partition count with one large partition fires High (test_high_count_skew_fires)', () => {
+    it('high partition count with one large partition remains ungraded', () => {
         const partitions = [
             storageSeries('big', [40]),
             ...[1, 2, 3, 4, 5, 6, 7].map((i) => storageSeries(`p${i}`, [1])),
         ];
-        const v = evaluateStorageSkewRisk(storageContainer(partitions), 0.7);
-        expect(v?.severity).toBe('High');
+        const v = new StorageSkewRiskDetector().evaluateResult(storageContainer(partitions), 0.7);
+        expect(v.rootCause).toBe('storage_skew');
+        expect(v.advisory).toBeUndefined();
     });
 
     it('a balanced large split is uniform — no finding (test_balanced_large_is_uniform_no_finding)', () => {
@@ -669,12 +628,13 @@ describe('CODA parity — DX-015 StorageSkewRisk (test_storage_skew.py)', () => 
         ).toBeUndefined();
     });
 
-    it('uses the peak size per partition rather than the latest snapshot', () => {
-        const v = evaluateStorageSkewRisk(
+    it('retains a skewed hour before a balanced snapshot', () => {
+        const v = new StorageSkewRiskDetector().evaluateResult(
             storageContainer([storageSeries('0', [40, 10]), storageSeries('1', [10, 10])]),
             0.7,
         );
-        expect(v?.severity).toBe('High');
+        expect(v.observation?.description).toContain('10 GiB and 40 GiB');
+        expect(v.advisory).toBeUndefined();
     });
 });
 
@@ -700,10 +660,10 @@ describe('CODA parity — DX-016 ExpensiveConsistency (test_consistency.py)', ()
         expect(v?.severity).toBe('Low');
     });
 
-    it('Strong on a known single region is Medium', () => {
+    it('Strong on a known single region is High', () => {
         expect(
             evaluateExpensiveConsistency(accountConfig({ consistencyLevel: 'Strong', regionCount: 1 })),
-        ).toMatchObject({ severity: 'Medium' });
+        ).toMatchObject({ severity: 'High' });
     });
 
     it('an enum-style level is normalised (test_enum_style_value_normalized)', () => {
@@ -737,11 +697,12 @@ describe('CODA parity — DX-008 MultiRegionWriteAntipattern (test_multi_region_
         ).toBeUndefined();
     });
 
-    it('non-production with ≥ 2 write regions is Medium (test_nonprod_multi_region_writes_two_regions_is_medium)', () => {
-        const v = evaluateMultiRegionWrites(
+    it('non-production with ≥ 2 write regions gets an ungraded review', () => {
+        const v = new MultiRegionWriteAntipatternDetector().evaluateResult(
             accountConfig({ accountName: 'payments-test', multiRegionWritesEnabled: true, writeRegionCount: 2 }),
         );
-        expect(v?.severity).toBe('Medium');
+        expect(v.advisory).toBeUndefined();
+        expect(v.observation?.description).toMatch(/review multi-region writes with the owner/i);
     });
 
     it('single write region is a Low tripwire (test_nonprod_multi_region_writes_single_region_is_low_tripwire)', () => {
@@ -818,7 +779,7 @@ describe('CODA parity — DX-008 MultiRegionWriteAntipattern (test_multi_region_
     });
 
     it('a QA tag marks the account non-production (test_env_tag_qa_marks_non_prod)', () => {
-        const v = evaluateMultiRegionWrites(
+        const v = new MultiRegionWriteAntipatternDetector().evaluateResult(
             accountConfig({
                 accountName: 'platform',
                 multiRegionWritesEnabled: true,
@@ -826,11 +787,12 @@ describe('CODA parity — DX-008 MultiRegionWriteAntipattern (test_multi_region_
                 tags: { env: 'qa' },
             }),
         );
-        expect(v?.severity).toBe('Medium');
+        expect(v.rootCause).toBe('nonprod_multi_region_writes');
+        expect(v.advisory).toBeUndefined();
     });
 
     it('a non-prod subscription name classifies the account (test_is_non_production_via_subscription_name)', () => {
-        const v = evaluateMultiRegionWrites(
+        const v = new MultiRegionWriteAntipatternDetector().evaluateResult(
             accountConfig({
                 accountName: 'payments',
                 multiRegionWritesEnabled: true,
@@ -838,7 +800,8 @@ describe('CODA parity — DX-008 MultiRegionWriteAntipattern (test_multi_region_
                 subscriptionName: 'ACME-Dev-Sandbox',
             }),
         );
-        expect(v?.severity).toBe('Medium');
+        expect(v.rootCause).toBe('nonprod_multi_region_writes');
+        expect(v.advisory).toBeUndefined();
     });
 
     it('a prod name containing a non-prod substring is not a false positive (test_substring_false_positive_avoided)', () => {

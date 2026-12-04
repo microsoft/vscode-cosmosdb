@@ -46,6 +46,26 @@ function indexing(world: World, index: (number | undefined)[], data: (number | u
 
 export const additionalFixtures: readonly Binding[] = [
     context(
+        /^three days of container data storage showing (one import|three growing days|a missing middle hour|a flat middle day)$/,
+        (world, match) => {
+            const gib = 1024 ** 3;
+            world.storageHistory = Array.from({ length: 72 }, (_, i) => {
+                const day = Math.floor(i / 24);
+                const hour = i % 24;
+                if (match[1] === 'a missing middle hour' && i === 35) {
+                    return undefined;
+                }
+                if (match[1] === 'one import') {
+                    return (i < 12 ? 40 : 90) * gib;
+                }
+                if (match[1] === 'a flat middle day' && day === 1) {
+                    return 42 * gib;
+                }
+                return (40 + 2 * day + (hour === 23 ? 2 : 0)) * gib;
+            });
+        },
+    ),
+    context(
         /^a container with (\d+) queries that all fan out across (\d+) physical partitions in a (\S+) hour window$/,
         (world, match) => {
             queries(world, number(match[1]), number(match[1]), number(match[2]), number(match[3]));
@@ -157,6 +177,10 @@ export const additionalFixtures: readonly Binding[] = [
     context(/^writes consumed (\S+) of (\S+) RU$/, (world, match) => {
         world.writeRu = number(match[1]);
         world.totalRu = number(match[2]);
+        if (world.writeActivity) {
+            world.writeActivity.rows[0].ru = world.writeRu;
+            world.writeActivity.rows[1].ru = world.totalRu - world.writeRu;
+        }
     }),
     context(
         /^a manual container with (\d+) samples averaging (\S+) percent and peaking at (\S+) percent$/,
@@ -265,6 +289,10 @@ export const additionalFixtures: readonly Binding[] = [
     context(/^per-region provisioned autoscale is enabled$/, (world) => {
         world.account.perRegionPerPartitionAutoscaleEnabled = true;
     }),
+    context(/^an autoscale (container|database) offer and explicitly disabled dynamic scaling$/, (world) => {
+        world.inputs.hasVerifiedAutoscaleOffer = true;
+        world.account.perRegionPerPartitionAutoscaleEnabled = false;
+    }),
     context(/^an account provisioning (\S+) RU\/s$/, (world, match) => {
         world.inputs.scopeProvisionedRuTotal = number(match[1]);
     }),
@@ -313,6 +341,17 @@ export const additionalFixtures: readonly Binding[] = [
     context(/^a container with no partition count data$/, (world) => {
         world.merge = { ...scope, actualPartitions: 0 };
     }),
+    context(
+        /^four physical partitions and (no storage samples|a zero-byte measurement) on a 1000 RU\/s container$/,
+        (world, match) => {
+            world.merge = {
+                ...scope,
+                actualPartitions: 4,
+                provisionedRu: 1000,
+                dataUsageBytes: match[1] === 'a zero-byte measurement' ? 0 : undefined,
+            };
+        },
+    ),
     context(/^a container whose partitions hold (.+) GiB$/, (world, match) => {
         world.storage = {
             ...scope,

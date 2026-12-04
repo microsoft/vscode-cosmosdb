@@ -132,7 +132,7 @@ async function collectForAccount(metadata: AdvisoryAccountMetadata): Promise<Der
         const metricSource = {
             available: false,
             failures: [
-                ...configurationFailures(accountConfig),
+                ...configurationFailures(accountConfig, undefined, reason),
                 ...DETECTORS.filter(
                     ({ rule }) =>
                         !CONFIGURATION_ONLY_RULES.includes(rule) &&
@@ -149,6 +149,7 @@ async function collectForAccount(metadata: AdvisoryAccountMetadata): Promise<Der
         return {
             available: true,
             advisories: analysis.advisories,
+            ...(analysis.observations && { observations: analysis.observations }),
             metricSource,
             logSource,
             detectorCoverage: completeDetectorCoverage(analysis.detectorCoverage, {
@@ -218,6 +219,7 @@ async function collectForAccount(metadata: AdvisoryAccountMetadata): Promise<Der
                 zoneRedundantRegionCount: locations.every((location) => typeof location.isZoneRedundant === 'boolean')
                     ? locations.filter((location) => location.isZoneRedundant).length
                     : undefined,
+                zoneRedundancyByLocation: locations.map((location) => location.isZoneRedundant),
                 subscriptionId: metadata.subscription.subscriptionId,
                 resourceManagerEndpoint: metadata.subscription.environment.resourceManagerEndpointUrl,
                 ...backupLocations(account),

@@ -8,6 +8,7 @@ import { escapeAdvisoryText } from '../../../advisoryText';
 import { containerKey } from '../../shared';
 import { Detector, type DetectorContext, type DetectorEvaluation } from '../core/Detector';
 import { clampRationale } from '../core/helpers';
+import { evaluateIngestionIntervals } from '../core/intervalContention';
 import {
     type AdvisoryEvaluation,
     type DerivedAdvisory,
@@ -102,13 +103,17 @@ export class UncontrolledIngestionDetector extends Detector {
     protected evaluateInputs(ctx: DetectorContext): DetectorEvaluation[] {
         const t = ctx.thresholds;
 
-        return (ctx.inputs.ingestion ?? []).map((input) =>
-            this.evaluateResult(input, {
-                writeRuPctFloor: t.ingestionWriteRuPctFloor,
-                throttleRatePct: t.ingestionThrottleRatePct,
-                highPct: t.ingestionHighPct,
-                minRequests: t.ingestionMinRequests,
-            }),
+        return (ctx.inputs.ingestion ?? []).flatMap((input) =>
+            input.operationIntervals
+                ? evaluateIngestionIntervals(input)
+                : [
+                      this.evaluateResult(input, {
+                          writeRuPctFloor: t.ingestionWriteRuPctFloor,
+                          throttleRatePct: t.ingestionThrottleRatePct,
+                          highPct: t.ingestionHighPct,
+                          minRequests: t.ingestionMinRequests,
+                      }),
+                  ],
         );
     }
 }

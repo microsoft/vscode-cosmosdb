@@ -13,9 +13,12 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API } from '../../../../AzureDBExperiences';
 import { dims, GB, pagedItems, pdims } from '../testFixtures';
+import { HOUR } from '../units';
 import { collectDerivedAdvisories } from './collect';
+import { evaluateHourlySkew } from './core/hourlyPartitionPressure';
 import { DEFAULT_ADVISORY_THRESHOLDS, DIAGNOSTIC_POLICY } from './core/thresholds';
 import { getContainerIdlePeak } from './fetchers/metrics';
+import { getRegionalPartitionEvidence } from './fetchers/partitionEvidence';
 
 afterEach(() => {
     vi.restoreAllMocks();
@@ -66,9 +69,10 @@ function fixture(
         },
     );
 
+    const end = Math.floor(Date.now() / HOUR) * HOUR;
     const points = (field: 'maximum' | 'total' | 'count', value: number): MetricValue[] =>
         Array.from({ length: 24 }, (_, index) => ({
-            timeStamp: new Date(Date.UTC(2026, 0, 1, index)),
+            timeStamp: new Date(end - (24 - index) * HOUR),
             [field]: value,
         }));
     const response = (metric: string, timeseries: TimeSeriesElement[]): MetricsResponse => ({
@@ -82,9 +86,9 @@ function fixture(
         const collection = options?.filter?.match(/CollectionName eq '((?:''|[^'])*)'/)?.[1]?.replaceAll("''", "'");
         const regional = options?.filter?.includes("Region eq 'East US'");
         const regionalPoints = (value: number): MetricValue[] => {
-            const { bucketMs, windowMs } = DIAGNOSTIC_POLICY.partitionSaturation.observation;
-            const start = Date.parse(options?.timespan?.split('/')[0] ?? '');
-            return Array.from({ length: windowMs / bucketMs }, (_, index) => ({
+            const bucketMs = options?.interval === 'PT5M' ? HOUR / 12 : HOUR;
+            const [start, end] = (options?.timespan ?? '').split('/').map(Date.parse);
+            return Array.from({ length: Math.floor((end - start) / bucketMs) }, (_, index) => ({
                 timeStamp: new Date(start + index * bucketMs),
                 maximum: value,
             }));
@@ -99,6 +103,14 @@ function fixture(
             // Shared throughput has offer-level telemetry, not per-member utilization series.
             if (collection === 'shared-a' || collection === 'shared-b') {
                 return response(metric, []);
+            }
+            if (metric === 'NormalizedRUConsumption' && !regional) {
+                return response(metric, [
+                    {
+                        metadatavalues: dims('mixed-db', collection ?? ''),
+                        data: regionalPoints(collection === '' ? 15 : 100),
+                    },
+                ]);
             }
             const sharedValues = metric === 'AutoscaledRU' ? [200, 200] : [15, 10];
             const dedicatedValues = metric === 'AutoscaledRU' ? [5000, 5000] : [100, 100];
@@ -119,7 +131,21 @@ function fixture(
         if (metric === 'TotalRequestUnits') {
             const shared = activeShared ? 30 : 0;
             const total = collection === undefined ? 10000 + shared * 2 : collection === 'dedicated' ? 10000 : shared;
-            return response(metric, [{ data: points('total', total) }]);
+            if (options?.interval !== 'PT5M') {
+                return response(metric, [{ data: points('total', total) }]);
+            }
+            const start = Date.parse(options.timespan?.split('/')[0] ?? '');
+            return {
+                ...response(metric, [
+                    {
+                        data: Array.from({ length: 8640 }, (_, index) => ({
+                            timeStamp: new Date(start + index * 5 * 60 * 1000),
+                            total,
+                        })),
+                    },
+                ]),
+                interval: options.interval,
+            };
         }
         if (metric === 'TotalRequests') {
             if (options?.filter?.includes('OperationType')) {
@@ -170,6 +196,120 @@ function fixture(
 }
 
 describe('mixed shared and dedicated offer metric acquisition', () => {
+    it.each([
+        { fullHours: 0, severity: undefined },
+        { fullHours: 1, severity: undefined },
+        { fullHours: 2, severity: 'High' },
+    ])(
+        'reports skew with $fullHours full hours after creation at severity $severity',
+        async ({ fullHours, severity }) => {
+            const { monitorClient, list } = fixture('manual');
+            const firstFull = Date.parse('2026-12-01T10:00:00Z');
+            const creation = firstFull - HOUR / 2;
+            const now = fullHours === 0 ? creation + HOUR / 6 : firstFull + fullHours * HOUR;
+            const databaseId = 'mixed-db';
+            const containerId = 'dedicated';
+
+            list.mockImplementation(async (_resource, options) => {
+                const name = options?.metricnames ?? '';
+                const count = name === 'PhysicalPartitionCount';
+                const series = count
+                    ? [
+                          {
+                              metadatavalues: dims(databaseId, containerId),
+                              data: Array.from({ length: 48 }, (_, i) => ({
+                                  timeStamp: new Date(firstFull - 2 * HOUR + (i * HOUR) / 12),
+                                  maximum: 2,
+                              })),
+                          },
+                      ]
+                    : ['hot', 'cold'].map((id) => ({
+                          metadatavalues: pdims(databaseId, containerId, 'PhysicalPartitionId', id),
+                          data: [-2, -1, 0, 1].map((i) => ({
+                              timeStamp: new Date(firstFull + i * HOUR),
+                              maximum: id === 'hot' ? 99 : 20,
+                          })),
+                      }));
+                return {
+                    interval: options?.interval,
+                    timespan: '',
+                    value: [
+                        {
+                            id: 'template',
+                            type: 'Microsoft.Insights/metrics',
+                            name: { value: name },
+                            unit: 'Count',
+                            timeseries: series,
+                        },
+                    ],
+                };
+            });
+            const evidence = await getRegionalPartitionEvidence(
+                monitorClient,
+                'fixture',
+                'NormalizedRUConsumption',
+                DIAGNOSTIC_POLICY.partitionSaturation.observation,
+                { databaseId, containerId, createdAt: creation },
+                ['East US'],
+                now,
+                true,
+            );
+            const completeHours = Array.from({ length: fullHours }, (_, i) => firstFull + i * HOUR);
+            const interval = `2026-12-01T09:30:00.000Z/${new Date(now).toISOString()}`;
+            const result = evaluateHourlySkew(
+                {
+                    databaseId,
+                    containerId,
+                    regionalEvidence: evidence,
+                    hourlyPressure: {
+                        now,
+                        requests: [firstFull - HOUR, ...completeHours].map((hourStart) => ({
+                            hourStart,
+                            counts: { 200: 900, 429: 100 },
+                        })),
+                    },
+                    maxP99: 0,
+                    minP99: 0,
+                    partitionCount: 0,
+                    throughputMode: 'dedicated',
+                },
+                { hot: 90, cool: 70, throttled: 1 },
+            );
+
+            expect(list.mock.calls.map(([, options]) => options?.timespan)).toEqual([interval, interval]);
+            expect(evidence.regions[0].histories.get('hot')).toEqual(
+                new Map([firstFull - HOUR, ...completeHours].map((hour) => [hour, 99])),
+            );
+            expect(evidence.regions[0].expectedByHour).toEqual(new Map(completeHours.map((hour) => [hour, 2])));
+            expect(result.observation).toMatchObject({ rule: 'HotPartitionRisk' });
+            expect(result.advisory?.severity).toBe(severity);
+        },
+    );
+    it('does not size a manual offer from multiple or wrong-grain utilization series', async () => {
+        const { collect, list } = fixture('manual', true);
+        const read = list.getMockImplementation()!;
+        list.mockImplementation(async (resource, options) => {
+            const response = await read(resource, options);
+            if (options?.metricnames !== 'NormalizedRUConsumption' || options.filter?.includes('Region')) {
+                return response;
+            }
+            if (options.filter?.includes("CollectionName eq ''")) {
+                const series = response.value[0].timeseries ?? [];
+                response.value[0].timeseries = [...series, ...series];
+            } else {
+                response.interval = 'PT5M';
+            }
+            return response;
+        });
+        const report = await collect();
+        expect(report.advisories.filter(({ rule }) => rule === 'OverProvisioning')).toEqual([]);
+        expect(report.metricSource.failures).toEqual(
+            expect.arrayContaining([
+                { rule: 'OverProvisioning', scope: 'mixed-db', reason: 'noData' },
+                { rule: 'OverProvisioning', scope: 'mixed-db/dedicated', reason: 'noData' },
+            ]),
+        );
+    });
     it.each(['young', 'unknown'] as const)(
         'does not use an old account or old members to pass a %s shared database age gate',
         async (age) => {
@@ -294,7 +434,7 @@ describe('mixed shared and dedicated offer metric acquisition', () => {
     it.each([
         { indexes: [0, 1], matching: true, peak: 40 },
         { indexes: [0, 1], matching: false, peak: 80 },
-        { indexes: [1, 2], matching: true, peak: undefined },
+        { indexes: [1, 2], matching: true, peak: 40 },
     ])('only sums complete aligned member buckets: %j', async ({ indexes, matching, peak }) => {
         const { monitorClient, list } = fixture('manual');
         list.mockImplementation(async (_resource, options) => ({
@@ -317,7 +457,7 @@ describe('mixed shared and dedicated offer metric acquisition', () => {
             ],
         }));
         expect(
-            await getContainerIdlePeak(monitorClient, 'fixture', 'mixed-db', undefined, undefined, [
+            await getContainerIdlePeak(monitorClient, 'fixture', 'mixed-db', undefined, Date.UTC(2026, 0, 2), [
                 'shared-a',
                 'shared-b',
                 'shared-a',

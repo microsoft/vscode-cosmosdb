@@ -7,6 +7,7 @@ import * as l10n from '@vscode/l10n';
 import { escapeAdvisoryText } from '../../../advisoryText';
 import { Detector, type DetectorContext, type DetectorEvaluation } from '../core/Detector';
 import { clampRationale, finiteNumbers, hasMinimumKnownResourceAge, mean, offerScope } from '../core/helpers';
+import { evaluateModeComparison } from '../core/modeComparison';
 import { DIAGNOSTIC_POLICY } from '../core/thresholds';
 import {
     type AdvisoryEvaluation,
@@ -129,7 +130,6 @@ function evaluateManualThroughput(
 export class AutoscaleCandidateDetector extends Detector {
     readonly rule = 'AutoscaleCandidate' as const;
     protected readonly notApplicableRootCauses = ['not_applicable'];
-    readonly supersedes = ['OverProvisioning'] as const;
     evaluate = evaluateAutoscaleCandidate;
     evaluateResult = evaluateManualThroughput;
     protected evaluateInputs(ctx: DetectorContext): DetectorEvaluation[] {
@@ -140,7 +140,17 @@ export class AutoscaleCandidateDetector extends Detector {
             peakToAvgRatio: thresholds.autoscalePeakToAvgRatio,
         };
         if (inputs.manualThroughput !== undefined) {
-            return inputs.manualThroughput.map((input) => this.evaluateResult(input, dutyCycle));
+            return inputs.manualThroughput.map((input) =>
+                input.modeComparison
+                    ? evaluateModeComparison(
+                          { ...input, modeComparison: input.modeComparison },
+                          input.provisionedRu,
+                          true,
+                      )
+                    : input.hourlyHistory
+                      ? { rootCause: 'not_applicable' }
+                      : this.evaluateResult(input, dutyCycle),
+            );
         }
         const advisory = this.evaluate(
             inputs.weeklyPeakPercent ??

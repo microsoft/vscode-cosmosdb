@@ -84,37 +84,49 @@ export function classifyPaidContinuousBackup(config: AccountConfigInput | undefi
     };
 }
 
-export function classifyPerRegionAutoscale(config: AccountConfigInput | undefined): {
+export function classifyPerRegionAutoscale(
+    config: AccountConfigInput | undefined,
+    hasVerifiedAutoscaleOffer?: boolean,
+): {
     rootCause: AdvisoryEvaluation<'PerRegionAutoscaleCandidate'>['rootCause'];
     hasRequiredInputs: boolean;
 } {
     if (config?.isServerless === true) {
         return { rootCause: 'serverless', hasRequiredInputs: true };
     }
-    const validRegions = config !== undefined && Number.isInteger(config.regionCount) && config.regionCount >= 1;
-    if (config?.isServerless !== false || !validRegions) {
-        return { rootCause: 'unknown', hasRequiredInputs: validRegions && config.regionCount === 1 };
-    }
-    if (config.regionCount < 2) {
-        return { rootCause: 'single_region', hasRequiredInputs: true };
-    }
-    if (config.perRegionPerPartitionAutoscaleEnabled === true) {
+    if (config?.perRegionPerPartitionAutoscaleEnabled === true) {
         return { rootCause: 'already_enabled', hasRequiredInputs: true };
     }
-    if (config.perRegionPerPartitionAutoscaleEnabled !== false) {
+    if (config?.isServerless === false && hasVerifiedAutoscaleOffer === false) {
+        return { rootCause: 'no_autoscale_offers', hasRequiredInputs: true };
+    }
+    if (config?.isServerless !== false || config.perRegionPerPartitionAutoscaleEnabled !== false) {
+        return { rootCause: 'unknown', hasRequiredInputs: false };
+    }
+    if (hasVerifiedAutoscaleOffer !== true) {
         return { rootCause: 'unknown', hasRequiredInputs: false };
     }
     return { rootCause: 'prpa_candidate', hasRequiredInputs: true };
 }
 
 /** Configuration-only checks can still report missing inputs when workload collection is unavailable. */
-export function configurationFailures(config: AccountConfigInput | undefined): MetricSourceStatus['failures'] {
+export function configurationFailures(
+    config: AccountConfigInput | undefined,
+    hasVerifiedAutoscaleOffer?: boolean,
+    inventoryFailureReason?: MetricSourceStatus['failures'][number]['reason'],
+): MetricSourceStatus['failures'] {
     const failures: MetricSourceStatus['failures'] = [];
     if (!classifyPaidContinuousBackup(config).hasRequiredInputs) {
         failures.push({ rule: 'PaidContinuousBackup', reason: 'noData' });
     }
-    if (!classifyPerRegionAutoscale(config).hasRequiredInputs) {
-        failures.push({ rule: 'PerRegionAutoscaleCandidate', reason: 'noData' });
+    if (!classifyPerRegionAutoscale(config, hasVerifiedAutoscaleOffer).hasRequiredInputs) {
+        failures.push({
+            rule: 'PerRegionAutoscaleCandidate',
+            reason:
+                config?.perRegionPerPartitionAutoscaleEnabled === false && hasVerifiedAutoscaleOffer === undefined
+                    ? (inventoryFailureReason ?? 'noData')
+                    : 'noData',
+        });
     }
     return failures;
 }

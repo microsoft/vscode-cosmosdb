@@ -16,6 +16,7 @@ export type LogsOperation =
     | 'ingestionBurst'
     | 'ingestionUserAgent'
     | 'sharedThroughput'
+    | 'logicalStorage'
     | 'client';
 
 export const LOGS_FAILURE_KINDS = [

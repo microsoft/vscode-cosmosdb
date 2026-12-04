@@ -166,10 +166,10 @@ markers, unique row/pattern IDs, and resolvable source tables. Read/write IDs us
 pattern or an exact `No observed application access: <inventory table name>` note.
 
 Discovery summary sections: `Source Overview`, `Read Patterns`, `Write Patterns`,
-`Relational Semantics`, `Warnings`. Its manifest requires `sdkCompatibility` from
-[sdk-compatibility.md](./sdk-compatibility.md) for every declared application language.
-The following excerpt illustrates its source and access-pattern fields; add the
-validated SDK report to the same manifest before completing discovery:
+`Source Semantics` (`Relational Semantics` for v1), `Warnings`. With application code, the manifest requires
+[validated `sdkCompatibility`](./sdk-compatibility.md) for every declared application language. With
+`applicationAnalysis.codebaseAvailable: false`, no SDK report is required; do not invent a language or classification.
+The excerpt below illustrates the source and access-pattern fields of a legacy application-backed manifest.
 
 For version-2 inventories use `Source Semantics`, `datasets` instead of `tables`,
 stable dataset IDs, and `fromDataset`/`toDataset` for assessment edges. Per-domain headings
@@ -196,8 +196,10 @@ use `Datasets`. Legacy spellings below remain accepted only with their original 
 }
 ```
 
-Evidence is `code`, `observed`, `schema-inferred`, or `query-only`. Unknown TPS is
-`null`, not zero. Code evidence requires existing workspace-relative source files.
+Pattern evidence is `code`, `observed`, `schema-inferred`, `query-only`, or `user-declared`. For `user-declared`,
+include a non-empty `declaration` with the engineer's workload statement. A declared requirement is not observed traffic;
+an unconfirmed candidate is `schema-inferred`. Unknown TPS is `null`, not zero.
+Code evidence requires existing workspace-relative source files.
 Tables must be covered by patterns or an explicit no-access disposition, never both.
 The sample path above is illustrative; use only real source files.
 

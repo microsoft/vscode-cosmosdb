@@ -64,11 +64,11 @@ evidence, not to rewrite authoritative inputs.
 6. Identify read and write operations, joins, filters, ordering, result size,
    pagination, transaction boundaries, batch behavior, latency, frequency, and
    code references.
-7. Preserve distinctions among observed, code-evidenced, query-only,
+7. Preserve distinctions among observed, code-evidenced, query-only, user-declared,
    schema-inferred, and estimated information.
 8. Resolve best-practice concepts needed to recognize evidence that later design
    phases require. Do not make the target container or partition design here.
-9. Evaluate every language in the authoritative application details using
+9. When a codebase is available, evaluate every language in the authoritative application details using
    [sdk-compatibility.md](../contracts/sdk-compatibility.md) and the bundled compatibility checker.
 10. Write the report and verify that every selected dataset is covered.
 
@@ -102,7 +102,7 @@ Write `phases/1-discovery/discovery-report.md` and `discovery-manifest.json` wit
   length, precision/scale, checks), unique constraints, cascades, transactions,
   triggers, defaults, computed values, and sequences.
 - Unresolved assumptions and `TODO: verify` items from inferred DDL.
-- The deterministic `sdkCompatibility` result and actionable warnings for preview,
+- When a codebase is available, the deterministic `sdkCompatibility` result and actionable warnings for preview,
   runtime-interoperable, or unsupported classifications.
 - Applied best-practice rule identifiers and concept coverage.
 

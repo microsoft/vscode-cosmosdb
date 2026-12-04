@@ -30,7 +30,8 @@ no source connector, engine registry, editor API, MCP server or executable hook 
    A memory-only request does not initialize or execute phases. For phase work, use the routes below:
    read applicable sections (including their subheadings and prerequisites), not every linked file.
    Locate headings with file search and read ranges when available.
-3. Determine intent before writes. Validation-only means no writes. Review-and-fix is read-only until explicit repair approval;
+3. Determine intent before writes. Validation-only means no writes, even if asked to remember something in the same request.
+   Validate, say the note was not saved, and offer a separate memory-only request. Review-and-fix is read-only until explicit repair approval;
    start with [Review and Fix](./references/workflow/interaction-and-checkpoints.md#review-and-fix), not regeneration.
    `mode` is interactive when the host can receive answers in-run, otherwise autonomous with a disclosed fallback.
    Explicit regeneration forces reanalysis; otherwise autonomous reruns regenerate and interactive reruns offer

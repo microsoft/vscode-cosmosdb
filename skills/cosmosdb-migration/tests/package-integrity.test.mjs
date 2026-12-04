@@ -198,7 +198,8 @@ test('defines local advisory memory with automatic capture and explicit model pr
     assert.match(memory, /Use ordinary file tools, not a host-specific memory tool/u);
     assert.match(memory, /automatically retain important research findings/u);
     assert.match(memory, /Read before writing/u);
-    assert.match(memory, /do not write memory during read-only or validation-only tasks unless the user also requests it/u);
+    assert.match(skill, /Validation-only means no writes, even if asked to remember something in the same request/u);
+    assert.match(memory, /validate without writing, say it was not saved, and offer a separate\s+memory-only request/u);
     assert.match(memory, /Memory does not override supplied DDL, current user requirements/u);
     assert.match(memory, /memory-models\/<name>\.json/u);
     assert.match(memory, /do not regenerate it or reconstruct it from recollection/u);

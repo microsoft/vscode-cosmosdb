@@ -20,7 +20,11 @@ import {
     type DerivedObservation,
 } from '../panels/accountOverview/services/advisories/core/types';
 import { enrichAdvisoryCosts } from '../panels/accountOverview/services/advisories/costEstimates';
-import { readCostArmJson } from '../panels/accountOverview/services/advisories/fetchers/costManagement';
+import {
+    classifyCostFailure,
+    readCostArmJson,
+} from '../panels/accountOverview/services/advisories/fetchers/costManagement';
+import { compareServerlessPrices } from '../panels/accountOverview/services/advisories/fetchers/serverlessEconomics';
 import {
     COSMOSDB_ARM_API_VERSION,
     createCosmosDBManagementClient,
@@ -322,6 +326,43 @@ describe('modular ARM client factories', () => {
             expect(list).not.toHaveBeenCalled();
             await vi.advanceTimersByTimeAsync(3_600_000);
             expect(run.sendRequest).toHaveBeenCalledOnce();
+        });
+
+        it('cancels both Serverless price queries at the overall deadline during a quota retry wait', async () => {
+            const run = await probe({ [qpu]: '3600' });
+            const send = run.client.pipeline.sendRequest.bind(run.client.pipeline);
+            const start = Date.UTC(2026, 9, 13);
+            const end = Date.UTC(2026, 10, 12);
+            const onFailure = vi.fn(classifyCostFailure);
+
+            run.status.mockReset().mockReturnValue(429);
+            vi.spyOn(run.client.pipeline, 'sendRequest').mockImplementation((_http, request) =>
+                send({ sendRequest: run.sendRequest }, request),
+            );
+
+            const result = compareServerlessPrices(
+                run.client,
+                {
+                    subscriptionId: 'sub-1',
+                    resourceManagerEndpoint: 'https://management.azure.com',
+                    locationNames: ['East US'],
+                },
+                'account',
+                { start, end, observedRu: 0, measuredHours: 720, comparisonHours: 720, dailyRu: new Map() },
+            ).catch(onFailure);
+
+            await vi.advanceTimersByTimeAsync(19_999);
+            expect(run.sendRequest).toHaveBeenCalledTimes(2);
+            expect(onFailure).not.toHaveBeenCalled();
+            expect(run.sendRequest.mock.calls.map(([request]) => request.abortSignal?.aborted)).toEqual([false, false]);
+
+            await vi.advanceTimersByTimeAsync(1);
+            expect(onFailure).toHaveBeenCalledOnce();
+            expect(await result).toBe('timeout');
+            expect(run.sendRequest.mock.calls.map(([request]) => request.abortSignal?.aborted)).toEqual([true, true]);
+
+            await vi.advanceTimersByTimeAsync(3_600_000);
+            expect(run.sendRequest).toHaveBeenCalledTimes(2);
         });
 
         it('retries through the production Cost Management reader without changing its request or result', async () => {

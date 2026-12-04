@@ -20,6 +20,7 @@ import {
     MULTI_WRITE_METER,
     STANDARD_METER,
     throughputMeter,
+    withCostDeadline,
     type CostContext,
 } from './fetchers/costManagement';
 
@@ -83,21 +84,13 @@ interface CostEnrichmentParams {
 }
 
 /** One deadline includes all optional requests and SDK retry waits; cancellation never retries ahead of the server. */
-export async function enrichAdvisoryCosts(params: CostEnrichmentParams): Promise<CostSourceStatus | undefined> {
-    const deadline = new AbortController();
-    const timer = setTimeout(() => deadline.abort(), 20_000);
-    try {
-        const abortSignal = params.context?.abortSignal
-            ? AbortSignal.any([params.context.abortSignal, deadline.signal])
-            : deadline.signal;
-        return await collectAdvisoryCosts({
+export function enrichAdvisoryCosts(params: CostEnrichmentParams): Promise<CostSourceStatus | undefined> {
+    return withCostDeadline(params.context?.abortSignal, (abortSignal) =>
+        collectAdvisoryCosts({
             ...params,
             context: params.context && { ...params.context, abortSignal },
-        });
-    } finally {
-        deadline.abort();
-        clearTimeout(timer);
-    }
+        }),
+    );
 }
 
 /** Enrichment follows supersession. Independent read failures retain every qualitative/capacity finding. */

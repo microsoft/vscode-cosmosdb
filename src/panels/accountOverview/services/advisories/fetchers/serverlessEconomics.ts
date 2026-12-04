@@ -11,7 +11,7 @@ import { readMetrics } from '../../readDiagnostics';
 import { parseMonitorTimestamp, pickPointValue } from '../../shared';
 import { DAY, HOUR } from '../../units';
 import { type AccountConfigInput } from '../core/types';
-import { type CostContext, getDailyServerlessCosts } from './costManagement';
+import { type CostContext, getDailyServerlessCosts, withCostDeadline } from './costManagement';
 import { billingRegionKey } from './metrics';
 
 type Ineligible = 'not_applicable' | 'eligibility_unverified';
@@ -137,9 +137,12 @@ export async function compareServerlessPrices(
     consumption: Awaited<ReturnType<typeof readServerlessConsumption>>,
 ) {
     const { start, end, dailyRu } = consumption;
-    const dailyCosts = await getDailyServerlessCosts(client, context, resourceId, start, end);
+    const dailyCosts = await withCostDeadline(context.abortSignal, (abortSignal) =>
+        getDailyServerlessCosts(client, { ...context, abortSignal }, resourceId, start, end),
+    );
     let actual = 0;
     let alternative = 0;
+
     for (const [day, ru] of dailyRu) {
         const cost = dailyCosts.provisioned.get(day)!;
         const benchmark = dailyCosts.serverless.get(day)!;

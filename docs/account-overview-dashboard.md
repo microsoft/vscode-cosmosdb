@@ -252,6 +252,8 @@ not additive savings. A recommendation to retire the offer takes precedence over
 For compatible accounts, serverless evaluation compares measured consumption against daily billed throughput
 and matching regional rates over 30 complete UTC days. A favorable result prompts evaluation, not migration.
 Incomplete history or unavailable pricing leaves the economic check incomplete without hiding observed consumption.
+Both Serverless pricing queries share a 20-second deadline, including retry waits, so a pricing timeout does not
+block the rest of the report.
 Reservation coverage is also an ungraded observation: configured RU/s is not a measured billing baseline.
 Paid continuous backup on an inferred non-production account is a retention review, not a graded issue.
 An estimate requires a complete storage snapshot and matching retail prices; it represents storage cost, not savings.

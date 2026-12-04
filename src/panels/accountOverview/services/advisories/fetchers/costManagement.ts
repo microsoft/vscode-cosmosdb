@@ -36,6 +36,23 @@ export const STANDARD_METER = '100 RU/s';
 export const MULTI_WRITE_METER = '100 Multi-master RU/s';
 type ThroughputMeter = typeof STANDARD_METER | typeof MULTI_WRITE_METER;
 
+/** Bounds optional cost reads, including SDK retry waits, without shortening the server's retry delay. */
+export async function withCostDeadline<T>(
+    parentSignal: AbortSignal | undefined,
+    read: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+    const deadline = new AbortController();
+    const signal = parentSignal ? AbortSignal.any([parentSignal, deadline.signal]) : deadline.signal;
+    const timer = setTimeout(() => deadline.abort(), 20_000);
+
+    try {
+        return await read(signal);
+    } finally {
+        clearTimeout(timer);
+        deadline.abort();
+    }
+}
+
 export function throughputMeter(context: CostContext): ThroughputMeter | undefined {
     const regionNames = context.locationNames.map((name) => name.trim().toLowerCase().replace(/\s+/g, ''));
     if (

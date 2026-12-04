@@ -46,8 +46,9 @@ queries, paid services, installs and network access. Other project edits remain 
 ## Phase Routes
 
 Load the requested phase; stop at its checkpoint. In unscoped runs load the next phase when reached.
-Consult [source contract](./references/contracts/source-inventory.md) sections for the inventory version, lineage,
-mapping examples or native semantics being produced or checked. Use [MongoDB](./references/sources/mongodb.md)
+For native evidence and inventory versions, use the [source inventory](./references/contracts/source-inventory.md).
+For target lineage or executable conversion examples, use [target mapping](./references/contracts/target-mapping.md).
+Use [MongoDB](./references/sources/mongodb.md)
 or [unfamiliar sources](./references/sources/unfamiliar.md) where applicable.
 
 - [`preflight`](./references/phases/preflight.md) — enumerate all pages of `--inputs source-evidence`, `volumetrics`

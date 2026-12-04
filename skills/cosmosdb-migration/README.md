@@ -7,7 +7,8 @@ target provisioning with sample data, and application code migration.
 Sources may be relational, document-oriented, or unfamiliar. A typed inventory preserves native
 identity, fields, coverage, provenance, and behavior obligations. DDL and SQLGlot are optional for
 unrelated evidence; even relational code inventories need no generated SQL. The destination remains
-NoSQL, never implicitly the source-compatible API. See the [common contract](./references/contracts/source-inventory.md),
+NoSQL, never implicitly the source-compatible API. See the [source inventory](./references/contracts/source-inventory.md),
+[target mapping](./references/contracts/target-mapping.md),
 [MongoDB guidance](./references/sources/mongodb.md), and [unfamiliar sources](./references/sources/unfamiliar.md).
 Existing version-1 projects resume through validated in-memory normalization without rewriting
 artifacts, selections, or historical execution records.

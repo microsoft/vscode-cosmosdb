@@ -12,8 +12,8 @@ After authorized edits, regenerate the canonical model from the corrected domain
 In a read-only review, recommend these updates and regeneration without writing files.
 Summary prose or a manifest blocking issue alone does not correct the model's operation contract.
 
-Read [target lineage and ownership](../contracts/source-inventory.md#target-lineage-and-ownership) and
-[executable conversion evidence](../contracts/source-inventory.md#executable-conversion-evidence) for version-2
+Read [target lineage and ownership](../contracts/target-mapping.md#target-lineage-and-ownership) and
+[executable conversion evidence](../contracts/target-mapping.md#executable-conversion-evidence) for version-2
 identities, optional/null values, field and document examples, and behavior decisions.
 The relational examples below remain applicable to resumed legacy models and relational datasets;
 they are not requirements to fabricate tables, DDL, or foreign keys for other sources.
@@ -137,7 +137,7 @@ Map whole objects and arrays; their copied descendants count toward field covera
 literal field names, missing/null, array order, and nesting. Prefer compatible native string IDs over unnecessary
 re-encoding, and make native-value conversions consistent throughout subtrees. Identity and routing fields may need
 small adaptations, but avoid unrelated renaming or duplicate copies of every nested value.
-Require the [whole-document evidence](../contracts/source-inventory.md#document-preservation) contract.
+Require the [whole-document evidence](../contracts/target-mapping.md#document-preservation) contract.
 Only split, flatten, denormalize, or otherwise restructure when an evidenced Cosmos DB performance, reliability,
 cost, or service-limit benefit outweighs migration complexity. Record that benefit, alternatives, and tradeoffs.
 For a derived lookup that needs only selected fields, declare its target as `kind:"projection"` in
@@ -148,7 +148,7 @@ affect readers; a passing mapping example does not verify synchronization.
 In the handoff from model design to conversion evidence, distinguish each target's **ownership** from its
 **mapping mode**. Do not prescribe `preserve` for every authority. For each document dataset, check all its
 targets together and agree on the mode, field operations, and lossless representations using the
-[executable evidence contract](../contracts/source-inventory.md#document-preservation). Repair a conflicting
+[executable evidence contract](../contracts/target-mapping.md#document-preservation). Repair a conflicting
 evidence brief or summary rather than abandoning an approved routed lookup. A passing domain model check
 does not validate the manifest: replay the examples and validate the assembled conversion evidence.
 
@@ -371,7 +371,7 @@ source evidence, not storage forecasts. Record the approved `defaultTtl` consist
 a container. If a source document's root `ttl` is business data, preserve it under another name; map a root
 override only when intentional.
 
-To claim preservation, provide [executable evidence](../contracts/source-inventory.md) for every affected
+To claim preservation, provide [executable evidence](../contracts/target-mapping.md#behavior-decisions) for every affected
 target, including projections. For each target, replay a backfill and a subsequent update of the **same item ID
 and complete partition key** and show that both writes preserve the source deadline for that stage.
 For fixed deadlines, also document how backfill handles already-expired records.

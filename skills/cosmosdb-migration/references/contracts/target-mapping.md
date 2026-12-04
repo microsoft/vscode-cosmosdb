@@ -26,8 +26,9 @@ The target schema stays version 1; additions are defined in `schemas/cosmos-mode
   24-character hex from a canonical `$oid` wrapper or its hexadecimal representation. It does not stringify arbitrary
   BSON values. Direct encodings require one known native type; mixed or unknown types need an explicit type-preserving
   mapping. Whole-document checks compare direct IDs with the original source key, not just a transformed target copy.
-  `sourceKey` is `preserve` (also the omitted default) or `rename`. `rename` is limited to direct encodings of a
-  required, non-null root field on a standalone document entity. The original property is removed only after its value
+  `sourceKey` defaults to `preserve`. Use `rename` only if the engineer explicitly approves moving that key to `id`
+  without keeping the original property. A passing mapping check is not approval. `rename` is limited to direct encodings
+  of a required, non-null root field on a standalone document entity. The original property is removed only after its value
   is assigned to `id`; no separate natural-key attribute or field mapping is then required. Whole-document source/output
   examples prove that step. Relational and composite identities retain their separate-key requirements.
   A source field named `id` is handled the same way; an unrelated existing `id` must be explicitly remapped, not overwritten.

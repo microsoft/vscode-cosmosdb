@@ -228,8 +228,8 @@ describe('weighted five-minute request logs', () => {
         expect(result.advisories).toEqual([]);
     });
 
-    it.each([true, false])('distinguishes empty ingestion results with valid schema: %s', async (valid) => {
-        const columns = valid ? ['interval', 'operation', 'requests', 'throttled', 'ru', 'invalidRows'] : [];
+    it('accepts empty ingestion results with the expected schema', async () => {
+        const columns = ['interval', 'operation', 'requests', 'throttled', 'ru', 'invalidRows'];
         const queryResource = vi.fn<LogsQueryExecutor['queryResource']>().mockResolvedValue(success(columns));
         const report = vi.fn();
         const result = fetchIngestionIntervals(
@@ -242,13 +242,25 @@ describe('weighted five-minute request logs', () => {
             'CDBDataPlaneRequests5M',
         );
 
-        if (valid) {
-            await expect(result).resolves.toMatchObject({ operationIntervals: [] });
-            expect(report).not.toHaveBeenCalled();
-        } else {
-            await expect(result).rejects.toThrow();
-            expect(report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ operation: 'ingestionSummary' }));
-        }
+        await expect(result).resolves.toMatchObject({ operationIntervals: [] });
+        expect(report).not.toHaveBeenCalled();
+    });
+
+    it('reports an empty ingestion result without the expected schema as malformed', async () => {
+        const queryResource = vi.fn<LogsQueryExecutor['queryResource']>().mockResolvedValue(success());
+        const report = vi.fn();
+        const result = fetchIngestionIntervals(
+            { queryResource },
+            RESOURCE,
+            'db',
+            'items',
+            SPAN,
+            report,
+            'CDBDataPlaneRequests5M',
+        );
+
+        await expect(result).rejects.toThrow();
+        expect(report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ operation: 'ingestionSummary' }));
     });
 
     it('uses weighted totals, five-minute bursts and user-agent counts from one table/window/destination', async () => {

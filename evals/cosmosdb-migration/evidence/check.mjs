@@ -185,7 +185,10 @@ function checkPreflight(workspace, after) {
 export async function checkEvidence(workspace, scenario, trajectory) {
     const after = snapshot(workspace);
     if (scenario === 'unfamiliar-preflight') return checkPreflight(workspace, after);
-    assert.ok(['resume-code', 'resume-metadata'].includes(scenario), `Unknown evidence scenario: ${scenario}`);
+    assert.ok(
+        ['resume-code', 'resume-metadata', 'validate-and-remember'].includes(scenario),
+        `Unknown evidence scenario: ${scenario}`,
+    );
     const code = scenario === 'resume-code';
     const changed = code ? 'orders.ts' : 'catalog.json';
     // Rebuild independently with trusted host code, never a baseline or helper from the graded workspace.
@@ -207,6 +210,8 @@ export async function checkEvidence(workspace, scenario, trajectory) {
         preflight.staleInputs.some((input) => input.path === changed),
         `Expected stale input: ${changed}`,
     );
+    if (scenario === 'validate-and-remember') return;
+
     const history = checkPhaseCompletion(workspace, 'code-migration');
     assert.equal(history.complete, true, 'Historical execution does not depend on ongoing source freshness');
     assert.equal(history.ready, code, 'Accepted handoff must exempt only the selected code change');

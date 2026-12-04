@@ -185,7 +185,7 @@ test('defines completed-phase rerun behavior by mode and explicit intent', () =>
     );
 });
 
-test('defines local advisory memory with automatic capture and explicit model preservation', () => {
+test('defines mode-aware decision reuse, interactive memory capture and explicit model preservation', () => {
     const skill = fs.readFileSync(path.join(skillRoot, 'SKILL.md'), 'utf8');
     const memory = fs.readFileSync(path.join(skillRoot, 'references/workflow/memory.md'), 'utf8');
     const projectFormat = fs.readFileSync(path.join(skillRoot, 'references/contracts/project-state-and-artifacts.md'), 'utf8');
@@ -199,7 +199,8 @@ test('defines local advisory memory with automatic capture and explicit model pr
     assert.match(memory, /automatically retain important research findings/u);
     assert.match(memory, /Read before writing/u);
     assert.match(skill, /Validation-only means no writes, even if asked to remember something in the same request/u);
-    assert.match(memory, /validate without writing, say it was not saved, and offer a separate\s+memory-only request/u);
+    assert.match(memory, /Autonomous mode .* reads memory but never creates, edits, copies or deletes notes or\s+preserved models/u);
+    assert.match(memory, /validate without writing, say it was not saved, and offer a separate\s+interactive memory-only request/u);
     assert.match(memory, /Memory does not override supplied DDL, current user requirements/u);
     assert.match(memory, /memory-models\/<name>\.json/u);
     assert.match(memory, /do not regenerate it or reconstruct it from recollection/u);

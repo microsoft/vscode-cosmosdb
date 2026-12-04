@@ -1268,7 +1268,7 @@
   "No subscriptions found": "Nie znaleziono żadnych subskrypcji",
   "No sustained account-wide 429 rate above {percent}% for {duration} in the last {window}.": "Brak utrzymującego się wskaźnika odpowiedzi 429 dla całego konta powyżej {percent}% przez {duration} w ciągu ostatnich {window}.",
   "No telemetry available for this selection yet.": "Nie ma jeszcze dostępnych danych telemetrycznych dla tego wyboru.",
-  "No throughput reduction is available under this model. Validate the service minimum and workload needs; do not apply an unchanged target.": "No throughput reduction is available under this model. Validate the service minimum and workload needs; do not apply an unchanged target.",
+  "No throughput reduction is available under this model. Validate the service minimum and workload needs; do not apply an unchanged target.": "W tym modelu nie jest dostępna żadna redukcja przepływności. Zweryfikuj minimalne wymagania dotyczące usługi i obciążenia; Nie stosuj niezmienionego elementu docelowego.",
   "No total throughput limit": "Brak limitu całkowitej przepływności",
   "No usable billing rate or complete fresh storage and regional pricing evidence was available. Missing data is not zero cost.": "No usable billing rate or complete fresh storage and regional pricing evidence was available. Missing data is not zero cost.",
   "Non-throttling errors": "Non-throttling errors",

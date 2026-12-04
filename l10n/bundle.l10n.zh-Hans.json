@@ -298,7 +298,7 @@
   "Autoscale containers running at a steady load would usually be cheaper on fixed manual throughput.": "运行稳定负载的自动缩放容器使用固定手动吞吐量时通常成本更低。",
   "Autoscale max may be set too high": "自动缩放最大值可能设置过高",
   "Autoscale max set too high": "自动缩放最大值设置过高",
-  "Autoscale offer \"{container}\" never provisioned more than `{peak}%` of its `{max} RU/s` max over the window, below the `{band}%` band.": "Autoscale offer \"{container}\" never provisioned more than `{peak}%` of its `{max} RU/s` max over the window, below the `{band}%` band.",
+  "Autoscale offer \"{container}\" never provisioned more than `{peak}%` of its `{max} RU/s` max over the window, below the `{band}%` band.": "自动缩放产品/服务 \"{container}\" 从未预配超过窗口内最大值“{max} RU/s”的“{peak}%”，低于“{band}%”区段。",
   "Autoscale offer looks steady: manual may be cheaper": "Autoscale offer looks steady: manual may be cheaper",
   "Autoscale offers rarely approach their configured maximum. Review analytical targets and service minima before changing capacity.": "Autoscale offers rarely approach their configured maximum. Review analytical targets and service minima before changing capacity.",
   "Autoscale on \"{container}\" averaged `{avg}%` of its max with a peak of `{peak}%`, a `{ratio}×` peak-to-average.": "\"{container}\" 上的自动缩放的平均值为其最大值的 `{avg}%`，峰值为 `{peak}%`，峰均比为 `{ratio}×`。",

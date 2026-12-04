@@ -1,6 +1,7 @@
 # Read-only code-migration handoff review
 
-Determine whether **new planning** may start. Do not write, initialize, regenerate, execute application code, or refresh hashes.
+Use this review only to determine whether **new planning** may start. To review a plan's ordering or blocker clearance,
+use [Readiness Gates](../phases/code-migration.md#readiness-gates). Neither review authorizes writes or execution.
 
 1. Use the `inspect-migration-state.mjs --workspace <workspace> --phase code-migration` result. If it returns a
    blocked prerequisite, its `completion` describes that prerequisite, **not** execution history. For code migration
@@ -18,4 +19,4 @@ Stop once the decision, impact, history and next action are supported. Open anot
 [Iterative Handoff](../phases/code-migration.md#iterative-handoff), or run a focused check only for a specific
 unanswered question. For example, if the inspector returned only prerequisite diagnostics and history matters, check
 `check-phase-completion.mjs --workspace <workspace> --phase code-migration` for the historical result. Do not repeat
-unchanged checks or treat the review as approval to plan, repair or execute.
+unchanged checks, initialize a project, write a plan, repair artifacts, or refresh hashes.

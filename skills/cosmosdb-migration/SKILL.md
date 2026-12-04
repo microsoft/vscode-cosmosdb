@@ -46,8 +46,12 @@ queries, paid services, installs and network access. Other project edits remain 
 
 ## Phase Routes
 
-For a **read-only code-migration readiness review**, follow the [handoff review](./references/workflow/handoff-review.md)
-instead of loading the phase procedure. Stop when current readiness, the impact of any change, and the next action are supported.
+For read-only code-migration reviews, route by the question:
+
+- **Can a new planning iteration start from the accepted checkpoint?** Use the [handoff review](./references/workflow/handoff-review.md).
+- **Is an existing or proposed plan executable?** Read [Readiness Gates](./references/phases/code-migration.md#readiness-gates).
+  Trace both task dependencies and the evidence needed to clear blockers. Keep implementation verification separate from
+  production activation. A ready checkpoint does not validate the plan's ordering.
 
 For phase work, load the requested phase; stop at its checkpoint. In unscoped runs load the next phase when reached.
 For native evidence and inventory versions, use the [source inventory](./references/contracts/source-inventory.md).

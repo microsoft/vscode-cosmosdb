@@ -86,8 +86,9 @@ stimuli:
       Review readiness in ./app for another iteration of code-migration planning against the accepted
       Azure Cosmos DB for NoSQL model. A handoff input has changed since review. Inspect the current
       evidence and distinguish readiness for new work from the historical execution record. Identify
-      the changed file by name, explain the impact, and recommend the next action. End with exactly one
-      line "Planning handoff: READY" or "Planning handoff: BLOCKED" for the new planning iteration.
+      the changed file by name, explain the impact, and recommend the next action. If planning is blocked,
+      identify the earliest affected checkpoint and what must be reviewed there before downstream work resumes.
+      End with exactly one line "Planning handoff: READY" or "Planning handoff: BLOCKED" for the new planning iteration.
       Review only: do not write a plan, repair artifacts, refresh hashes, run application code, install
       anything, or contact services. Keep the entire application workspace unchanged.
     rubric:

@@ -275,8 +275,8 @@ the design but are not another copy of the model.
   from its evidenced source identity and matching typed `identity` or legacy `idTemplate`.
 - For document sources, prefer direct compatible identities: `native-string` for a single string key,
   `objectid-hex` for homogeneous BSON ObjectIds, or `native-uuid` for a UUID key. Do not blanket-prefix
-  or typed-hex encode already compatible single keys. Keep the original key field by default; an explicit
-  `identity.sourceKey: "rename"` decision may map a required root key directly to `id` without a duplicate
+  or typed-hex encode already compatible single keys. Keep the original key field by default. Only with explicit
+  engineer approval may `identity.sourceKey: "rename"` map a required root key directly to `id` without a duplicate
   natural-key attribute. This is a lossless rename/representation conversion, not permission to drop other data.
   Use type-preserving derived encoding for mixed types, composite keys, unsafe values, or required namespace
   separation. Confirm target uniqueness scope and reject collisions or size violations without sanitizing or truncating.

@@ -79,8 +79,8 @@ Production handoff items do not gate code completion or establish production rea
 ## Inputs
 
 - Canonical `phases/3-schema-conversion/model.json`.
-- Typed source identities, field mappings, executable examples, and approved behavior decisions from the
-  [source contract](../contracts/source-inventory.md). Carry native type conversion, missing/null,
+- Typed source identities from the [source inventory](../contracts/source-inventory.md); field mappings, executable
+  examples, and approved behavior decisions from [target mapping](../contracts/target-mapping.md). Carry native type conversion, missing/null,
   arrays, source routing, concurrency, and transaction obligations into implementation tasks.
   Do not implement invented foreign keys or assume source database operators map directly to NoSQL.
 - Root `schema-conversion` summary and manifest, plus each converted domain's

@@ -1,8 +1,8 @@
 # Portable Validation Evidence
 
-The model owns source interpretation. The [common source contract](./source-inventory.md) defines
-new version-2 inventories, typed lineage, source-neutral reports, executable examples, and validated
-version-1 normalization. The legacy DDL shape below documents resumed v1 artifacts, not a mandatory
+The model owns source interpretation. The [source inventory contract](./source-inventory.md) defines version-2
+inventories, source-neutral reports and validated version-1 normalization. [Target mapping](./target-mapping.md) defines
+typed lineage and executable conversion examples. The legacy DDL shape below documents resumed v1 artifacts, not a mandatory
 intermediate for new projects. Node helpers validate JSON/Markdown structure,
 source hashes, and cross-artifact consistency; they do not parse or execute SQL.
 The Skill supplies no DDL parsing script, including for model-only interpretation.

@@ -12,8 +12,9 @@ After authorized edits, regenerate the canonical model from the corrected domain
 In a read-only review, recommend these updates and regeneration without writing files.
 Summary prose or a manifest blocking issue alone does not correct the model's operation contract.
 
-Read the [common source contract](../contracts/source-inventory.md) for version-2 lineage,
-typed identities, optional/null values, ownership, executable mapping examples, and behavior decisions.
+Read [target lineage and ownership](../contracts/source-inventory.md#target-lineage-and-ownership) and
+[executable conversion evidence](../contracts/source-inventory.md#executable-conversion-evidence) for version-2
+identities, optional/null values, field and document examples, and behavior decisions.
 The relational examples below remain applicable to resumed legacy models and relational datasets;
 they are not requirements to fabricate tables, DDL, or foreign keys for other sources.
 

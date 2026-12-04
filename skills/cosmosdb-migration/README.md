@@ -22,8 +22,8 @@ the migration complexity. Whole-document examples verify preservation, including
 individual field coverage is not a reason to flatten or duplicate the source document.
 
 This README is for people installing and using the skill. The agent's entry point
-is [SKILL.md](./SKILL.md); its linked references define the workflow. You do not need
-to repeat those procedures in your requests.
+is [SKILL.md](./SKILL.md). It routes each task to the applicable phase and contract sections;
+unrelated phases are not startup reading. You do not need to repeat those procedures in your requests.
 
 ## Requirements
 

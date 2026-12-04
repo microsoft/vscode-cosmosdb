@@ -337,6 +337,8 @@ This document-evidence requirement is a conversion-contract change. Existing ver
 it need renewed conversion review; do not infer preservation or manufacture examples from old outputs.
 Freshness records the document-mapping contract version. Version-1 relational evidence is unchanged.
 
+### Field mappings and identity examples
+
 `fieldMappings[]` has `{domain,container,entity,target,inputs,operation,examples,constant?}`.
 Inputs exactly match ordered attribute source references. Cover every non-id target attribute once.
 For a standalone item in a TTL-enabled container, every example that emits a root `ttl` must produce `-1`
@@ -396,6 +398,8 @@ and a separately converted projection of the same value.
 
 `identityExamples[]` has `{domain,container,entity,cases:[{item,id,sources?}]}`. Cover every standalone entity.
 The helper actually resolves each supplied item's identity and compares the expected ID.
+
+### Behavior decisions
 
 `behaviorDecisions[]` has `{semantic,action,rationale,implementation,approval?,examples?}`.
 Cover every selected dataset's semantic obligation. Action is `preserve | replace | waive`.

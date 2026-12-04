@@ -194,6 +194,8 @@ Also record `uniqueConstraints:[{name:string|null,columns}]`, `checks:[{name:str
 and `behaviors:[{kind,definition,semantic}]`. Directions are `ascending | descending`; semantic
 references an inventory obligation. Preserve included columns, filters, actions, nullability,
 collation, precision/scale, sequences, procedures, computed expressions, and triggers as native evidence.
+For an inferred foreign key, omit an unknown database delete or update action or use JSON `null` or `"UNKNOWN"`;
+record ORM behavior such as `ClientSetNull` and its rationale in separate fields, not in the database action field.
 
 Keep a length bound in the native type: for example, record SQL Server `varbinary(max)` as `varbinary(max)`,
 not just `varbinary`. If the ORM does not specify a separate `length` or `maxLength`, omit that facet or use

@@ -70,6 +70,7 @@ function evaluateAutoscaleToManualCandidate(
 
 export class AutoscaleToManualCandidateDetector extends Detector {
     readonly rule = 'AutoscaleToManualCandidate' as const;
+    protected readonly notApplicableRootCauses = ['not_applicable'];
     evaluateResult = evaluateAutoscaleToManualCandidate;
     evaluate = (...args: Parameters<typeof evaluateAutoscaleToManualCandidate>) =>
         evaluateAutoscaleToManualCandidate(...args).advisory;

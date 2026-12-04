@@ -507,6 +507,30 @@ describe('pure detector coverage', () => {
         expect(result.advisories).toEqual([]);
     });
 
+    it('does not count a measured shared autoscale offer as a completed mode comparison', () => {
+        const result = analyzeDerivedAdvisories(
+            {
+                ...emptyInputs,
+                autoscaleUtilizations: [
+                    {
+                        databaseId: 'db',
+                        configuredMaxRu: 4000,
+                        peakPercent: 100,
+                        avgPercent: 95,
+                        sampleCount: 1,
+                        hourlyHistory: throughputHistory(HOUR, [[0, 100]]),
+                    },
+                ],
+            },
+            DEFAULT_ADVISORY_THRESHOLDS,
+        );
+
+        expect(result.detectorCoverage.find(({ rule }) => rule === 'AutoscaleToManualCandidate')).toEqual(
+            entry('AutoscaleToManualCandidate', { status: 'notApplicable', notApplicableCount: 1 }),
+        );
+        expect(result.advisories.some(({ rule }) => rule === 'AutoscaleToManualCandidate')).toBe(false);
+    });
+
     it.each(['incomplete_history', 'pricing_unavailable', 'not_cheaper'] as const)(
         'preserves Serverless economics state %s without counting missing inputs as success',
         (state) => {
@@ -598,70 +622,88 @@ describe('pure detector coverage', () => {
         expect(result.advisories).toEqual([]);
     });
 
-    it.each(['incomplete', 'missing', 'duplicate', 'open', 'mixed', 'matched', 'complete'] as const)(
-        'reports shared throughput coverage separately from observed counts (%s intervals)',
-        (state) => {
-            const source = { containerId: 'a', requests: 500, throttledRequests: 10, ruConsumed: 250 };
-            const target = { containerId: 'b', requests: 500, throttledRequests: 10, ruConsumed: 250 };
-            const complete = { start: 0, complete: true, collections: [source, target] };
-            const missing = { start: 300_000, complete: true, collections: [source] };
-            const qualifying = {
-                ...complete,
-                collections: [
-                    { ...source, ruConsumed: 950 },
-                    { ...target, throttledRequests: 50, ruConsumed: 50 },
+    it.each([
+        'incomplete',
+        'missing',
+        'missingRU',
+        'duplicate',
+        'open',
+        'mixed',
+        'matched',
+        'complete',
+        'single',
+    ] as const)('reports shared throughput coverage separately from observed counts (%s intervals)', (state) => {
+        const source = { containerId: 'a', requests: 500, throttledRequests: 10, ruConsumed: 250 };
+        const target = { containerId: 'b', requests: 500, throttledRequests: 10, ruConsumed: 250 };
+        const complete = { start: 0, complete: true, collections: [source, target] };
+        const missing = { start: 300_000, complete: true, collections: [source] };
+        const qualifying = {
+            ...complete,
+            collections: [
+                { ...source, ruConsumed: 950 },
+                { ...target, throttledRequests: 50, ruConsumed: 50 },
+            ],
+        };
+        const intervals = {
+            incomplete: [{ ...complete, complete: false }],
+            missing: [missing],
+            missingRU: [{ ...complete, collections: [source, { ...target, ruConsumed: undefined }] }],
+            duplicate: [{ ...complete, collections: [source, source] }],
+            open: [{ ...complete, start: 600_000 }],
+            mixed: [complete, missing],
+            matched: [qualifying, { ...qualifying, start: 300_000 }, { ...missing, start: 600_000 }],
+            complete: [complete],
+            single: [missing],
+        };
+        const mixed = state === 'mixed' || state === 'matched';
+        const observed = {
+            incomplete: 20,
+            missing: 10,
+            missingRU: 20,
+            duplicate: 10,
+            open: 20,
+            mixed: 30,
+            matched: 130,
+            complete: 20,
+            single: 10,
+        };
+        const result = analyzeDerivedAdvisories(
+            {
+                ...emptyInputs,
+                sharedThroughput: [
+                    {
+                        databaseId: 'db',
+                        sharedRu: 1000,
+                        sharedContainerIds: state === 'single' ? ['a'] : ['a', 'b'],
+                        collections: [],
+                        observationEnd: state === 'matched' ? 900_000 : 600_000,
+                        trafficIntervals: intervals[state],
+                    },
                 ],
-            };
-            const intervals = {
-                incomplete: [{ ...complete, complete: false }],
-                missing: [missing],
-                duplicate: [{ ...complete, collections: [source, source] }],
-                open: [{ ...complete, start: 600_000 }],
-                mixed: [complete, missing],
-                matched: [qualifying, { ...qualifying, start: 300_000 }, { ...missing, start: 600_000 }],
-                complete: [complete],
-            };
-            const mixed = state === 'mixed' || state === 'matched';
-            const observed = {
-                incomplete: 20,
-                missing: 10,
-                duplicate: 20,
-                open: 20,
-                mixed: 30,
-                matched: 130,
-                complete: 20,
-            };
-            const result = analyzeDerivedAdvisories(
-                {
-                    ...emptyInputs,
-                    sharedThroughput: [
-                        {
-                            databaseId: 'db',
-                            sharedRu: 1000,
-                            sharedContainerIds: ['a', 'b'],
-                            collections: [],
-                            observationEnd: state === 'matched' ? 900_000 : 600_000,
-                            trafficIntervals: intervals[state],
-                        },
-                    ],
-                },
-                DEFAULT_ADVISORY_THRESHOLDS,
-            );
+            },
+            DEFAULT_ADVISORY_THRESHOLDS,
+        );
 
-            expect(result.detectorCoverage.find(({ rule }) => rule === 'SharedThroughputStarvation')).toEqual(
-                entry('SharedThroughputStarvation', {
-                    status: mixed ? 'partial' : state === 'complete' ? 'evaluated' : 'insufficientData',
-                    evaluatedCount: Number(mixed || state === 'complete'),
-                    matchedCount: Number(state === 'matched'),
-                    insufficientDataCount: Number(state !== 'complete'),
-                }),
-            );
-            expect(
-                result.observations?.find(({ rule }) => rule === 'SharedThroughputStarvation')?.description,
-            ).toContain(`${observed[state]} observed HTTP 429 responses`);
-            expect(result.advisories).toHaveLength(Number(state === 'matched'));
-        },
-    );
+        expect(result.detectorCoverage.find(({ rule }) => rule === 'SharedThroughputStarvation')).toEqual(
+            entry('SharedThroughputStarvation', {
+                status: mixed
+                    ? 'partial'
+                    : state === 'complete'
+                      ? 'evaluated'
+                      : state === 'single'
+                        ? 'notApplicable'
+                        : 'insufficientData',
+                evaluatedCount: Number(mixed || state === 'complete'),
+                matchedCount: Number(state === 'matched'),
+                notApplicableCount: Number(state === 'single'),
+                insufficientDataCount: Number(state !== 'complete' && state !== 'single'),
+            }),
+        );
+        expect(result.observations?.find(({ rule }) => rule === 'SharedThroughputStarvation')?.description).toContain(
+            `${observed[state]} observed HTTP 429 responses`,
+        );
+        expect(result.advisories).toHaveLength(Number(state === 'matched'));
+    });
 
     it.each([
         { rule: 'StorageSkewRisk', sizes: [[30], [30], []], status: 'evaluated', matches: 0 },

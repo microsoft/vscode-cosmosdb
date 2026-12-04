@@ -9,6 +9,7 @@ import { type DetectorEvaluation } from './Detector';
 import { offerScope } from './helpers';
 import { formatUtcRequestHour } from './requestMetrics';
 import {
+    type CollectionTrafficInput,
     type DerivedAdvisorySeverity,
     type DerivedObservation,
     type SharedThroughputInput,
@@ -131,12 +132,26 @@ export function evaluateSharedIntervals(
     const members = new Set(input.sharedContainerIds);
     const scope = input.databaseId;
     const intervals = (input.trafficIntervals ?? []).map(({ start, complete, collections }) => {
-        const rows = collections.filter(({ containerId }) => members.has(containerId));
-        const verified =
-            complete &&
-            rows.length === members.size &&
-            new Set(rows.map(({ containerId }) => containerId)).size === members.size;
-        return { start, rows, verified };
+        const byMember = new Map<string, (typeof collections)[number]>();
+        let duplicate = false;
+
+        for (const row of collections) {
+            if (members.has(row.containerId)) {
+                if (byMember.has(row.containerId)) {
+                    duplicate = true;
+                } else {
+                    byMember.set(row.containerId, row);
+                }
+            }
+        }
+
+        const rows = [...byMember.values()];
+        const measuredRows = rows.filter(
+            (row): row is CollectionTrafficInput => row.ruConsumed !== undefined && Number.isFinite(row.ruConsumed),
+        );
+        const verified = complete && !duplicate && rows.length === members.size && measuredRows.length === members.size;
+
+        return { start, rows, measuredRows, verified };
     });
     const observedRows = intervals.flatMap(({ rows }) => rows);
     if (!observedRows.length) {
@@ -145,11 +160,12 @@ export function evaluateSharedIntervals(
 
     const observed = observedRows.reduce((sum, item) => sum + item.throttledRequests, 0);
     const completed = intervals.filter(({ start }) => start + fiveMinutes <= (input.observationEnd ?? -Infinity));
-    const usable = members.size >= 2 ? completed.filter(({ verified }) => verified) : [];
+    const usable = completed.filter(({ verified }) => verified);
     // Report one coverage gap per database; an open trailing interval is outside the completed window.
     const coverageGaps =
         usable.length > 0 && completed.length > usable.length ? [{ rootCause: 'insufficient_data' }] : [];
-    const pairs = usable.flatMap(({ rows, start }) => sharedPairs(rows, start, t));
+    const pairs =
+        members.size < 2 ? [] : usable.flatMap(({ measuredRows, start }) => sharedPairs(measuredRows, start, t));
     const key = ({ source, target }: (typeof pairs)[number], time: number) =>
         JSON.stringify([source.containerId, target.containerId, time]);
     const byKey = new Map(pairs.map((item) => [key(item, item.time), item]));
@@ -163,7 +179,14 @@ export function evaluateSharedIntervals(
         : measured;
     const observation: DerivedObservation = { rule, scope, description };
     if (!witness) {
-        const rootCause = pair ? 'possible_contention' : usable.length ? 'observations_only' : 'insufficient_data';
+        const rootCause = pair
+            ? 'possible_contention'
+            : !usable.length
+              ? 'insufficient_data'
+              : members.size === 1
+                ? 'single_collection'
+                : 'observations_only';
+
         return [{ rootCause, observation }, ...coverageGaps];
     }
     const previous = byKey.get(key(witness, witness.time - fiveMinutes))!;

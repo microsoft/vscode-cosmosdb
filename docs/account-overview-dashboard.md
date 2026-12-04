@@ -277,7 +277,8 @@ completed hours. Skew evidence follows the same physical partition across two co
 When creation time is known, the partition metrics query starts no earlier than creation. A first, partial hour
 can show skew, but cannot count as a completed hour for severity or capacity advice.
 Shared-throughput contention requires the same pair of members in consecutive five-minute intervals. Raw-log fallback
-excludes the partial first bucket but can show the current open bucket as an observation. Write-heavy
+excludes the partial first bucket but can show the current open bucket as an observation. Missing RU measurements
+do not hide known response counts, but the affected intervals cannot establish contention. Write-heavy
 activity is assessed against throttling within each operation group in the same interval; separate intervals are not
 combined to create a finding.
 Query fan-out counts can appear as soon as the logs return usable data. A routing recommendation requires both

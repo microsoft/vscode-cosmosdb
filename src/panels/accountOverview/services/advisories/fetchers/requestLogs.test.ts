@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
     fetchConsistencyReadRu,
     fetchCrossPartitionShapes,
+    fetchIngestionIntervals,
     fetchSharedTrafficIntervals,
     fetchSharedThroughputTraffic,
     fetchUncontrolledIngestion,
@@ -144,6 +145,63 @@ describe('weighted five-minute request logs', () => {
         );
         expect(result.requestLogEvidence?.observationEnd).toBe(new Date(NOW).toISOString());
     });
+
+    it('keeps verified shared traffic counts from a row whose RU cannot be measured', async () => {
+        const interval = SPAN.startTime.toISOString();
+        const queryResource = vi.fn<LogsQueryExecutor['queryResource']>().mockResolvedValue(
+            success(
+                ['interval', 'CollectionName', 'requests', 'throttled', 'ru', 'invalidRows'],
+                [
+                    [interval, 'member', 100, 12, null, 0],
+                    [interval, 'sibling', 200, 30, 190, 0],
+                ],
+            ),
+        );
+        const result = await fetchSharedTrafficIntervals(
+            { queryResource },
+            RESOURCE,
+            'db',
+            4000,
+            SPAN,
+            vi.fn(),
+            'CDBDataPlaneRequests5M',
+        );
+
+        expect(result.trafficIntervals).toEqual([
+            {
+                start: SPAN.startTime.getTime(),
+                complete: false,
+                collections: [
+                    { containerId: 'member', requests: 100, throttledRequests: 12 },
+                    { containerId: 'sibling', requests: 200, throttledRequests: 30, ruConsumed: 190 },
+                ],
+            },
+        ]);
+    });
+
+    it.each([true, false])('distinguishes empty ingestion results with valid schema: %s', async (valid) => {
+        const columns = valid ? ['interval', 'operation', 'requests', 'throttled', 'ru', 'invalidRows'] : [];
+        const queryResource = vi.fn<LogsQueryExecutor['queryResource']>().mockResolvedValue(success(columns));
+        const report = vi.fn();
+        const result = fetchIngestionIntervals(
+            { queryResource },
+            RESOURCE,
+            'db',
+            'items',
+            SPAN,
+            report,
+            'CDBDataPlaneRequests5M',
+        );
+
+        if (valid) {
+            await expect(result).resolves.toMatchObject({ operationIntervals: [] });
+            expect(report).not.toHaveBeenCalled();
+        } else {
+            await expect(result).rejects.toThrow();
+            expect(report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ operation: 'ingestionSummary' }));
+        }
+    });
+
     it('uses weighted totals, five-minute bursts and user-agent counts from one table/window/destination', async () => {
         const queryResource = vi.fn<LogsQueryExecutor['queryResource']>(async (_id, query) => {
             if (query.includes('totalRu =')) {

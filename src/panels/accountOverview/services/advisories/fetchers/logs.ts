@@ -14,6 +14,7 @@ import {
     type QueryShapeInput,
     type LogicalStorageSample,
     type RequestLogEvidence,
+    type SharedIntervalTrafficInput,
     type SharedThroughputInput,
     type UncontrolledIngestionInput,
 } from '../core/types';
@@ -208,7 +209,7 @@ async function executeLogsQuery(
             logicalStorage: ['DatabaseName', 'CollectionName', 'sizeKiB', 'sampleTime', 'isRecent'],
         };
         if (
-            table.rows.length > 0 &&
+            (columnsOverride !== undefined || table.rows.length > 0) &&
             (columnsOverride ?? requiredColumns[operation])?.some(
                 (name) => !table.columnDescriptors.some((column) => column.name === name),
             )
@@ -747,7 +748,7 @@ export async function fetchSharedTrafficIntervals(
         `| where _ResourceId =~ '${kqlLiteral(resourceId)}' and DatabaseName == '${db}' and isnotempty(CollectionName) ` +
         `| summarize requests = ${requestCount(source)}, throttled = ${requestCount(source, 'StatusCode == 429')}, ` +
         `ru = sum(${requestCharge(source)})${invalidIntervalRows(source)} by interval = bin(TimeGenerated, 5m), CollectionName`;
-    const intervals = new Map<number, { complete: boolean; collections: CollectionTrafficInput[] }>();
+    const intervals = new Map<number, { complete: boolean; collections: SharedIntervalTrafficInput[] }>();
     await executeLogsQuery(
         executor,
         resourceId,
@@ -762,19 +763,16 @@ export async function fetchSharedTrafficIntervals(
                 const containerId = str(row.CollectionName);
                 const interval = intervals.get(start) ?? { complete: true, collections: [] };
                 const { requests, throttled, ru } = row;
+                const ruConsumed = validNumber(ru) ? ru : undefined;
+
                 if (!containerId || interval.collections.some((item) => item.containerId === containerId)) {
                     interval.complete = false;
-                } else if (
-                    validNumber(requests, true) &&
-                    validNumber(throttled, true) &&
-                    throttled <= requests &&
-                    validNumber(ru)
-                ) {
-                    interval.collections.push({ containerId, requests, throttledRequests: throttled, ruConsumed: ru });
+                } else if (validNumber(requests, true) && validNumber(throttled, true) && throttled <= requests) {
+                    interval.collections.push({ containerId, requests, throttledRequests: throttled, ruConsumed });
                 } else {
                     interval.complete = false;
                 }
-                interval.complete &&= row.invalidRows === 0;
+                interval.complete &&= row.invalidRows === 0 && ruConsumed !== undefined;
                 intervals.set(start, interval);
             }
         },

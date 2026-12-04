@@ -804,6 +804,9 @@ export interface CollectionTrafficInput {
     ruConsumed: number;
 }
 
+/** An interval can have valid response counts even when its RU measurement is unusable. */
+export type SharedIntervalTrafficInput = Omit<CollectionTrafficInput, 'ruConsumed'> & { ruConsumed?: number };
+
 /** Per-shared-database input (CODA DX-003). */
 export interface SharedThroughputInput {
     databaseId: string;
@@ -813,7 +816,11 @@ export interface SharedThroughputInput {
     /** Authoritative shared-offer membership. Unknown membership is insufficient evidence. */
     sharedContainerIds?: readonly string[];
     requestLogEvidence?: RequestLogEvidence;
-    trafficIntervals?: readonly { start: number; complete: boolean; collections: readonly CollectionTrafficInput[] }[];
+    trafficIntervals?: readonly {
+        start: number;
+        complete: boolean;
+        collections: readonly SharedIntervalTrafficInput[];
+    }[];
     observationEnd?: number;
 }
 

@@ -38,9 +38,9 @@ SQLGlot gives repeatable AST evidence for supported constructs; model-only parsi
 avoids the dependency but relies on model reasoning. Neither proves source-engine
 execution validity. Do not conceal the difference in assurance.
 
-Persist `{ "method": "sqlglot" | "model", "decisionSource": "interactive" |
-"explicit" | "unattended-default" }` in `phases.discovery.ddlParsing`, preserving
-other project fields. An interactive answer uses `interactive`; an explicit engineer selection (current request or
+Persist the complete choice with `project-state.mjs --set /phases/discovery/ddlParsing --value <json> --expect <revision>`.
+Supply `method` and `decisionSource` together; omit both fallback fields for a direct choice, even after a previous fallback.
+An interactive answer uses `interactive`; an explicit engineer selection (current request or
 matching answer adopted autonomously from memory) uses `explicit`. Note memory provenance in the phase summary, not
 as fresh confirmation or installation consent. Reuse a settled choice on resume; if confirmation is pending,
 leave the saved choice unchanged until the engineer answers.

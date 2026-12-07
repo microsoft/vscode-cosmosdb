@@ -63,12 +63,23 @@ function isObject(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function mergeValue(current, value) {
+function childPointer(pointer, key) {
+    return `${pointer}/${key.replace(/~/gu, '~0').replace(/\//gu, '~1')}`;
+}
+
+function mergeValue(current, value, pointer) {
     if (!isObject(value)) return value;
     const merged = isObject(current) ? { ...current } : {};
+    if (pointer === '/phases/discovery/ddlParsing') {
+        if (value.needsConfirmation === true) throw new Error('Confirm the DDL parsing choice before saving it.');
+        if (Object.hasOwn(value, 'method') && Object.hasOwn(value, 'decisionSource')) {
+            delete merged.fallbackFrom;
+            delete merged.fallbackReason;
+        }
+    }
     for (const [key, child] of Object.entries(value)) {
         if (UNSAFE_KEYS.has(key)) throw new Error('Unsafe project property.');
-        merged[key] = mergeValue(merged[key], child);
+        merged[key] = mergeValue(merged[key], child, childPointer(pointer, key));
     }
     return merged;
 }
@@ -92,7 +103,7 @@ export function setProjectValue(project, pointer, value) {
     }
     const key = keys.at(-1);
     validateArrayKey(parent, key);
-    parent[key] = mergeValue(parent[key], value);
+    parent[key] = mergeValue(parent[key], value, pointer);
     return project;
 }
 
@@ -117,7 +128,7 @@ function structurePage(value, pointer, offset, limit) {
         offset,
         entries: keys.map(name => ({
             name,
-            pointer: `${pointer}/${name.replace(/~/gu, '~0').replace(/\//gu, '~1')}`,
+            pointer: childPointer(pointer, name),
             ...structureDescription(value[name]),
         })),
         ...(offset + keys.length < total ? { nextOffset: offset + keys.length } : {}),

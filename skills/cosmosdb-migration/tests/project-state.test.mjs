@@ -7,6 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { readProjectState, selectProjectState, setProjectValue, updateProjectState } from '../scripts/project-state.mjs';
+import { resolveDdlParsingChoice } from '../scripts/validate-migration-project.mjs';
 
 const script = fileURLToPath(new URL('../scripts/project-state.mjs', import.meta.url));
 
@@ -286,6 +287,37 @@ test('updates individual array records without replacing their unknown fields', 
     assert.throws(() => setProjectValue(project, '/records/2', {}), /existing array index/u);
     assert.throws(() => setProjectValue(project, '/records/length', 0), /existing array index/u);
     assert.throws(() => setProjectValue(project, '/records/01/name', 'Invalid'), /existing array index/u);
+});
+
+test('a reopened parser choice replaces fallback provenance in one revision-checked save', context => {
+    const workspace = fixture(context);
+    const pointer = '/phases/discovery/ddlParsing';
+    const fallback = { method: 'model', decisionSource: 'explicit', fallbackFrom: 'sqlglot', fallbackReason: 'unsupported-dialect', extensionField: 42 };
+    const write = (target, value, revision) => spawnSync(process.execPath, [script, '--workspace', workspace, '--set', target,
+        '--value', JSON.stringify(value), '--expect', revision], { encoding: 'utf8' });
+
+    for (const method of ['sqlglot', 'model']) {
+        const setup = write(pointer, fallback, readProjectState(workspace).revision);
+        assert.equal(setup.status, 0, setup.stderr);
+        const state = readProjectState(workspace);
+        const decision = { reopen: true, rememberedMethod: method };
+        const pending = resolveDdlParsingChoice(state.project, decision);
+        assert.match(write(pointer, pending, state.revision).stderr, /Confirm the DDL parsing choice/u);
+        assert.equal(readProjectState(workspace).revision, state.revision);
+
+        const choice = resolveDdlParsingChoice(state.project, { ...decision, mode: 'autonomous' });
+        const invalid = write(pointer, { ...choice, fallbackFrom: 'sqlglot' }, state.revision);
+        assert.equal(invalid.status, 1);
+        assert.match(invalid.stderr, /must be recorded together/u);
+        assert.equal(readProjectState(workspace).revision, state.revision);
+
+        const saved = method === 'sqlglot' ? write(pointer, choice, state.revision)
+            : write('/phases/discovery', { ddlParsing: choice }, state.revision);
+        assert.equal(saved.status, 0, saved.stderr);
+        state.project.phases.discovery.ddlParsing = { method, decisionSource: 'explicit', extensionField: 42 };
+        assert.deepEqual(readProjectState(workspace).project, state.project);
+        assert.match(write(pointer, fallback, state.revision).stderr, /Project changed/u);
+    }
 });
 
 test('CLI initializes and updates without printing the whole project', context => {

@@ -24,8 +24,8 @@ function shortQueryShape(text: string): string {
 }
 
 /**
- * CrossPartitionQuery (CODA DX-002): query shapes that do not filter on the container's partition key fan out
- * across every physical partition, multiplying RU and latency. Fires when the container has ≥ 2 physical
+ * CrossPartitionQuery (CODA DX-002): query shapes that do not target a single partition can use more RU and
+ * take longer to run. Fires when the container has ≥ 2 physical
  * partitions, there is enough query traffic (`minQueries`), and the share of executions whose shape fans out
  * (average ≥ `fanoutThreshold` partitions) is at or above `medPct`, with at least 0.1 executions/s of those shapes.
  * Severity uses physical-partition count and the unrounded fan-out rate. The

@@ -106,6 +106,39 @@ it('shows measured zero usage without a retirement recommendation when 30 days a
     expect(screen.getByText('No advisories from your telemetry right now.')).toBeVisible();
 });
 
+it('describes cross-partition query shapes without claiming every execution fans out', async () => {
+    const name = 'Cross-partition queries';
+    const description = 'Some query shapes touch multiple partitions on average, which can increase RU use.';
+
+    showCoverage(undefined, {
+        advisories: [
+            {
+                id: 'CrossPartitionQuery/db/items',
+                rule: 'CrossPartitionQuery',
+                scope: 'db/items',
+                severity: 'Low',
+                title: 'Cross-partition query fan-out in items',
+                rationale: 'Some query executions matched shapes averaging at least 1.5 partitions per run.',
+                suggestedAction: 'Review the partition key filter.',
+                thresholdReference: 'Shape-level thresholds apply.',
+            },
+        ],
+    });
+
+    const card = screen.getByRole('button', { name: /^Cross-partition queries\./ });
+
+    expect(within(card).getByText(name)).toBeVisible();
+    expect(within(card).getByText(description)).toBeVisible();
+    expect(card).toHaveAccessibleName(/^Cross-partition queries\./);
+    expect(card).toHaveAccessibleDescription(`Low ${description}`);
+    await userEvent.setup().click(card);
+
+    const dialog = await screen.findByRole('dialog', { name });
+
+    expect(dialog).toHaveAccessibleName(name);
+    expect(within(dialog).getByText(description)).toBeVisible();
+});
+
 it('shows HTTP 429s by observed hour without creating an operation advisory', async () => {
     const result = analyzeDerivedAdvisories(
         {

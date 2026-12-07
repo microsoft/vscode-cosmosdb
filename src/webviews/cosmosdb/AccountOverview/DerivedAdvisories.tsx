@@ -331,7 +331,7 @@ function ruleMeta(rule: DerivedAdvisoryRule): { name: string; description: strin
             return {
                 name: l10n.t('Cross-partition queries'),
                 description: l10n.t(
-                    'A large share of queries fan out across every physical partition, multiplying their RU cost.',
+                    'Some query shapes touch multiple partitions on average, which can increase RU use.',
                 ),
             };
         case 'ShardKeyMisalignment':

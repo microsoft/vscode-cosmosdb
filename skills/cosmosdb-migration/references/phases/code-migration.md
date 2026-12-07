@@ -527,16 +527,14 @@ non-applicability reasons. No additional evidence sidecar is required.
 
 ### Current-iteration check
 
-Before declaring a saved plan executable or applying it, run this read-only check on the saved plan and manifest.
+Before declaring a saved plan executable, applying it, or resuming it, run the read-only check below.
 It compares `modelSha256` and `sdkReportSha256` with the current canonical model and Discovery SDK report.
 A mismatch blocks **this plan as written**, even if the SDK is supported and the planning handoff is ready.
 Identify the changed input and recommend reviewing and revising the affected tasks before revalidation;
 do not refresh hashes merely to pass or invalidate the historical record.
 
-Use the same check before recording iteration completion:
-
 ```bash
-node <skill-root>/scripts/validate-code-migration-plan.mjs \
+node <skill-root>/scripts/validate-code-migration-plan.mjs --before-execution \
    --workspace <workspace> \
    --project <workspace>/.cosmosdb-migration/project.json \
    --sdk-report <workspace>/.cosmosdb-migration/phases/1-discovery/discovery-manifest.json \
@@ -544,7 +542,12 @@ node <skill-root>/scripts/validate-code-migration-plan.mjs \
    <workspace>/.cosmosdb-migration/code-migration-plan.md
 ```
 
-The host executes repository checks and records truthful results. This command validates
+This checks SDK eligibility and the evidence already recorded; an `in-progress` iteration need not have
+final output lists, build/behavior results, or a completion timestamp. Inspect the diff and apply the
+[readiness gates](#readiness-gates) to the remaining tasks; a passing check does not clear a task's blockers.
+
+Before recording completion, rerun **without `--before-execution`**. The host executes repository checks and
+records truthful results. The completion check validates
 current model/SDK hashes, current output files and optional hashes, safe paths, and
 recorded coverage and test results. It cannot prove that arbitrary commands ran or
 that declared coverage is adequate. Never place

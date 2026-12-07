@@ -493,7 +493,8 @@ the report's own results. The [SDK evidence contract](./references/contracts/sdk
 describes coverage, normalization, and permissible documentation overrides.
 
 [validate-code-migration-plan.mjs](./scripts/validate-code-migration-plan.mjs) exports
-`validateCodeMigrationPlan` for current-iteration validation and
+`validateCodeMigrationPlan` for current-iteration validation (`--before-execution` checks a saved plan
+before applying or resuming it; omit the flag to validate completion) and
 `validateCodeMigrationRecord` for historical inspection. The latter checks recorded
 structure, coverage/results, safe relative paths, and checkpoint metadata without
 requiring historical application outputs or design inputs to remain unchanged.

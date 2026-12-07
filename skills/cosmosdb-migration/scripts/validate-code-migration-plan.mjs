@@ -138,14 +138,16 @@ export function contentSha256(content) {
 }
 
 export function validateCodeMigrationPlan(markdown, manifest, options) {
-    return validatePlan(markdown, manifest, options, true);
+    return validatePlan(markdown, manifest, options, options.beforeExecution ? 'before-execution' : 'completion');
 }
 
 export function validateCodeMigrationRecord(markdown, manifest, options) {
-    return validatePlan(markdown, manifest, options, false);
+    return validatePlan(markdown, manifest, options, 'history');
 }
 
-function validatePlan(markdown, manifest, { workspace, project, modelContent, sdkReport, sdkReportContent }, checkCurrentFiles) {
+function validatePlan(markdown, manifest, { workspace, project, modelContent, sdkReport, sdkReportContent }, purpose) {
+    const checkCurrentFiles = purpose !== 'history';
+    const beforeExecution = purpose === 'before-execution';
     const errors = validateMigrationProject(project).map((error) => ({
         path: `$.project${error.path.slice(1)}`,
         message: error.message,
@@ -244,11 +246,12 @@ function validatePlan(markdown, manifest, { workspace, project, modelContent, sd
         errors.push(...sdkValidation.errors.map(error => ({ path: `$.sdkReport${error.path.slice(1)}`, message: error.message })));
     }
     const codeMigration = isObject(project.phases) ? project.phases.codeMigration : undefined;
+    const unfinished = beforeExecution && codeMigration?.status === 'in-progress';
     const expectedPlanPath = path.normalize('.cosmosdb-migration/code-migration-plan.md');
-    if (path.normalize(codeMigration?.planPath ?? '') !== expectedPlanPath) {
+    if ((!unfinished || codeMigration.planPath !== undefined) && path.normalize(codeMigration?.planPath ?? '') !== expectedPlanPath) {
         addError(errors, '$.project.phases.codeMigration.planPath', `must equal ${expectedPlanPath}`);
     }
-    if (!isUtcIsoDateTime(codeMigration?.completedAt)) {
+    if ((!unfinished || codeMigration.completedAt !== undefined) && !isUtcIsoDateTime(codeMigration?.completedAt)) {
         addError(errors, '$.project.phases.codeMigration.completedAt', 'must be an ISO 8601 UTC timestamp');
     }
 
@@ -310,15 +313,17 @@ function validatePlan(markdown, manifest, { workspace, project, modelContent, sd
         }
     }
 
+    if (checkCurrentFiles && (beforeExecution || manifest.mode === 'migrate') && sdkValidation?.codeMigrationAllowed !== true) {
+        addError(errors, '$.sdkReport.codeMigrationAllowed', 'validated language results must permit migration');
+    }
     if (manifest.mode === 'plan') {
         if (outputFiles.length > 0) addError(errors, '$.manifest.outputFiles', 'must be empty in plan mode');
     } else if (manifest.mode === 'migrate') {
-        if (checkCurrentFiles && sdkValidation?.codeMigrationAllowed !== true) {
-            addError(errors, '$.sdkReport.codeMigrationAllowed', 'validated language results must permit migration');
-        }
         if (manifest.blockingSteps?.length > 0) {
             addError(errors, '$.manifest.blockingSteps', 'must be empty in migrate mode');
         }
+        if (unfinished) return errors;
+
         for (const check of ['build', 'behavior']) {
             if (!accountedChecks.has(check)) {
                 addError(errors, '$.manifest.validation', `must account for ${check} checks with coverage and a passing result or a reason they do not apply`);
@@ -340,7 +345,7 @@ function validatePlan(markdown, manifest, { workspace, project, modelContent, sd
 
 export function runCli(argv) {
         if (showHelp(argv, `
-Usage: node validate-code-migration-plan.mjs --project <project.json> --sdk-report <manifest.json> --manifest <manifest.json> <summary.md> [--workspace <path>]
+Usage: node validate-code-migration-plan.mjs --project <project.json> --sdk-report <manifest.json> --manifest <manifest.json> <summary.md> [--workspace <path>] [--before-execution]
 
 Read-only validation of the code-migration plan and evidence; never edits application code.
 Paths resolve from the current working directory, not from --workspace.
@@ -349,6 +354,7 @@ Paths resolve from the current working directory, not from --workspace.
     --project <path>    Required migration project.json.
     --sdk-report <path> Required discovery manifest containing SDK compatibility evidence.
     --manifest <path>   Required code-migration manifest.
+    --before-execution Check current inputs and SDK eligibility without requiring completion of an in-progress iteration.
     <summary.md>       Required plan Markdown, positional (not --summary).
 
 Outputs JSON {valid, errors}. Exit: 0 when valid; 1 for invalid or missing evidence/arguments.
@@ -360,17 +366,19 @@ Checks declared coverage and result consistency, not command names, execution, o
         let sdkReportPath;
         let manifestPath;
         let planPath;
+        let beforeExecution = false;
         for (let index = 0; index < argv.length; index++) {
             if (argv[index] === '--workspace') workspace = path.resolve(requireOptionValue(argv, index++));
             else if (argv[index] === '--project') projectPath = path.resolve(requireOptionValue(argv, index++));
             else if (argv[index] === '--sdk-report') sdkReportPath = path.resolve(requireOptionValue(argv, index++));
             else if (argv[index] === '--manifest') manifestPath = path.resolve(requireOptionValue(argv, index++));
+            else if (argv[index] === '--before-execution') beforeExecution = true;
             else if (!planPath) planPath = path.resolve(argv[index]);
             else throw new Error(`Unexpected argument: ${argv[index]}`);
         }
         if (!projectPath || !sdkReportPath || !manifestPath || !planPath) {
             process.stderr.write(
-                'Usage: validate-code-migration-plan.mjs [--workspace <path>] --project <project.json> --sdk-report <manifest.json> --manifest <manifest.json> <summary.md>\n',
+                'Usage: validate-code-migration-plan.mjs [--workspace <path>] [--before-execution] --project <project.json> --sdk-report <manifest.json> --manifest <manifest.json> <summary.md>\n',
             );
             return 1;
         }
@@ -381,6 +389,7 @@ Checks declared coverage and result consistency, not command names, execution, o
         const manifest = parseJson(fs.readFileSync(manifestPath, 'utf8'));
         const markdown = fs.readFileSync(planPath, 'utf8');
         const errors = validateCodeMigrationPlan(markdown, manifest, {
+            beforeExecution,
             workspace,
             project,
             modelContent,

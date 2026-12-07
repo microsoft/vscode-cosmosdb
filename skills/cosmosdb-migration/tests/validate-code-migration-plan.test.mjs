@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { buildCompatibilityReport } from '../scripts/check-sdk-compatibility.mjs';
 import { readSdkCompatibility } from '../scripts/phase-summary.mjs';
 import {
@@ -152,6 +154,58 @@ test('hashes only the pretty-printed SDK compatibility object including its newl
     } finally {
         fs.rmSync(workspace, { recursive: true, force: true });
     }
+});
+
+test('pre-execution can resume an unfinished iteration without accepting it as complete', t => {
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'code-resume-'));
+    t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+    const root = path.join(workspace, '.cosmosdb-migration');
+    const model = path.join(root, 'phases/3-schema-conversion/model.json');
+    const script = fileURLToPath(new URL('../scripts/validate-code-migration-plan.mjs', import.meta.url));
+    const migrationProject = project('start');
+    const record = manifest('migrate', { outputFiles: [{ path: 'orders.ts' }] });
+    migrationProject.phases.codeMigration = { status: 'in-progress' };
+    fs.mkdirSync(path.dirname(model), { recursive: true });
+    fs.writeFileSync(model, MODEL_CONTENT);
+    fs.writeFileSync(path.join(workspace, 'orders.ts'), 'export {};\n');
+    fs.writeFileSync(path.join(root, 'project.json'), JSON.stringify(migrationProject));
+    fs.writeFileSync(path.join(root, 'discovery.json'), JSON.stringify({ version: 1, blockingIssues: [], sdkCompatibility: SDK_REPORT }));
+    fs.writeFileSync(path.join(root, 'code-migration-manifest.json'), JSON.stringify(record));
+    fs.writeFileSync(path.join(root, 'code-migration-plan.md'), markdown(record));
+
+    function check(...flags) {
+        const run = spawnSync(process.execPath, [script, '--workspace', workspace, '--project', 'project.json',
+            '--sdk-report', 'discovery.json', '--manifest', 'code-migration-manifest.json', 'code-migration-plan.md', ...flags],
+        { cwd: root, encoding: 'utf8' });
+        assert.equal(run.stderr, '');
+        const { valid, errors } = JSON.parse(run.stdout);
+        assert.equal(run.status, valid ? 0 : 1, run.stderr);
+        return errors.map(error => error.path);
+    }
+
+    assert.deepEqual(check('--before-execution'), []);
+    const completionErrors = check();
+    for (const field of ['$.project.phases.codeMigration.completedAt', '$.manifest.outputFiles', '$.manifest.validation']) {
+        assert(completionErrors.includes(field));
+    }
+    fs.writeFileSync(model, `${MODEL_CONTENT}\n`);
+    assert.deepEqual(check('--before-execution'), ['$.manifest.modelSha256']);
+});
+
+test('pre-execution still rejects invalid SDK evidence, unsupported languages and recorded migration blockers', () => {
+    const migrationProject = project('start');
+    migrationProject.phases.codeMigration.status = 'in-progress';
+    const record = manifest('migrate', { blockingSteps: ['SDK-001: Choose a supported boundary.'] });
+    const context = { ...options(process.cwd(), migrationProject), beforeExecution: true };
+    assert.deepEqual(validateCodeMigrationPlan(markdown(record), record, context).map(error => error.path), ['$.manifest.blockingSteps']);
+
+    const report = buildCompatibilityReport(['Perl']);
+    const content = `${JSON.stringify(report, null, 2)}\n`;
+    const savedPlan = manifest('plan', { sdkReportSha256: contentSha256(content) });
+    const perlContext = { ...options(process.cwd(), migrationProject, report, content), beforeExecution: true };
+    assert(validateCodeMigrationPlan(markdown(savedPlan), savedPlan, perlContext).some(error => error.path.startsWith('$.sdkReport.results')));
+    migrationProject.phases.discovery.applicationAnalysis.language = 'Perl';
+    assert.deepEqual(validateCodeMigrationPlan(markdown(savedPlan), savedPlan, perlContext).map(error => error.path), ['$.sdkReport.codeMigrationAllowed']);
 });
 
 test('accepts advisory best-practice concerns without bypassing execution checks', () => {

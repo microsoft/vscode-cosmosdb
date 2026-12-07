@@ -290,20 +290,15 @@ describe('collectDerivedAdvisories parity wiring', () => {
         const observation = result.observations?.find(
             ({ rule, scope }) => rule === 'SharedThroughputStarvation' && scope === pool.databaseId,
         );
-        if (hasData && !mixed) {
-            expect(observation?.description).toContain('4 observed HTTP 429 responses');
-        } else {
-            expect(observation).toBeUndefined();
-        }
+        expect(observation?.description).toBe(
+            hasData && !mixed ? 'Verified shared members returned 4 observed HTTP 429 responses.' : undefined,
+        );
         expect(result.logSource.available).toBe(!applicablePoolDenied);
-        if (probeDenied || singletonDenied) {
-            expect(onLogsDiagnostic).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    operation: singletonDenied ? 'sharedThroughput' : 'probeDataPlane5M',
-                    reason: 'rbac',
-                }),
-            );
-        }
+        expect(onLogsDiagnostic.mock.calls.map(([{ operation, reason }]) => ({ operation, reason }))).toEqual(
+            probeDenied || singletonDenied
+                ? [{ operation: singletonDenied ? 'sharedThroughput' : 'probeDataPlane5M', reason: 'rbac' }]
+                : [],
+        );
     });
 
     it.each([

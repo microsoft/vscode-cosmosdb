@@ -15,7 +15,8 @@ remove credentials and other sensitive information.
 
 Right-click a Cosmos DB account, saved connection, or local emulator and choose **Diagnose Connection**. You can also run
 **Cosmos DB: Diagnose Connection** from the Command Palette without opening the Workspace tree first, or use the
-diagnosis action when an account cannot load its databases in the tree.
+diagnosis action when an account cannot load its databases in the tree. The diagnostics picker reads saved connections
+without changing them. If a connection is missing its saved connection string, reattach it to make it available in the picker.
 
 In the NoSQL Query Editor, use **Diagnose Connection** in the toolbar to check the selected container with the editor's
 connection. It runs the same base checks, including Azure settings when the account is known, and makes a read-only query

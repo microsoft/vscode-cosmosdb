@@ -8,15 +8,16 @@ import { AzExtResourceType } from '@microsoft/vscode-azureresources-api';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
 import { API } from '../AzureDBExperiences';
-import { ext } from '../extensionVariables';
-import { CosmosDBWorkspaceItem } from '../tree/workspace-view/cosmosdb/CosmosDBWorkspaceItem';
+import { WorkspaceResourceType } from '../tree/workspace-api/SharedWorkspaceResourceProvider';
 import { diagnoseConnection } from './diagnoseConnection';
 
 const mocks = vi.hoisted(() => ({
     render: vi.fn(),
     pickAppResource: vi.fn(),
-    getChildren: vi.fn(),
+    warn: vi.fn(),
     getItems: vi.fn(),
+    push: vi.fn(),
+    delete: vi.fn(),
 }));
 vi.mock('vscode', () => ({ window: { showQuickPick: vi.fn(), showInformationMessage: vi.fn() } }));
 vi.mock('@microsoft/vscode-azureresources-api', () => ({
@@ -24,16 +25,12 @@ vi.mock('@microsoft/vscode-azureresources-api', () => ({
 }));
 vi.mock('../panels/ConnectionDiagnosticsTab', () => ({ ConnectionDiagnosticsTab: { render: mocks.render } }));
 vi.mock('../utils/pickItem/pickAppResource', () => ({ pickAppResource: mocks.pickAppResource }));
-vi.mock('../extensionVariables', () => ({ ext: {} }));
+vi.mock('@microsoft/vscode-azext-utils', () => ({}));
+vi.mock('../constants', () => ({ isEmulatorSupported: true }));
+vi.mock('../extensionVariables', () => ({ ext: { outputChannel: { warn: mocks.warn } } }));
 vi.mock('../services/StorageService', () => ({
     StorageNames: { Workspace: 'workspace' },
-    StorageService: { get: () => ({ getItems: mocks.getItems }) },
-}));
-vi.mock('../tree/nosql/NoSqlAccountAttachedResourceItem', () => ({ NoSqlAccountAttachedResourceItem: vi.fn() }));
-vi.mock('../tree/workspace-view/cosmosdb/LocalEmulators/LocalCoreEmulatorsItem', () => ({
-    LocalCoreEmulatorsItem: class {
-        static readonly groupContextValue = 'treeItem.localEmulators';
-    },
+    StorageService: { get: () => ({ getItems: mocks.getItems, push: mocks.push, delete: mocks.delete }) },
 }));
 
 const azureAccount = {
@@ -43,16 +40,18 @@ const azureAccount = {
     subscription: { subscriptionId: 'example' },
 };
 const attachedAccount = {
-    id: 'saved',
+    id: `${WorkspaceResourceType.AttachedAccounts}/saved`,
     name: 'Saved',
     storageId: 'saved',
     isEmulator: false,
     connectionString: 'AccountEndpoint=https://example.test/;AccountKey=test-key;',
 };
 const azureNode = { contextValue: 'treeItem.unsupportedAccount;cosmosDBConnectionTarget', account: azureAccount };
-const attachedNode = {
-    contextValue: 'cosmosDBConnectionTarget;treeItem.account;experience.Cassandra',
-    account: attachedAccount,
+const savedRecord = {
+    id: attachedAccount.storageId,
+    name: attachedAccount.name,
+    properties: { api: API.Cassandra, isEmulator: false },
+    secrets: [attachedAccount.connectionString],
 };
 
 function actionContext(): IActionContext {
@@ -67,7 +66,6 @@ function actionContext(): IActionContext {
 describe('Diagnose Connection target selection', () => {
     beforeEach(() => {
         vi.resetAllMocks();
-        ext.cosmosDBWorkspaceBranchDataResource = undefined;
     });
 
     it('accepts a plain NoSQL tree element by its context, without a class instance', async () => {
@@ -102,26 +100,22 @@ describe('Diagnose Connection target selection', () => {
         expect(mocks.render).toHaveBeenCalledWith({ kind: 'azure', probe: 'network', account: azureAccount });
     });
 
-    it('lists a saved non-NoSQL connection and a local emulator by context value', async () => {
-        const emulator = { ...attachedAccount, name: 'Emulator', isEmulator: true };
-        const workspace = new CosmosDBWorkspaceItem();
-        vi.spyOn(workspace, 'getChildren').mockImplementation(mocks.getChildren);
-        ext.cosmosDBWorkspaceBranchDataResource = workspace;
-        mocks.getChildren.mockResolvedValueOnce([
-            attachedNode,
+    it('lists saved connections and local emulators without a cached workspace tree', async () => {
+        mocks.getItems.mockResolvedValueOnce([
             {
-                contextValue: 'treeItem.newConnection;treeItem.localEmulators',
-                getChildren: () => [
-                    { contextValue: 'experience.Core;cosmosDBConnectionTarget;treeItem.account', account: emulator },
-                ],
+                id: 'emulator-example',
+                name: 'Emulator',
+                properties: { api: API.Core, isEmulator: true },
+                secrets: ['AccountEndpoint=http://localhost:8081/;AccountKey=test-key;'],
             },
-            { contextValue: 'treeItem.accounts' },
+            savedRecord,
         ]);
         const picker = vi.mocked(vscode.window.showQuickPick);
         picker.mockImplementationOnce((items) => Promise.resolve(Array.isArray(items) ? items[1] : undefined));
         picker.mockImplementationOnce((items) => Promise.resolve(Array.isArray(items) ? items[0] : undefined));
         const context = actionContext();
         await diagnoseConnection(context);
+        expect(mocks.getItems).toHaveBeenCalledExactlyOnceWith(WorkspaceResourceType.AttachedAccounts);
         expect(picker).toHaveBeenLastCalledWith(
             [expect.objectContaining({ label: 'Saved' }), expect.objectContaining({ label: 'Emulator' })],
             expect.anything(),
@@ -130,14 +124,10 @@ describe('Diagnose Connection target selection', () => {
         expect(context.valuesToMask).toContain(attachedAccount.connectionString);
     });
 
-    it('lists saved connections from storage before the workspace tree loads', async () => {
+    it('keeps usable saved connections selectable when a different record is missing its secret', async () => {
         mocks.getItems.mockResolvedValueOnce([
-            {
-                id: attachedAccount.storageId,
-                name: attachedAccount.name,
-                properties: { api: API.Table, isEmulator: false },
-                secrets: [attachedAccount.connectionString],
-            },
+            { ...savedRecord, id: 'missing-secret', name: 'Unavailable', secrets: [] },
+            savedRecord,
         ]);
         const picker = vi.mocked(vscode.window.showQuickPick);
         picker.mockImplementationOnce((items) => Promise.resolve(Array.isArray(items) ? items[1] : undefined));
@@ -145,11 +135,32 @@ describe('Diagnose Connection target selection', () => {
 
         await diagnoseConnection(actionContext());
 
+        expect(picker).toHaveBeenLastCalledWith([expect.objectContaining({ label: 'Saved' })], expect.anything());
+        expect(mocks.warn).toHaveBeenCalledOnce();
         expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
+        expect(mocks.render).toHaveBeenCalledWith({ kind: 'attached', probe: 'network', account: attachedAccount });
+    });
+
+    it('selects a legacy emulator without migrating storage or putting credentials in the target ID', async () => {
+        const connectionString = 'AccountEndpoint=http://localhost:8082/;AccountKey=test-key;';
+        mocks.getItems.mockResolvedValueOnce([
+            { id: connectionString, name: 'Legacy emulator', properties: { api: API.Core, isEmulator: true } },
+        ]);
+        const picker = vi.mocked(vscode.window.showQuickPick);
+        picker.mockImplementationOnce((items) => Promise.resolve(Array.isArray(items) ? items[1] : undefined));
+        picker.mockImplementationOnce((items) => Promise.resolve(Array.isArray(items) ? items[0] : undefined));
+
+        await diagnoseConnection(actionContext());
+
         expect(mocks.render).toHaveBeenCalledWith({
-            kind: 'attached',
-            probe: 'network',
-            account: expect.objectContaining({ storageId: attachedAccount.storageId }),
+            kind: 'emulator',
+            probe: 'nosql',
+            account: expect.objectContaining({
+                id: expect.stringMatching(/\/localEmulators\/emulator-[a-f0-9]{24}$/),
+                connectionString,
+            }),
         });
+        expect(mocks.push).not.toHaveBeenCalled();
+        expect(mocks.delete).not.toHaveBeenCalled();
     });
 });

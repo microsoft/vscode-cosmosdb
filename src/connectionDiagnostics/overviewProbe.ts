@@ -20,6 +20,7 @@ import { type DiagnosticsAzureAccount } from './target';
 type ReadProbe = (signal: AbortSignal) => Promise<Finding>;
 type LogTable = NonNullable<NonNullable<Parameters<typeof probeCdbLogs>[3]>['table']>;
 const overviewTimeoutMs = 6_000;
+const requestCountMetric = 'TotalRequests';
 
 /** Probe actual read access using the Overview's Azure identity, independently of Cosmos DB credentials. */
 export async function checkOverviewAccess(
@@ -67,7 +68,7 @@ function overviewProbes(account: DiagnosticsAzureAccount, context: IActionContex
             abortSignal.throwIfAborted();
 
             const { value } = await client.metrics.list(id, {
-                metricnames: 'TotalRequests',
+                metricnames: requestCountMetric,
                 aggregation: 'Count',
                 interval: 'PT5M',
                 timespan: recentWindow(),
@@ -75,14 +76,27 @@ function overviewProbes(account: DiagnosticsAzureAccount, context: IActionContex
             });
 
             // Azure Monitor can return HTTP 200 with a failure on an individual metric.
-            if (
-                !Array.isArray(value) ||
-                value.some(({ errorCode }) => errorCode !== undefined && errorCode !== 'Success')
-            ) {
-                return 'overviewUnavailable';
-            }
-
-            return 'overviewRead';
+            return Array.isArray(value) &&
+                value.every(
+                    (metric) =>
+                        (metric.errorCode === undefined || metric.errorCode === 'Success') &&
+                        metric.name?.value === requestCountMetric &&
+                        Array.isArray(metric.timeseries) &&
+                        metric.timeseries.every(
+                            (series) =>
+                                Array.isArray(series.data) &&
+                                series.data.every(
+                                    (point) =>
+                                        point.timeStamp instanceof Date &&
+                                        Number.isFinite(point.timeStamp.getTime()) &&
+                                        (point.count === undefined ||
+                                            point.count === null ||
+                                            Number.isFinite(point.count)),
+                                ),
+                        ),
+                )
+                ? 'overviewRead'
+                : 'overviewUnavailable';
         },
         alerts: async (abortSignal) => {
             const client = await createAlertsManagementClient(subscription);

@@ -69,6 +69,24 @@ describe('Cosmos client transport configuration', () => {
         expect(createCosmosHttpClient).not.toHaveBeenCalled();
     });
 
+    it('observes when SDK token acquisition is pending and when it fails', async () => {
+        const token = Promise.withResolvers<never>();
+        const onTokenAcquisition = vi.fn();
+
+        vi.mocked(getAccessTokenForVSCode).mockReturnValueOnce(token.promise);
+        getCosmosClient(
+            { ...connection, credentials: [{ type: AuthenticationMethod.entraId, tenantId: 'test-tenant' }] },
+            { silentAuthentication: true, onTokenAcquisition },
+        );
+
+        const pending = vi.mocked(CosmosClient).mock.calls[0][0].aadCredentials?.getToken('https://cosmos.azure.com/');
+        expect(onTokenAcquisition).toHaveBeenCalledExactlyOnceWith(true);
+
+        token.reject(new Error('Could not refresh token'));
+        await expect(pending).rejects.toBeInstanceOf(SilentCosmosAuthenticationError);
+        expect(onTokenAcquisition.mock.calls).toEqual([[true], [false]]);
+    });
+
     it('observes the transport response before Cosmos converts it to an SDK error', async () => {
         const request = createPipelineRequest({ url: 'https://alternate.example.com/dbs' });
         const response = { request, status: 403, headers: createHttpHeaders() };

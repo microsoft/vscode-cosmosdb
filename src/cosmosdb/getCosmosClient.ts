@@ -29,6 +29,7 @@ export type GetCosmosClientOptions = Partial<CosmosClientOptions> & {
     wwwAuthenticate?: string; // Optional challenge for EntraID authentication
     isLlmTool?: boolean;
     silentAuthentication?: boolean;
+    onTokenAcquisition?: (pending: boolean) => void;
     onAuthenticationMethod?: (authentication: CosmosAuthentication) => void;
     onAuthenticationAttempt?: (
         method: CosmosDBCredential['type'],
@@ -94,6 +95,7 @@ export function getCosmosClient(
         isLlmTool = false,
         silentAuthentication = false,
         wwwAuthenticate,
+        onTokenAcquisition,
         onAuthenticationMethod,
         onAuthenticationAttempt,
         onHttpRequest,
@@ -253,6 +255,21 @@ export function getCosmosClient(
         };
     } else {
         throw Error(l10n.t('No credential available to create CosmosClient.'));
+    }
+
+    const tokenCredential = commonProperties.aadCredentials;
+
+    if (tokenCredential && onTokenAcquisition) {
+        commonProperties.aadCredentials = {
+            async getToken(scopes, tokenOptions) {
+                onTokenAcquisition(true);
+                try {
+                    return await tokenCredential.getToken(scopes, tokenOptions);
+                } finally {
+                    onTokenAcquisition(false);
+                }
+            },
+        };
     }
 
     return new CosmosClient({

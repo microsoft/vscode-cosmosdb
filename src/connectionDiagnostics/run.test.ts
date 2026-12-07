@@ -914,17 +914,86 @@ describe('diagnosing a NoSQL connection', () => {
         }
     });
 
+    it('does not run DNS when the SDK is waiting for an Entra token', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            io.getCosmosClient.mockImplementation((_connection, options: GetCosmosClientOptions) => ({
+                databases: {
+                    readAll: () => ({
+                        fetchNext: () => {
+                            options.onTokenAcquisition?.(true);
+                            return new Promise(() => {});
+                        },
+                    }),
+                },
+                dispose: io.dispose,
+            }));
+            const run = diagnose({
+                ...queryTarget,
+                connection: {
+                    ...queryTarget.connection,
+                    credentials: [{ type: AuthenticationMethod.entraId, tenantId: 'tenant' }],
+                },
+            });
+
+            await vi.advanceTimersByTimeAsync(12_000);
+            const state = (await run).at(-1)!;
+
+            expect(state.checks.find(({ step }) => step === 'access')).toMatchObject({
+                failureStage: 'credentials',
+                finding: 'timedOut',
+            });
+            expect(renderReport(state)).toContain('Credential acquisition timed out');
+            expect(io.lookup).not.toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('runs DNS when account metadata transport times out during saved key verification', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            io.getCosmosClient.mockImplementation(
+                (_endpoint, _credentials, _emulator, options: GetCosmosClientOptions) => ({
+                    getDatabaseAccount: () => {
+                        options.onHttpRequest?.(createPipelineRequest({ url: _endpoint }));
+                        return new Promise(() => {});
+                    },
+                    dispose: io.dispose,
+                }),
+            );
+            const run = diagnose(attached);
+
+            await vi.advanceTimersByTimeAsync(12_000);
+            const state = (await run).at(-1)!;
+
+            expect(state.checks.find(({ step }) => step === 'access')).toMatchObject({
+                failureStage: 'accountMetadata',
+                finding: 'timedOut',
+            });
+            expect(renderReport(state)).toContain('The SDK request timed out');
+            expect(io.lookup).toHaveBeenCalledExactlyOnceWith('example.test', { all: true });
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it.each([
-        { metrics: [{ errorCode: 'BadRequest', timeseries: [] }], finding: 'overviewUnavailable', status: 'info' },
-        { metrics: [{ errorCode: 'Success', timeseries: [] }], finding: 'overviewRead', status: 'passed' },
-        { metrics: [], finding: 'overviewRead', status: 'passed' },
-    ])('reports $finding for Azure Monitor metrics $metrics', async ({ metrics, finding, status }) => {
+        { label: 'metric error', errorCode: 'BadRequest', timeseries: [], passed: false },
+        { label: 'no series', errorCode: 'Success', timeseries: [], passed: true },
+        { label: 'no data points', timeseries: [{ data: [] }], passed: true },
+        { label: 'malformed date', timeseries: [{ data: [{ timeStamp: new Date(NaN), count: 3 }] }], passed: false },
+        { label: 'malformed count', timeseries: [{ data: [{ timeStamp: new Date(0), count: 'bad' }] }], passed: false },
+        { label: 'valid zero', timeseries: [{ data: [{ timeStamp: new Date(0), count: 0 }] }], passed: true },
+    ])('validates the Azure Monitor metrics response: $label', async ({ errorCode, timeseries, passed }) => {
         io.get.mockResolvedValue({ documentEndpoint: 'https://example.test/', disableLocalAuth: true });
-        io.metricsList.mockResolvedValue({ value: metrics });
+        io.metricsList.mockResolvedValue({ value: [{ name: { value: 'TotalRequests' }, errorCode, timeseries }] });
 
         const state = (await diagnose(cloud)).at(-1)!;
 
-        expect(state.checks.find(({ step }) => step === 'metrics')).toMatchObject({ finding, status });
+        expect(state.checks.find(({ step }) => step === 'metrics')).toMatchObject(
+            passed ? { finding: 'overviewRead', status: 'passed' } : { finding: 'overviewUnavailable', status: 'info' },
+        );
     });
 
     it('publishes the current ARM origin that the SDK probes without including it in shared reports', async () => {

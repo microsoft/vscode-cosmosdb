@@ -52,15 +52,22 @@ export class DataPlaneProbe {
     private lastRequest?: FailureStage;
     private lastOrigin?: string;
     private lastHttp: CheckResult['http'];
+    private timeoutStage?: FailureStage;
+    private pendingTokens = 0;
+    private readonly pendingRequests = new Map<string, FailureStage>();
 
     private readonly probeOptions = {
         onHttpRequest: (request) => {
             this.options.trace.recordRequest(request, this.options.url);
             this.lastRequest = sdkStage(request);
+            const requestStage = this.lastRequest ?? (this.stage === 'credentials' ? 'accountMetadata' : this.stage);
+
+            this.pendingRequests.set(request.requestId, requestStage);
             this.lastOrigin = URL.parse(request.url)?.origin;
             this.lastHttp = undefined;
         },
         onHttpResponse: (response) => {
+            this.pendingRequests.delete(response.request.requestId);
             this.options.trace.recordResponse(response, this.options.url);
             this.lastRequest = sdkStage(response.request);
             this.lastOrigin = URL.parse(response.request.url)?.origin;
@@ -69,7 +76,13 @@ export class DataPlaneProbe {
                 substatus: response.headers.get('x-ms-substatus'),
             });
         },
-        onHttpError: (request, error) => this.options.trace.recordTransportError(request, error),
+        onHttpError: (request, error) => {
+            this.pendingRequests.delete(request.requestId);
+            this.options.trace.recordTransportError(request, error);
+        },
+        onTokenAcquisition: (pending) => {
+            this.pendingTokens += pending ? 1 : -1;
+        },
         onAuthenticationAttempt: (method, outcome, identity) =>
             this.options.trace.recordAuthenticationAttempt(authLabels[method], outcome, identity),
         onProxyConfiguration: (mode, configured, strictSSL) =>
@@ -103,8 +116,9 @@ export class DataPlaneProbe {
     }
 
     private resolveAccountCredentials(accountName: string): Promise<CosmosDBCredential[]> {
-        const { emulator, key, url, arm, tenantId, signal } = this.options;
-        return withStepTimeout(signal, probeTimeoutMs, (abortSignal) =>
+        const { emulator, key, url, arm, tenantId } = this.options;
+
+        return this.withProbeTimeout((abortSignal) =>
             getCosmosDBCredentials(
                 {
                     accountName,
@@ -122,6 +136,28 @@ export class DataPlaneProbe {
                 },
             ),
         );
+    }
+
+    private withProbeTimeout<T>(operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
+        this.timeoutStage = undefined;
+
+        return withStepTimeout(this.options.signal, probeTimeoutMs, (signal) => {
+            signal.addEventListener(
+                'abort',
+                () => {
+                    if (!(signal.reason instanceof StepTimeoutError)) return;
+
+                    // Capture what was pending before SDK abort handlers unwind.
+                    const pendingRequest = this.pendingRequests.values().next().value;
+                    const fallbackStage = this.stage === 'credentials' ? this.stage : (this.lastRequest ?? this.stage);
+
+                    this.timeoutStage = pendingRequest ?? (this.pendingTokens > 0 ? 'credentials' : fallbackStage);
+                },
+                { once: true },
+            );
+
+            return operation(signal);
+        });
     }
 
     private async probeWithClient(credentials: CosmosDBCredential[]): Promise<void> {
@@ -169,10 +205,10 @@ export class DataPlaneProbe {
     }
 
     private async checkDatabases(client: CosmosClient): Promise<CheckResult | undefined> {
-        const { signal, record } = this.options;
+        const { record } = this.options;
         this.beginOperation('listDatabases');
         try {
-            await withStepTimeout(signal, probeTimeoutMs, (abortSignal) =>
+            await this.withProbeTimeout((abortSignal) =>
                 client.databases.readAll({ maxItemCount: 1, abortSignal }).fetchNext(),
             );
         } catch (error) {
@@ -186,10 +222,10 @@ export class DataPlaneProbe {
         client: CosmosClient,
         { databaseId, containerId }: { databaseId: string; containerId: string },
     ): Promise<void> {
-        const { signal, record, beginQuery } = this.options;
+        const { record, beginQuery } = this.options;
         beginQuery();
         this.beginOperation('query');
-        await withStepTimeout(signal, probeTimeoutMs, (abortSignal) =>
+        await this.withProbeTimeout((abortSignal) =>
             client
                 .database(databaseId)
                 .container(containerId)
@@ -222,9 +258,9 @@ export class DataPlaneProbe {
                 : undefined;
         const needsRole = classification.finding === 'dataRbac';
         const failureStage =
-            classification.finding === 'tokenUnavailable' || this.stage === 'credentials'
+            classification.finding === 'tokenUnavailable'
                 ? 'credentials'
-                : (this.lastRequest ?? this.stage);
+                : (this.timeoutStage ?? (this.stage === 'credentials' ? this.stage : (this.lastRequest ?? this.stage)));
         if (needsRole) this.notifyRoleTarget(error);
         const result: CheckResult = {
             step: this.stage === 'query' ? 'query' : 'access',

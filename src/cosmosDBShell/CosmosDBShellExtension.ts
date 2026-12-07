@@ -105,7 +105,9 @@ export class CosmosDBShellExtension implements vscode.Disposable {
 
                 if (shellInstalled) {
                     ext.outputChannel.appendLine(`Cosmos DB Shell Extension: activated.`);
-                    const customShellPathConfigured = !!SettingsService.getSetting<string>(SETTING_SHELL_PATH)?.trim();
+                    const customShellPathConfigured = !!SettingsService.getGlobalSetting<string | null>(
+                        SETTING_SHELL_PATH,
+                    )?.trim();
                     void notifyAvailableCosmosDBShellUpdate(
                         getDetectedCosmosDBShellVersion(),
                         customShellPathConfigured,
@@ -145,7 +147,7 @@ export async function launchCosmosDBShell(context: IActionContext, node?: Cosmos
     const mcpEnabled = SettingsService.getSetting<boolean>(SETTING_MCP_ENABLED) ?? false;
     const mcpPortSetting = SettingsService.getSetting<number>(SETTING_MCP_PORT);
     const mcpPort = (mcpPortSetting ?? DEFAULT_MCP_PORT).toString();
-    const shellPathSetting = SettingsService.getSetting<string>(SETTING_SHELL_PATH);
+    const shellPathSetting = SettingsService.getGlobalSetting<string | null>(SETTING_SHELL_PATH);
     context.telemetry.properties.shellInstalled = String(shellInstalled);
     context.telemetry.properties.shellVersion = getDetectedCosmosDBShellVersion() ?? 'unknown';
     context.telemetry.properties.shellVersionSupported = String(shellVersionSupported);

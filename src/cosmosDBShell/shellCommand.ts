@@ -15,13 +15,14 @@ import { SETTING_SHELL_PATH } from './constants';
 import { resolveCosmosDBShellCommand } from './cosmosDBShellCommandResolver';
 
 /**
- * Resolves the user-configured Cosmos DB Shell command (or the default `cosmosdbshell`)
+ * Resolves the user-configured Cosmos DB Shell command (or the default `cosmosdbshell`), ignoring workspace overrides,
  * to a runnable executable path. Delegates Windows PATH/.cmd shim resolution to
  * {@link resolveCosmosDBShellCommand}.
  */
 export function getCosmosDBShellCommand(): string {
-    const shellPath: string | undefined = SettingsService.getSetting<string>(SETTING_SHELL_PATH);
-    return resolveCosmosDBShellCommand(shellPath);
+    const shellPath = SettingsService.getGlobalSetting<string | null>(SETTING_SHELL_PATH);
+
+    return resolveCosmosDBShellCommand(shellPath ?? undefined);
 }
 
 /**
@@ -30,7 +31,7 @@ export function getCosmosDBShellCommand(): string {
  * when surfacing the install/repair prompt.
  */
 export function isCosmosDBShellPathFound(): boolean {
-    const shellPath: string | undefined = SettingsService.getSetting<string>(SETTING_SHELL_PATH);
+    const shellPath = SettingsService.getGlobalSetting<string | null>(SETTING_SHELL_PATH);
     if (!shellPath?.trim()) {
         return false;
     }

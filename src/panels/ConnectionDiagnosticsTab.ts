@@ -18,7 +18,6 @@ import {
     type DiagnosticsTarget,
     getConnectionDetails,
     getDiagnosticsAzureAccount,
-    validEndpoint,
 } from '../connectionDiagnostics/target';
 import { maskConnectionTelemetry } from '../cosmosdb/maskConnectionTelemetry';
 import { type NoSqlQueryConnection } from '../cosmosdb/NoSqlQueryConnection';
@@ -66,10 +65,6 @@ export class ConnectionDiagnosticsTab extends BaseTab {
                 getState: () => ({
                     ...this.state,
                     connectionName: ConnectionDiagnosticsTab.connectionName(this.target),
-                    connectionEndpoint: validEndpoint(
-                        getConnectionDetails(this.target).endpoint,
-                        this.state.kind === 'emulator',
-                    )?.origin,
                     canAddDataRole: this.state.phase === 'completed' && !!this.roleTarget,
                 }),
                 getLocalTrace: () => this.localTrace,

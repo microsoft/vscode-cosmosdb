@@ -63,14 +63,25 @@ function overviewProbes(account: DiagnosticsAzureAccount, context: IActionContex
     return {
         metrics: async (abortSignal) => {
             const client = await createMonitorClient(context, subscription);
+
             abortSignal.throwIfAborted();
-            await client.metrics.list(id, {
+
+            const { value } = await client.metrics.list(id, {
                 metricnames: 'TotalRequests',
                 aggregation: 'Count',
                 interval: 'PT5M',
                 timespan: recentWindow(),
                 abortSignal,
             });
+
+            // Azure Monitor can return HTTP 200 with a failure on an individual metric.
+            if (
+                !Array.isArray(value) ||
+                value.some(({ errorCode }) => errorCode !== undefined && errorCode !== 'Success')
+            ) {
+                return 'overviewUnavailable';
+            }
+
             return 'overviewRead';
         },
         alerts: async (abortSignal) => {

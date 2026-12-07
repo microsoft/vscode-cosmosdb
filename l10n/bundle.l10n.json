@@ -609,6 +609,7 @@
   "Creating storage account...": "Creating storage account...",
   "Creating user-assigned identity \"{0}\"...": "Creating user-assigned identity \"{0}\"...",
   "Credential acquisition": "Credential acquisition",
+  "Credential acquisition timed out. Check access to your credential provider and retry.": "Credential acquisition timed out. Check access to your credential provider and retry.",
   "Critical": "Critical",
   "Critical active alerts make account health Critical.": "Critical active alerts make account health Critical.",
   "Critical containers appear first. Column sorting applies within critical and other containers separately.": "Critical containers appear first. Column sorting applies within critical and other containers separately.",

@@ -129,11 +129,26 @@ it('shows only the validated emulator endpoint, not the attachment connection st
         connectionString: 'AccountEndpoint=https://localhost:8081/;AccountKey=synthetic-key;',
     };
     const { context } = open({ kind: 'emulator', account: savedEmulator, probe: 'nosql' });
+    const [, , publish] = vi.mocked(runDiagnostics).mock.lastCall!;
+    publish({ kind: 'emulator', phase: 'completed', checks: [], connectionEndpoint: 'https://localhost:8081' });
+
     expect(context.getState()).toMatchObject({
         connectionName: savedEmulator.name,
         connectionEndpoint: 'https://localhost:8081',
     });
     expect(JSON.stringify(context.getState())).not.toContain('synthetic-key');
+});
+
+it('shows the validated origin published by the run instead of the cached Azure endpoint', () => {
+    const { context } = open({
+        kind: 'azure',
+        probe: 'nosql',
+        account: { ...account, raw: { properties: { documentEndpoint: 'https://old.example.test/' } } },
+    });
+    const [, , publish] = vi.mocked(runDiagnostics).mock.lastCall!;
+    publish({ kind: 'azure', phase: 'completed', checks: [], connectionEndpoint: 'https://new.example.test' });
+
+    expect(context.getState().connectionEndpoint).toBe('https://new.example.test');
 });
 
 it('allows only one concurrent role request and disables it after success', async () => {

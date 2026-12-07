@@ -258,11 +258,13 @@ export function checkText(
         ),
         unexpected: l10n.t('The check did not return a recognized result.'),
         timedOut:
-            kind === 'emulator'
-                ? l10n.t(
-                      'The emulator did not respond in time. Verify that it is running and that its port is reachable from the extension host.',
-                  )
-                : l10n.t('The SDK request timed out. Check the extension host network, VPN, and proxy.'),
+            check.failureStage === 'credentials'
+                ? l10n.t('Credential acquisition timed out. Check access to your credential provider and retry.')
+                : kind === 'emulator'
+                  ? l10n.t(
+                        'The emulator did not respond in time. Verify that it is running and that its port is reachable from the extension host.',
+                    )
+                  : l10n.t('The SDK request timed out. Check the extension host network, VPN, and proxy.'),
         privateDns: l10n.t(
             'The extension host resolved private or local addresses. This does not verify the proxy route or Private Link connection.',
         ),

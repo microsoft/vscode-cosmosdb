@@ -891,6 +891,57 @@ describe('diagnosing a NoSQL connection', () => {
         }
     });
 
+    it('reports an ARM credential timeout without treating it as a Cosmos SDK transport failure', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            io.get.mockResolvedValue({ documentEndpoint: 'https://example.test/' });
+            io.listKeys.mockImplementation(() => new Promise(() => {}));
+            const run = diagnose(cloud);
+
+            await vi.advanceTimersByTimeAsync(12_000);
+            const state = (await run).at(-1)!;
+
+            expect(state.checks.find(({ step }) => step === 'access')).toMatchObject({
+                failureStage: 'credentials',
+                finding: 'timedOut',
+            });
+            expect(io.listKeys.mock.calls[0][2].abortSignal.aborted).toBe(true);
+            expect(io.getCosmosClient).not.toHaveBeenCalled();
+            expect.soft(io.lookup).not.toHaveBeenCalled();
+            expect(renderReport(state)).toContain('Credential acquisition timed out');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it.each([
+        { metrics: [{ errorCode: 'BadRequest', timeseries: [] }], finding: 'overviewUnavailable', status: 'info' },
+        { metrics: [{ errorCode: 'Success', timeseries: [] }], finding: 'overviewRead', status: 'passed' },
+        { metrics: [], finding: 'overviewRead', status: 'passed' },
+    ])('reports $finding for Azure Monitor metrics $metrics', async ({ metrics, finding, status }) => {
+        io.get.mockResolvedValue({ documentEndpoint: 'https://example.test/', disableLocalAuth: true });
+        io.metricsList.mockResolvedValue({ value: metrics });
+
+        const state = (await diagnose(cloud)).at(-1)!;
+
+        expect(state.checks.find(({ step }) => step === 'metrics')).toMatchObject({ finding, status });
+    });
+
+    it('publishes the current ARM origin that the SDK probes without including it in shared reports', async () => {
+        io.get.mockResolvedValue({ documentEndpoint: 'https://new.example.test/', disableLocalAuth: true });
+
+        const states = await diagnose({
+            ...cloud,
+            account: { ...cloud.account, raw: { properties: { documentEndpoint: 'https://old.example.test/' } } },
+        });
+        const state = states.at(-1)!;
+
+        expect(io.getCosmosClient.mock.calls[0][0]).toBe('https://new.example.test/');
+        expect(states.find(({ active }) => active === 'access')?.connectionEndpoint).toBe('https://new.example.test');
+        expect(state.connectionEndpoint).toBe('https://new.example.test');
+        expect(renderReport(state) + renderJsonReport(state)).not.toContain('new.example.test');
+    });
+
     it('keeps the API probe skipped for a saved non-NoSQL connection', async () => {
         const states = await diagnose({ ...attached, probe: 'network' });
         expect(io.get).not.toHaveBeenCalled();

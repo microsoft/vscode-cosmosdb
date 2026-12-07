@@ -32,17 +32,24 @@ export async function runDiagnostics(
     const scope = target.probe === 'query' ? 'container' : undefined;
     const trace = new DiagnosticsRunTrace(kind, target.probe);
     const checks: CheckResult[] = [];
-    const progress: { active: ActiveStep } = { active: azureAccount ? 'accountSettings' : 'target' };
+    const progress: { active: ActiveStep; connectionEndpoint?: string } = {
+        active: azureAccount ? 'accountSettings' : 'target',
+    };
     const begin = (step: ActiveStep) => {
         progress.active = step;
         trace.recordChecks(checks);
         for (const started of step === 'accountOverview' ? overviewSteps : [step]) trace.begin(started);
-        publish({ kind, scope, phase: 'running', active: step, checks: [...checks], trace: trace.snapshot() });
+        publish({ kind, scope, phase: 'running', ...progress, checks: [...checks], trace: trace.snapshot() });
     };
+    const recordEndpoint = (url: URL) => {
+        progress.connectionEndpoint = url.origin;
+        trace.recordEndpoint(url);
+    };
+
     try {
         begin(progress.active);
         signal.throwIfAborted();
-        await runChecks({ target, signal, emulator, azureAccount, trace, checks, begin, onRoleTarget });
+        await runChecks({ target, signal, emulator, azureAccount, trace, checks, begin, recordEndpoint, onRoleTarget });
         if (target.kind === 'azure') {
             signal.throwIfAborted();
             begin('accountOverview');
@@ -64,6 +71,7 @@ export async function runDiagnostics(
             kind,
             scope,
             phase,
+            connectionEndpoint: progress.connectionEndpoint,
             finishedAt: Date.now(),
             checks: [...checks],
             trace: trace.snapshot(),
@@ -82,11 +90,12 @@ type RunChecksOptions = {
     trace: DiagnosticsRunTrace;
     checks: CheckResult[];
     begin: (step: Step) => void;
+    recordEndpoint: (url: URL) => void;
     onRoleTarget?: (roleTarget: DiagnosticsRoleTarget) => void;
 };
 
 async function runChecks(options: RunChecksOptions): Promise<void> {
-    const { target, signal, emulator, azureAccount, trace, checks, begin, onRoleTarget } = options;
+    const { target, signal, emulator, azureAccount, trace, checks, begin, recordEndpoint, onRoleTarget } = options;
     const { endpoint, key, tenantId } = getConnectionDetails(target);
     let arm: DiagnosticsArmAccount | undefined;
     if (azureAccount) {
@@ -107,7 +116,7 @@ async function runChecks(options: RunChecksOptions): Promise<void> {
     });
     if (target.probe === 'network') checks.push({ step: 'access', finding: 'apiProbeUnavailable', status: 'skipped' });
     if (!url) return;
-    trace.recordEndpoint(url);
+    recordEndpoint(url);
 
     if (target.probe !== 'network') {
         begin('access');

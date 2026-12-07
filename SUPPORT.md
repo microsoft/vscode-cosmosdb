@@ -36,6 +36,11 @@ Diagnostics runs where the VS Code extension runs, whether that's locally, in WS
   resolution, transport, a timeout, or possibly private routing. Public IP addresses are normal for public access.
   DNS results do not prove which route the SDK took or whether access was allowed.
 
+The panel shows the endpoint used to configure the current probe. It does not show subsequent SDK routing decisions.
+A credential acquisition timeout is reported separately from an SDK request timeout and does not trigger a Cosmos DB
+DNS check. In **Account Overview access**, a successful metrics read may have no data points; a metric-level error
+does not verify read access, even if Azure Monitor returned HTTP 200.
+
 When a firewall denial identifies the network route, diagnostics distinguish public internet, VNet service endpoints, and
 Private Link. For public requests, diagnostics show the outgoing IP locally when Cosmos DB reports it and compare it with
 explicit IP or CIDR rules when the account settings are available. If public network access is disabled, adding an IP

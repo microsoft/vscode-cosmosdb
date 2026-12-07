@@ -26,13 +26,15 @@ export function shouldCheckDnsAfterAccess(checks: readonly CheckResult[]): boole
     const access =
         checks.find(({ step, status }) => step === 'query' && status !== 'skipped') ??
         checks.find(({ step }) => step === 'access');
+
     switch (access?.finding) {
+        case 'timedOut':
+            return access.failureStage !== 'credentials';
         case 'dnsFailure':
         case 'transportFailure':
         case 'connectionRefused':
         case 'connectionReset':
         case 'connectionTimedOut':
-        case 'timedOut':
         case 'firewallPrivateEndpoint':
             return true;
         case 'firewallPublic':

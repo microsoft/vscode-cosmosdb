@@ -49,9 +49,12 @@ queries, paid services, installs and network access. Other project edits remain 
 For read-only code-migration reviews, route by the question:
 
 - **Can a new planning iteration start from the accepted checkpoint?** Use the [handoff review](./references/workflow/handoff-review.md).
-- **Is an existing or proposed plan executable?** Read [Readiness Gates](./references/phases/code-migration.md#readiness-gates).
+- **Are the plan's tasks ordered correctly?** Read [Readiness Gates](./references/phases/code-migration.md#readiness-gates).
   Trace both task dependencies and the evidence needed to clear blockers. Keep implementation verification separate from
   production activation. A ready checkpoint does not validate the plan's ordering.
+- **Can application code migration execute now?** Check those gates **and** [validate the Discovery SDK report](./references/contracts/sdk-compatibility.md#report-validation)
+  against the current application languages. A valid unsupported result permits planning, not execution; missing or invalid
+  evidence must be resolved, not treated as support. Neither a well-ordered plan nor a saved permission flag authorizes edits.
 
 For phase work, load the requested phase; stop at its checkpoint. In unscoped runs load the next phase when reached.
 For native evidence and inventory versions, use the [source inventory](./references/contracts/source-inventory.md).

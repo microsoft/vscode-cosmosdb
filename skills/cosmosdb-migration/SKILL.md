@@ -28,8 +28,7 @@ no source connector, engine registry, editor API, MCP server or executable hook 
 2. Read existing project-local memory per [Read and Apply](./references/workflow/memory.md#read-and-apply).
    For an open engineering decision with a matching remembered answer, apply it in autonomous mode without asking;
    in interactive mode mention the previous answer and wait for confirmation. Keep settled decisions on unchanged resumes.
-   Autonomous runs never write migration memory, even on request. Only writable interactive runs may retain findings,
-   correct notes or preserve a model snapshot.
+   Autonomous runs never write migration memory, even on request.
    A memory-only request does not initialize or execute phases. For phase work, use the routes below:
    read applicable sections (including their subheadings and prerequisites), not every linked file.
    Locate headings with file search and read ranges when available.
@@ -37,6 +36,9 @@ no source connector, engine registry, editor API, MCP server or executable hook 
    Validate, say the note was not saved, and offer a separate interactive memory-only request. Review-and-fix is read-only until explicit repair approval;
    start with [Review and Fix](./references/workflow/interaction-and-checkpoints.md#review-and-fix), not regeneration.
    `mode` is interactive when the host can receive answers in-run, otherwise autonomous with a disclosed fallback.
+   Only in writable interactive runs: [save or correct notes](./references/workflow/memory.md#remember-useful-knowledge)
+   when retaining findings or decisions; [preserve a generated model](./references/workflow/memory.md#preserve-a-generated-model)
+   only when explicitly requested.
    Explicit regeneration forces reanalysis; otherwise autonomous reruns regenerate and interactive reruns offer
    regenerate/validate/review/stop. Validation-only overrides both defaults.
 4. Route with `node <skill-root>/scripts/inspect-migration-state.mjs --workspace <workspace>` and applicable

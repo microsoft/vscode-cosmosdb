@@ -521,8 +521,10 @@ evidence and semantics; it adds no heuristic numeric validation gates or artifac
   write-heavy workloads, assess a low-cardinality first level as a hotspot risk
   against expected demand; reject demonstrated capacity or limit violations, not
   cardinality alone.
-- Treat partition-key configuration as immutable deployment state. A changed key
-  requires a new container, data migration, and application update.
+- Changing the container's partition-key definition requires a new container, data migration, and application update.
+  When comparing a mutable key such as owner ID, explain what reassignment does to the authoritative item:
+  its key value cannot change in place. Creating it in the new partition and deleting it from the old one is not atomic;
+  explain how to reconcile a partial move, independently of any reverse lookup.
 - Map every discovered read and write pattern to a point read, parameterized query,
   transactional batch, patch, change-feed/materialized-view flow, stored procedure,
   or explicitly accepted cross-partition operation.

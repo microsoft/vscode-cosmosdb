@@ -426,7 +426,7 @@ Everything here is React-free and importable from the same entry.
 - **Account.** `isTablesAccount(armAccount)`, `toTablesAccountSnapshot(armAccount)` (throws `NotTablesAccount`),
   `hasCapability`, `hasThroughputCap`, `isServerlessAccount`, `getDefaultAutoscaleThroughput`.
 - **Form model.** `createInitialTableFormState(context)`, `tableFormReducer(state, action)`, `getTableFormView(state,
-context)`, `validateTableForm(state, context)`, `buildCreateTableInput(state, context)`; types `TableFormContext`,
+  context)`, `validateTableForm(state, context)`, `buildCreateTableInput(state, context)`; types `TableFormContext`,
   `TableFormState`, `TableFormAction`, `TableFormView`, `TableFormErrors`, `TablesDbState`. Inputs: `CreateTableInput`
   (`tableId`, `indexingPolicy`, `throughput`, `hasSharedThroughput`) and `DeleteTableInput`.
 - **Request builders.** `buildArmCreateTableBody(input)` (only the table id and throughput `options`) and

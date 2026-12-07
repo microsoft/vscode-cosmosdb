@@ -4,9 +4,9 @@
  *--------------------------------------------------------------------------------------------*/
 
 // TEMPORARY: identifies UI rendered by this package in its hosts; delete with its usages afterwards.
-export const PACKAGE_NAME = "@azure/cosmos-resource-manager";
+export const PACKAGE_NAME = '@azure/cosmos-resource-manager';
 /** Must match package.json (checked by test/packageInfo.test.ts). */
-export const PACKAGE_VERSION = "0.1.0";
+export const PACKAGE_VERSION = '0.1.0';
 /** Added to every ARM and data-plane request the package sends. */
-export const PACKAGE_REQUEST_HEADER = "x-ms-cosmos-resource-creator";
+export const PACKAGE_REQUEST_HEADER = 'x-ms-cosmos-resource-creator';
 export const PACKAGE_REQUEST_HEADER_VALUE = `cosmos-resource-manager/${PACKAGE_VERSION}`;

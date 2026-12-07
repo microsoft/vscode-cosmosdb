@@ -3,14 +3,14 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import * as React from "react";
+import * as React from 'react';
 import {
-  DELETE_CONTAINER_FORM_IDS,
-  DELETE_DATABASE_FORM_IDS,
-  DeleteFormBase,
-  type DeleteContainerFormProps,
-  type DeleteDatabaseFormProps,
-} from "../../../shared/ui/forms/DeleteForm.js";
+    DELETE_CONTAINER_FORM_IDS,
+    DELETE_DATABASE_FORM_IDS,
+    DeleteFormBase,
+    type DeleteContainerFormProps,
+    type DeleteDatabaseFormProps,
+} from '../../../shared/ui/forms/DeleteForm.js';
 
 export type { DeleteContainerFormProps, DeleteDatabaseFormProps };
 
@@ -20,32 +20,32 @@ export type { DeleteContainerFormProps, DeleteDatabaseFormProps };
  * shown first.
  */
 export const DeleteDatabaseForm: React.FunctionComponent<DeleteDatabaseFormProps> = ({
-  controller,
-  onCancel,
-  styles,
+    controller,
+    onCancel,
+    styles,
 }: DeleteDatabaseFormProps) => (
-  <DeleteFormBase
-    controller={controller}
-    onCancel={onCancel}
-    styles={styles}
-    component="deleteDatabaseForm"
-    ids={DELETE_DATABASE_FORM_IDS}
-  />
+    <DeleteFormBase
+        controller={controller}
+        onCancel={onCancel}
+        styles={styles}
+        component="deleteDatabaseForm"
+        ids={DELETE_DATABASE_FORM_IDS}
+    />
 );
 
 /**
  * "Delete Container" form. Pickers are shown only for the ids not passed to `useDeleteContainer`.
  */
 export const DeleteContainerForm: React.FunctionComponent<DeleteContainerFormProps> = ({
-  controller,
-  onCancel,
-  styles,
+    controller,
+    onCancel,
+    styles,
 }: DeleteContainerFormProps) => (
-  <DeleteFormBase
-    controller={controller}
-    onCancel={onCancel}
-    styles={styles}
-    component="deleteContainerForm"
-    ids={DELETE_CONTAINER_FORM_IDS}
-  />
+    <DeleteFormBase
+        controller={controller}
+        onCancel={onCancel}
+        styles={styles}
+        component="deleteContainerForm"
+        ids={DELETE_CONTAINER_FORM_IDS}
+    />
 );

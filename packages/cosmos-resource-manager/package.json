@@ -95,8 +95,8 @@
     "api:update": "node scripts/api-extractor.mjs --local",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "oxlint -c ../../.oxlintrc.jsonc --quiet .",
-    "format": "prettier --write \"{src,test,utils,scripts,playground}/**/*.{ts,tsx,mjs,json,html,css}\" \"*.{js,cjs,mjs,ts,json,md}\"",
-    "format:check": "prettier --check \"{src,test,utils,scripts,playground}/**/*.{ts,tsx,mjs,json,html,css}\" \"*.{js,cjs,mjs,ts,json,md}\"",
+    "format": "oxfmt -c ../../.oxfmtrc.json .",
+    "format:check": "oxfmt -c ../../.oxfmtrc.json --check .",
     "test": "vitest run",
     "verify": "npm run generate:i18n-keys && npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build && npm run api:check",
     "pack:local": "npm run verify && npm pack",
@@ -134,7 +134,6 @@
     "@types/react-dom": "~19.3.0",
     "@vitejs/plugin-react": "^4.3.4",
     "jsdom": "25.0.1",
-    "prettier": "3.0.3",
     "react": "~19.3.0",
     "react-dom": "~19.3.0",
     "typescript": "5.6.3",
@@ -207,9 +206,5 @@
   },
   "engines": {
     "node": ">=18"
-  },
-  "prettier": {
-    "printWidth": 120,
-    "endOfLine": "auto"
   }
 }

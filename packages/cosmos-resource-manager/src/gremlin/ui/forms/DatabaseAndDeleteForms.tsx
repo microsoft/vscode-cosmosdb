@@ -3,35 +3,35 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import * as React from "react";
-import { CreateDatabaseFormBase, type CreateDatabaseFormProps } from "../../../shared/ui/forms/CreateDatabaseForm.js";
+import * as React from 'react';
+import { type SharedDatabaseThroughputOptions } from '../../../shared/ui/fields/sharedDatabaseThroughput.js';
+import { SharedDatabaseThroughputField } from '../../../shared/ui/fields/SharedDatabaseThroughputField.js';
+import { CreateDatabaseFormBase, type CreateDatabaseFormProps } from '../../../shared/ui/forms/CreateDatabaseForm.js';
 import {
-  DELETE_CONTAINER_FORM_IDS,
-  DELETE_DATABASE_FORM_IDS,
-  DeleteFormBase,
-} from "../../../shared/ui/forms/DeleteForm.js";
-import { SharedDatabaseThroughputField } from "../../../shared/ui/fields/SharedDatabaseThroughputField.js";
-import { type SharedDatabaseThroughputOptions } from "../../../shared/ui/fields/sharedDatabaseThroughput.js";
-import { type CreateDatabaseFormStyles, type DeleteFormStyles } from "../../../shared/ui/styles/types.js";
-import { en } from "../../core/strings/index.js";
+    DELETE_CONTAINER_FORM_IDS,
+    DELETE_DATABASE_FORM_IDS,
+    DeleteFormBase,
+} from '../../../shared/ui/forms/DeleteForm.js';
+import { type CreateDatabaseFormStyles, type DeleteFormStyles } from '../../../shared/ui/styles/types.js';
+import { en } from '../../core/strings/index.js';
 import {
-  type CreateGremlinDatabaseController,
-  type DeleteGraphController,
-  type DeleteGremlinDatabaseController,
-} from "../../hooks/databaseAndDelete.js";
+    type CreateGremlinDatabaseController,
+    type DeleteGraphController,
+    type DeleteGremlinDatabaseController,
+} from '../../hooks/databaseAndDelete.js';
 
 export type { SharedDatabaseThroughputOptions };
 
-export interface CreateGremlinDatabaseFormProps extends Omit<CreateDatabaseFormProps, "controller" | "styles"> {
-  /** From `useCreateGremlinDatabase`; its `sharedThroughput` field state renders when the hook opted in. */
-  controller: CreateGremlinDatabaseController;
-  /** Class names per slot; `fields.databaseId` is passed to the name field. */
-  styles?: CreateDatabaseFormStyles;
-  /**
-   * Host-controlled shared throughput; overrides the controller's. Prefer
-   * `useCreateGremlinDatabase({ sharedThroughput })`.
-   */
-  sharedThroughput?: SharedDatabaseThroughputOptions;
+export interface CreateGremlinDatabaseFormProps extends Omit<CreateDatabaseFormProps, 'controller' | 'styles'> {
+    /** From `useCreateGremlinDatabase`; its `sharedThroughput` field state renders when the hook opted in. */
+    controller: CreateGremlinDatabaseController;
+    /** Class names per slot; `fields.databaseId` is passed to the name field. */
+    styles?: CreateDatabaseFormStyles;
+    /**
+     * Host-controlled shared throughput; overrides the controller's. Prefer
+     * `useCreateGremlinDatabase({ sharedThroughput })`.
+     */
+    sharedThroughput?: SharedDatabaseThroughputOptions;
 }
 
 /**
@@ -40,38 +40,38 @@ export interface CreateGremlinDatabaseFormProps extends Omit<CreateDatabaseFormP
  * `useCreateGremlinDatabase`.
  */
 export const CreateGremlinDatabaseForm: React.FunctionComponent<CreateGremlinDatabaseFormProps> = ({
-  sharedThroughput,
-  ...props
+    sharedThroughput,
+    ...props
 }: CreateGremlinDatabaseFormProps) => {
-  const throughputOptions = sharedThroughput ?? props.controller.sharedThroughput;
-  return (
-    <CreateDatabaseFormBase {...props} component="createGremlinDatabaseForm">
-      {throughputOptions && (
-        <SharedDatabaseThroughputField
-          t={props.controller.t}
-          options={throughputOptions}
-          isExecuting={props.controller.isExecuting}
-          defaultLabel={en["addDatabase.provisionSharedThroughput"]}
-        />
-      )}
-    </CreateDatabaseFormBase>
-  );
+    const throughputOptions = sharedThroughput ?? props.controller.sharedThroughput;
+    return (
+        <CreateDatabaseFormBase {...props} component="createGremlinDatabaseForm">
+            {throughputOptions && (
+                <SharedDatabaseThroughputField
+                    t={props.controller.t}
+                    options={throughputOptions}
+                    isExecuting={props.controller.isExecuting}
+                    defaultLabel={en['addDatabase.provisionSharedThroughput']}
+                />
+            )}
+        </CreateDatabaseFormBase>
+    );
 };
 
 export interface DeleteGremlinDatabaseFormProps {
-  controller: DeleteGremlinDatabaseController;
-  /** Shows a Cancel button when supplied. */
-  onCancel?(): void;
-  /** Class names per slot; `fields.*` entries are passed to the matching field. */
-  styles?: DeleteFormStyles;
+    controller: DeleteGremlinDatabaseController;
+    /** Shows a Cancel button when supplied. */
+    onCancel?(): void;
+    /** Class names per slot; `fields.*` entries are passed to the matching field. */
+    styles?: DeleteFormStyles;
 }
 
 export interface DeleteGraphFormProps {
-  controller: DeleteGraphController;
-  /** Shows a Cancel button when supplied. */
-  onCancel?(): void;
-  /** Class names per slot; `databasePicker` / `containerPicker` are the database and graph pickers. */
-  styles?: DeleteFormStyles;
+    controller: DeleteGraphController;
+    /** Shows a Cancel button when supplied. */
+    onCancel?(): void;
+    /** Class names per slot; `databasePicker` / `containerPicker` are the database and graph pickers. */
+    styles?: DeleteFormStyles;
 }
 
 /**
@@ -80,30 +80,30 @@ export interface DeleteGraphFormProps {
  * shown first.
  */
 export const DeleteGremlinDatabaseForm: React.FunctionComponent<DeleteGremlinDatabaseFormProps> = ({
-  controller,
-  onCancel,
-  styles,
+    controller,
+    onCancel,
+    styles,
 }: DeleteGremlinDatabaseFormProps) => (
-  <DeleteFormBase
-    controller={controller}
-    onCancel={onCancel}
-    styles={styles}
-    component="deleteGremlinDatabaseForm"
-    ids={DELETE_DATABASE_FORM_IDS}
-  />
+    <DeleteFormBase
+        controller={controller}
+        onCancel={onCancel}
+        styles={styles}
+        component="deleteGremlinDatabaseForm"
+        ids={DELETE_DATABASE_FORM_IDS}
+    />
 );
 
 /** "Delete Graph" form. Pickers are shown only for the ids not passed to `useDeleteGraph`. */
 export const DeleteGraphForm: React.FunctionComponent<DeleteGraphFormProps> = ({
-  controller,
-  onCancel,
-  styles,
+    controller,
+    onCancel,
+    styles,
 }: DeleteGraphFormProps) => (
-  <DeleteFormBase
-    controller={controller}
-    onCancel={onCancel}
-    styles={styles}
-    component="deleteGraphForm"
-    ids={DELETE_CONTAINER_FORM_IDS}
-  />
+    <DeleteFormBase
+        controller={controller}
+        onCancel={onCancel}
+        styles={styles}
+        component="deleteGraphForm"
+        ids={DELETE_CONTAINER_FORM_IDS}
+    />
 );

@@ -3,20 +3,20 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { ResourceOperationError } from "../types/errors.js";
-import { type NotificationSink, type ProgressHandle } from "../types/host.js";
+import { ResourceOperationError } from '../types/errors.js';
+import { type NotificationSink, type ProgressHandle } from '../types/host.js';
 
 /** A check that stopped the operation before any write: an invalid id or a resource that already exists. */
 export const isBlockedWrite = (error: unknown): boolean =>
-  error instanceof ResourceOperationError &&
-  (error.code === "Validation" || error.code === "AlreadyExists") &&
-  !error.partial?.databaseCreated;
+    error instanceof ResourceOperationError &&
+    (error.code === 'Validation' || error.code === 'AlreadyExists') &&
+    !error.partial?.databaseCreated;
 
 export interface OperationProgress {
-  /** Raises the host's progress entry; call it right before the first write request. Idempotent. */
-  open(): void;
-  complete(): void;
-  fail(message: string, error: unknown): void;
+    /** Raises the host's progress entry; call it right before the first write request. Idempotent. */
+    open(): void;
+    complete(): void;
+    fail(message: string, error: unknown): void;
 }
 
 /**
@@ -25,29 +25,29 @@ export interface OperationProgress {
  * before the first write is still reported, as a standalone error.
  */
 export const createOperationProgress = (
-  notifications: NotificationSink | undefined,
-  message: string,
+    notifications: NotificationSink | undefined,
+    message: string,
 ): OperationProgress => {
-  let opened = false;
-  let handle: ProgressHandle | undefined;
-  const open = (): void => {
-    if (!opened) {
-      opened = true;
-      handle = notifications?.progress(message);
-    }
-  };
-  return {
-    open,
-    complete: () => {
-      open();
-      handle?.complete();
-    },
-    fail: (failure, error) => {
-      if (opened) {
-        handle?.fail(failure, error);
-      } else if (!isBlockedWrite(error)) {
-        notifications?.error(failure, error);
-      }
-    },
-  };
+    let opened = false;
+    let handle: ProgressHandle | undefined;
+    const open = (): void => {
+        if (!opened) {
+            opened = true;
+            handle = notifications?.progress(message);
+        }
+    };
+    return {
+        open,
+        complete: () => {
+            open();
+            handle?.complete();
+        },
+        fail: (failure, error) => {
+            if (opened) {
+                handle?.fail(failure, error);
+            } else if (!isBlockedWrite(error)) {
+                notifications?.error(failure, error);
+            }
+        },
+    };
 };

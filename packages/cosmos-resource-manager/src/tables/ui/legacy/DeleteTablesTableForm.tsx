@@ -3,18 +3,18 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import * as React from "react";
-import { DELETE_CONTAINER_FORM_IDS } from "../../../shared/ui/forms/DeleteForm.js";
-import { LegacyDeleteFormBase } from "../../../shared/ui/legacy/DeleteForm.js";
-import { type LegacyDeleteFormStyles } from "../../../shared/ui/styles/types.js";
-import { type DeleteTablesTableController } from "../../hooks/useDeleteTablesTable.js";
+import * as React from 'react';
+import { DELETE_CONTAINER_FORM_IDS } from '../../../shared/ui/forms/DeleteForm.js';
+import { LegacyDeleteFormBase } from '../../../shared/ui/legacy/DeleteForm.js';
+import { type LegacyDeleteFormStyles } from '../../../shared/ui/styles/types.js';
+import { type DeleteTablesTableController } from '../../hooks/useDeleteTablesTable.js';
 
 export interface LegacyDeleteTablesTableFormProps {
-  controller: DeleteTablesTableController;
-  /** Shows a Cancel button when supplied. */
-  onCancel?(): void;
-  /** Class names per slot; `containerPicker` is the table picker (shown only without `tableId`). */
-  styles?: LegacyDeleteFormStyles;
+    controller: DeleteTablesTableController;
+    /** Shows a Cancel button when supplied. */
+    onCancel?(): void;
+    /** Class names per slot; `containerPicker` is the table picker (shown only without `tableId`). */
+    styles?: LegacyDeleteFormStyles;
 }
 
 /**
@@ -23,15 +23,15 @@ export interface LegacyDeleteTablesTableFormProps {
  * first. There is never a database picker: every table lives in `TablesDB`.
  */
 export const LegacyDeleteTablesTableForm: React.FunctionComponent<LegacyDeleteTablesTableFormProps> = ({
-  controller,
-  onCancel,
-  styles,
+    controller,
+    onCancel,
+    styles,
 }: LegacyDeleteTablesTableFormProps) => (
-  <LegacyDeleteFormBase
-    controller={controller}
-    onCancel={onCancel}
-    styles={styles}
-    component="legacyDeleteTablesTableForm"
-    ids={DELETE_CONTAINER_FORM_IDS}
-  />
+    <LegacyDeleteFormBase
+        controller={controller}
+        onCancel={onCancel}
+        styles={styles}
+        component="legacyDeleteTablesTableForm"
+        ids={DELETE_CONTAINER_FORM_IDS}
+    />
 );

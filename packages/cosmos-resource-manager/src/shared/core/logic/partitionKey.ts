@@ -10,4 +10,4 @@ export const PARTITION_KEY_VERSION = 2;
  * the path is prefixed with `/`.
  */
 export const applyPartitionKeyInput = (previousValue: string, nextValue: string): string =>
-  !previousValue && nextValue && !nextValue.startsWith("/") ? `/${nextValue}` : nextValue;
+    !previousValue && nextValue && !nextValue.startsWith('/') ? `/${nextValue}` : nextValue;

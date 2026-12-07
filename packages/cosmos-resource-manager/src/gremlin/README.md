@@ -450,7 +450,7 @@ pattern, so there only the tooltip shows.
 Everything below is React-free and exported from the same entry.
 
 - **Service**: `createGremlinService(host): GremlinService`. Methods: `transport`, `getAccount`, `listDatabases({
-includeOffers?, signal? })`, `listContainers(databaseId)`, `getProvisionedThroughput`, `isFirstResourceCreated`,
+  includeOffers?, signal? })`, `listContainers(databaseId)`, `getProvisionedThroughput`, `isFirstResourceCreated`,
   `createDatabase(input)`, `createGraph(input)`, `checkDeleteSupport()`, `deleteDatabase(input)`, `deleteContainer(input)`,
   `getDeleteFeedbackEligibility(target)`. `createGraph` over ARM: GET (database or graph), PUT database when new, PUT
   graph; a failure after the database PUT rejects with `partial.databaseCreated`. Over the data plane: refused for

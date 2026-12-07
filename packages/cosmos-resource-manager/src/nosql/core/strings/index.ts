@@ -4,12 +4,12 @@
  *--------------------------------------------------------------------------------------------*/
 
 import {
-  createTableTranslator,
-  format,
-  mergeStringTables,
-  type FormatValues,
-} from "../../../shared/core/strings/index.js";
-import { en, type StringKey, type StringOverrides, type StringTable } from "./en.generated.js";
+    createTableTranslator,
+    format,
+    mergeStringTables,
+    type FormatValues,
+} from '../../../shared/core/strings/index.js';
+import { en, type StringKey, type StringOverrides, type StringTable } from './en.generated.js';
 
 export { en, format };
 export type { FormatValues, StringKey, StringOverrides, StringTable };
@@ -21,48 +21,48 @@ export type { FormatValues, StringKey, StringOverrides, StringTable };
 type SetupKeyName<Key> = Key extends `setup.${infer Name}` ? Name : never;
 
 const DEPRECATED_SETUP_KEYS = [
-  "change",
-  "editing",
-  "done",
-  "optional",
-  "recommendedSetup",
-  "reviewAndCreate",
-  "throughputLabel",
-  "autoscaleSummary",
-  "manualSummary",
-  "costAutoscale",
-  "costManual",
-  "autoscaleHelper",
-  "manualHelper",
-  "requiredRu",
-  "sharedThroughputSummary",
-  "sharedThroughputNote",
-  "databaseName",
-  "databaseNameTooltip",
-  "databaseNamePlaceholder",
-  "helpLead",
-  "helpText",
-  "openInVsCode",
+    'change',
+    'editing',
+    'done',
+    'optional',
+    'recommendedSetup',
+    'reviewAndCreate',
+    'throughputLabel',
+    'autoscaleSummary',
+    'manualSummary',
+    'costAutoscale',
+    'costManual',
+    'autoscaleHelper',
+    'manualHelper',
+    'requiredRu',
+    'sharedThroughputSummary',
+    'sharedThroughputNote',
+    'databaseName',
+    'databaseNameTooltip',
+    'databaseNamePlaceholder',
+    'helpLead',
+    'helpText',
+    'openInVsCode',
 ] as const satisfies ReadonlyArray<SetupKeyName<StringKey>>;
 
 const withDeprecatedKeys = (overrides?: StringOverrides): StringOverrides | undefined => {
-  if (!overrides) {
-    return overrides;
-  }
-  const resolved: StringOverrides = { ...overrides };
-  for (const name of DEPRECATED_SETUP_KEYS) {
-    const old = overrides[`createContainer.${name}`];
-    if (!resolved[`setup.${name}`] && old) {
-      resolved[`setup.${name}`] = old;
+    if (!overrides) {
+        return overrides;
     }
-  }
-  return resolved;
+    const resolved: StringOverrides = { ...overrides };
+    for (const name of DEPRECATED_SETUP_KEYS) {
+        const old = overrides[`createContainer.${name}`];
+        if (!resolved[`setup.${name}`] && old) {
+            resolved[`setup.${name}`] = old;
+        }
+    }
+    return resolved;
 };
 
 export const mergeStrings = (base: StringTable, overrides?: StringOverrides): StringTable =>
-  mergeStringTables(base, withDeprecatedKeys(overrides));
+    mergeStringTables(base, withDeprecatedKeys(overrides));
 
 export type Translate = (key: StringKey, values?: FormatValues) => string;
 
 export const createTranslator = (overrides?: StringOverrides): Translate =>
-  createTableTranslator(en, withDeprecatedKeys(overrides));
+    createTableTranslator(en, withDeprecatedKeys(overrides));

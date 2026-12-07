@@ -8,5 +8,5 @@
  * existence check (ARM) or the service's conflict (data plane) rather than renamed.
  */
 export const QuickstartDefaults = {
-  tableId: "SampleTable",
+    tableId: 'SampleTable',
 } as const;

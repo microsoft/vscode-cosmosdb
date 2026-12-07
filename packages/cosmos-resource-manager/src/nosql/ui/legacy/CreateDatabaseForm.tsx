@@ -3,11 +3,11 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import * as React from "react";
+import * as React from 'react';
 import {
-  LegacyCreateDatabaseFormBase,
-  type LegacyCreateDatabaseFormProps,
-} from "../../../shared/ui/legacy/CreateDatabaseForm.js";
+    LegacyCreateDatabaseFormBase,
+    type LegacyCreateDatabaseFormProps,
+} from '../../../shared/ui/legacy/CreateDatabaseForm.js';
 
 export type { LegacyCreateDatabaseFormProps };
 
@@ -16,5 +16,5 @@ export type { LegacyCreateDatabaseFormProps };
  * and the OK / Cancel footer. Behaviour comes from `useCreateDatabase`.
  */
 export const LegacyCreateDatabaseForm: React.FunctionComponent<LegacyCreateDatabaseFormProps> = (
-  props: LegacyCreateDatabaseFormProps,
+    props: LegacyCreateDatabaseFormProps,
 ) => <LegacyCreateDatabaseFormBase {...props} component="legacyCreateDatabaseForm" />;

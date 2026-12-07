@@ -3,173 +3,182 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { CosmosClient } from "@azure/cosmos";
-import { readFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
-import { createResourceService, type CreateContainerInput } from "../../../src/nosql/core/index.js";
-import { PACKAGE_REQUEST_HEADER, PACKAGE_REQUEST_HEADER_VALUE } from "../../../src/shared/core/packageInfo.js";
-import { createDataPlaneTransport, type CosmosClientLike } from "../../../src/shared/data-plane/index.js";
+import { CosmosClient } from '@azure/cosmos';
+import { readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+import { createResourceService, type CreateContainerInput } from '../../../src/nosql/core/index.js';
+import { PACKAGE_REQUEST_HEADER, PACKAGE_REQUEST_HEADER_VALUE } from '../../../src/shared/core/packageInfo.js';
+import { createDataPlaneTransport, type CosmosClientLike } from '../../../src/shared/data-plane/index.js';
 
-describe("CosmosClientLike", () => {
-  it("is satisfied by a real @azure/cosmos CosmosClient (what Data Explorer passes)", () => {
-    // Compile-time check: the assignment fails type-checking if the SDK's shape drifts from CosmosClientLike.
-    const client: CosmosClientLike = new CosmosClient({
-      endpoint: "https://acct.documents.azure.com:443/",
-      key: "a2V5",
+describe('CosmosClientLike', () => {
+    it('is satisfied by a real @azure/cosmos CosmosClient (what Data Explorer passes)', () => {
+        // Compile-time check: the assignment fails type-checking if the SDK's shape drifts from CosmosClientLike.
+        const client: CosmosClientLike = new CosmosClient({
+            endpoint: 'https://acct.documents.azure.com:443/',
+            key: 'a2V5',
+        });
+        expect(createDataPlaneTransport({ client, credentialKind: 'key' }).credentialKind).toBe('key');
     });
-    expect(createDataPlaneTransport({ client, credentialKind: "key" }).credentialKind).toBe("key");
-  });
 });
 const fakeClient = () => {
-  const calls: Array<{ fn: string; args: unknown[] }> = [];
-  const containerCreate = vi.fn(async (...args: unknown[]) => {
-    calls.push({ fn: "containers.create", args });
-    return {};
-  });
-  const client = {
-    databases: {
-      readAll: () => ({
-        fetchAll: async () => ({ resources: [{ id: "db1", _self: "dbs/A/", _rid: "A" }] }),
-      }),
-      create: vi.fn(async (...args: unknown[]) => {
-        calls.push({ fn: "databases.create", args });
+    const calls: Array<{ fn: string; args: unknown[] }> = [];
+    const containerCreate = vi.fn(async (...args: unknown[]) => {
+        calls.push({ fn: 'containers.create', args });
         return {};
-      }),
-      createIfNotExists: vi.fn(async (...args: unknown[]) => {
-        calls.push({ fn: "databases.createIfNotExists", args });
-        return { statusCode: 201, database: { containers: { create: containerCreate } } };
-      }),
-    },
-    database: () => ({
-      containers: {
-        readAll: () => ({
-          fetchAll: async () => ({
-            resources: [
-              {
-                id: "c1",
-                _self: "dbs/A/colls/B/",
-                _rid: "B",
-                partitionKey: { paths: ["/pk"], kind: "Hash", version: 2 },
-              },
-            ],
-          }),
+    });
+    const client = {
+        databases: {
+            readAll: () => ({
+                fetchAll: async () => ({ resources: [{ id: 'db1', _self: 'dbs/A/', _rid: 'A' }] }),
+            }),
+            create: vi.fn(async (...args: unknown[]) => {
+                calls.push({ fn: 'databases.create', args });
+                return {};
+            }),
+            createIfNotExists: vi.fn(async (...args: unknown[]) => {
+                calls.push({ fn: 'databases.createIfNotExists', args });
+                return { statusCode: 201, database: { containers: { create: containerCreate } } };
+            }),
+        },
+        database: () => ({
+            containers: {
+                readAll: () => ({
+                    fetchAll: async () => ({
+                        resources: [
+                            {
+                                id: 'c1',
+                                _self: 'dbs/A/colls/B/',
+                                _rid: 'B',
+                                partitionKey: { paths: ['/pk'], kind: 'Hash', version: 2 },
+                            },
+                        ],
+                    }),
+                }),
+            },
         }),
-      },
-    }),
-    offers: {
-      readAll: () => ({
-        fetchAll: async () => ({ resources: [{ id: "o1", resource: "dbs/A/", content: { offerThroughput: 400 } }] }),
-      }),
-    },
-  };
-  return { client: client as unknown as CosmosClientLike, calls, containerCreate };
+        offers: {
+            readAll: () => ({
+                fetchAll: async () => ({
+                    resources: [{ id: 'o1', resource: 'dbs/A/', content: { offerThroughput: 400 } }],
+                }),
+            }),
+        },
+    };
+    return { client: client as unknown as CosmosClientLike, calls, containerCreate };
 };
 
-describe("createDataPlaneTransport over a host-owned client", () => {
-  it("maps SDK list results to resource references", async () => {
-    const { client } = fakeClient();
-    const transport = createDataPlaneTransport({ client, credentialKind: "key" });
-    expect(transport.credentialKind).toBe("key");
-    await expect(transport.listDatabases()).resolves.toEqual([{ id: "db1", selfLink: "dbs/A/", rid: "A" }]);
-    await expect(transport.listContainers("db1")).resolves.toEqual([
-      { id: "c1", selfLink: "dbs/A/colls/B/", rid: "B", partitionKey: { paths: ["/pk"], kind: "Hash", version: 2 } },
-    ]);
-    await expect(transport.listOffers()).resolves.toHaveLength(1);
-  });
-
-  it("returns no offers for serverless accounts", async () => {
-    const { client } = fakeClient();
-    (client as unknown as { offers: unknown }).offers = {
-      readAll: () => ({
-        fetchAll: async () => {
-          throw new Error("Message: Reading or replacing offers is not supported for serverless accounts.");
-        },
-      }),
-    };
-    await expect(createDataPlaneTransport({ client, credentialKind: "key" }).listOffers()).resolves.toEqual([]);
-  });
-
-  it("reports whether createIfNotExists created the database and flags it on container failure", async () => {
-    const { client, containerCreate } = fakeClient();
-    const transport = createDataPlaneTransport({ client, credentialKind: "key" });
-    await expect(transport.createContainer({ id: "db1" }, { id: "c1" })).resolves.toEqual({ databaseCreated: true });
-    containerCreate.mockRejectedValueOnce(Object.assign(new Error("Forbidden"), { code: 403 }));
-    await expect(transport.createContainer({ id: "db1" }, { id: "c1" })).rejects.toMatchObject({
-      code: 403,
-      databaseCreated: true,
+describe('createDataPlaneTransport over a host-owned client', () => {
+    it('maps SDK list results to resource references', async () => {
+        const { client } = fakeClient();
+        const transport = createDataPlaneTransport({ client, credentialKind: 'key' });
+        expect(transport.credentialKind).toBe('key');
+        await expect(transport.listDatabases()).resolves.toEqual([{ id: 'db1', selfLink: 'dbs/A/', rid: 'A' }]);
+        await expect(transport.listContainers('db1')).resolves.toEqual([
+            {
+                id: 'c1',
+                selfLink: 'dbs/A/colls/B/',
+                rid: 'B',
+                partitionKey: { paths: ['/pk'], kind: 'Hash', version: 2 },
+            },
+        ]);
+        await expect(transport.listOffers()).resolves.toHaveLength(1);
     });
-  });
 
-  it("issues the same SDK calls as Data Explorer through the resource service (golden parity)", async () => {
-    const golden = JSON.parse(
-      readFileSync(new URL("../fixtures/golden/explorer-payloads.json", import.meta.url), "utf8"),
-    );
-    const scenario = golden.scenarios.find((s: { name: string }) => s.name.startsWith("container: new database"));
-    const { client, calls } = fakeClient();
-    const service = createResourceService({
-      accountSnapshot: {
-        apiKind: "SQL",
-        capabilities: [],
-        enableFreeTier: false,
-        locationCount: 1,
-        readLocationCount: 1,
-        enableMultipleWriteLocations: false,
-        enableAnalyticalStorage: false,
-        disableLocalAuth: false,
-        workloadType: "None",
-      },
-      authType: "MasterKey",
-      transport: { mode: "auto", dataPlane: createDataPlaneTransport({ client, credentialKind: "key" }) },
-      credentials: {},
+    it('returns no offers for serverless accounts', async () => {
+        const { client } = fakeClient();
+        (client as unknown as { offers: unknown }).offers = {
+            readAll: () => ({
+                fetchAll: async () => {
+                    throw new Error('Message: Reading or replacing offers is not supported for serverless accounts.');
+                },
+            }),
+        };
+        await expect(createDataPlaneTransport({ client, credentialKind: 'key' }).listOffers()).resolves.toEqual([]);
     });
-    await service.createContainer(scenario.packageInput as CreateContainerInput);
-    // TEMPORARY: the package-header options differ from Data Explorer's, so compare request bodies only.
-    const bodies = (sdk: Array<{ fn: string; args: unknown[] }>) =>
-      sdk.map(({ fn, args }) => ({ fn, args: [args[0]] }));
-    expect(bodies(JSON.parse(JSON.stringify(calls)))).toEqual(bodies(scenario.sdk));
-    for (const { args } of calls) {
-      expect(args[args.length - 1]).toMatchObject({
-        initialHeaders: { [PACKAGE_REQUEST_HEADER]: PACKAGE_REQUEST_HEADER_VALUE },
-      });
-    }
-  });
+
+    it('reports whether createIfNotExists created the database and flags it on container failure', async () => {
+        const { client, containerCreate } = fakeClient();
+        const transport = createDataPlaneTransport({ client, credentialKind: 'key' });
+        await expect(transport.createContainer({ id: 'db1' }, { id: 'c1' })).resolves.toEqual({
+            databaseCreated: true,
+        });
+        containerCreate.mockRejectedValueOnce(Object.assign(new Error('Forbidden'), { code: 403 }));
+        await expect(transport.createContainer({ id: 'db1' }, { id: 'c1' })).rejects.toMatchObject({
+            code: 403,
+            databaseCreated: true,
+        });
+    });
+
+    it('issues the same SDK calls as Data Explorer through the resource service (golden parity)', async () => {
+        const golden = JSON.parse(
+            readFileSync(new URL('../fixtures/golden/explorer-payloads.json', import.meta.url), 'utf8'),
+        );
+        const scenario = golden.scenarios.find((s: { name: string }) => s.name.startsWith('container: new database'));
+        const { client, calls } = fakeClient();
+        const service = createResourceService({
+            accountSnapshot: {
+                apiKind: 'SQL',
+                capabilities: [],
+                enableFreeTier: false,
+                locationCount: 1,
+                readLocationCount: 1,
+                enableMultipleWriteLocations: false,
+                enableAnalyticalStorage: false,
+                disableLocalAuth: false,
+                workloadType: 'None',
+            },
+            authType: 'MasterKey',
+            transport: { mode: 'auto', dataPlane: createDataPlaneTransport({ client, credentialKind: 'key' }) },
+            credentials: {},
+        });
+        await service.createContainer(scenario.packageInput as CreateContainerInput);
+        // TEMPORARY: the package-header options differ from Data Explorer's, so compare request bodies only.
+        const bodies = (sdk: Array<{ fn: string; args: unknown[] }>) =>
+            sdk.map(({ fn, args }) => ({ fn, args: [args[0]] }));
+        expect(bodies(JSON.parse(JSON.stringify(calls)))).toEqual(bodies(scenario.sdk));
+        for (const { args } of calls) {
+            expect(args[args.length - 1]).toMatchObject({
+                initialHeaders: { [PACKAGE_REQUEST_HEADER]: PACKAGE_REQUEST_HEADER_VALUE },
+            });
+        }
+    });
 });
 
-describe("createDataPlaneTransport deletes", () => {
-  it("calls database(id).delete() and database(id).container(id).delete() like Data Explorer", async () => {
-    const databaseDelete = vi.fn(async () => ({}));
-    const containerDelete = vi.fn(async () => ({}));
-    const container = vi.fn(() => ({ delete: containerDelete }));
-    const database = vi.fn(() => ({ delete: databaseDelete, container }));
-    const client = { database } as unknown as CosmosClientLike;
-    const transport = createDataPlaneTransport({ client, credentialKind: "key" });
+describe('createDataPlaneTransport deletes', () => {
+    it('calls database(id).delete() and database(id).container(id).delete() like Data Explorer', async () => {
+        const databaseDelete = vi.fn(async () => ({}));
+        const containerDelete = vi.fn(async () => ({}));
+        const container = vi.fn(() => ({ delete: containerDelete }));
+        const database = vi.fn(() => ({ delete: databaseDelete, container }));
+        const client = { database } as unknown as CosmosClientLike;
+        const transport = createDataPlaneTransport({ client, credentialKind: 'key' });
 
-    await transport.deleteDatabase("db1");
-    expect(database).toHaveBeenLastCalledWith("db1");
-    expect(databaseDelete).toHaveBeenCalledWith({
-      initialHeaders: { [PACKAGE_REQUEST_HEADER]: PACKAGE_REQUEST_HEADER_VALUE },
+        await transport.deleteDatabase('db1');
+        expect(database).toHaveBeenLastCalledWith('db1');
+        expect(databaseDelete).toHaveBeenCalledWith({
+            initialHeaders: { [PACKAGE_REQUEST_HEADER]: PACKAGE_REQUEST_HEADER_VALUE },
+        });
+
+        const signal = new AbortController().signal;
+        await transport.deleteContainer('db1', 'c1', signal);
+        expect(container).toHaveBeenCalledWith('c1');
+        expect(containerDelete).toHaveBeenCalledWith({
+            initialHeaders: { [PACKAGE_REQUEST_HEADER]: PACKAGE_REQUEST_HEADER_VALUE },
+            abortSignal: signal,
+        });
     });
 
-    const signal = new AbortController().signal;
-    await transport.deleteContainer("db1", "c1", signal);
-    expect(container).toHaveBeenCalledWith("c1");
-    expect(containerDelete).toHaveBeenCalledWith({
-      initialHeaders: { [PACKAGE_REQUEST_HEADER]: PACKAGE_REQUEST_HEADER_VALUE },
-      abortSignal: signal,
+    it('passes SDK errors through so the service can read their status code', async () => {
+        const notFound = Object.assign(new Error('Resource Not Found'), { code: 404 });
+        const client = {
+            database: () => ({
+                delete: async () => {
+                    throw notFound;
+                },
+            }),
+        } as unknown as CosmosClientLike;
+        await expect(createDataPlaneTransport({ client, credentialKind: 'key' }).deleteDatabase('db1')).rejects.toBe(
+            notFound,
+        );
     });
-  });
-
-  it("passes SDK errors through so the service can read their status code", async () => {
-    const notFound = Object.assign(new Error("Resource Not Found"), { code: 404 });
-    const client = {
-      database: () => ({
-        delete: async () => {
-          throw notFound;
-        },
-      }),
-    } as unknown as CosmosClientLike;
-    await expect(createDataPlaneTransport({ client, credentialKind: "key" }).deleteDatabase("db1")).rejects.toBe(
-      notFound,
-    );
-  });
 });

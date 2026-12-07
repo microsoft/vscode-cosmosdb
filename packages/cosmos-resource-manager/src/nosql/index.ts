@@ -12,14 +12,14 @@
  * - Fluent UI v9 forms and fields, styled through `styles` props or `ResourceCreatorStylesProvider`.
  * - `createDataPlaneTransport` over a host-owned Cosmos DB client (the package never imports `@azure/cosmos`).
  */
-export * from "./core/index.js";
-export * from "./hooks/index.js";
-export * from "./ui/index.js";
-export { createDataPlaneTransport } from "../shared/data-plane/index.js";
+export * from './core/index.js';
+export * from './hooks/index.js';
+export * from './ui/index.js';
+export { createDataPlaneTransport } from '../shared/data-plane/index.js';
 export type {
-  CosmosClientLike,
-  CosmosQueryIteratorLike,
-  CosmosRequestOptionsLike,
-  CosmosResourceLike,
-  DataPlaneTransportSource,
-} from "../shared/data-plane/index.js";
+    CosmosClientLike,
+    CosmosQueryIteratorLike,
+    CosmosRequestOptionsLike,
+    CosmosResourceLike,
+    DataPlaneTransportSource,
+} from '../shared/data-plane/index.js';

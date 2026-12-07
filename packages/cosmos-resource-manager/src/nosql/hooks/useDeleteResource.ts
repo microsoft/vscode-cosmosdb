@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import {
   useDeleteContainerWorkflow,
   useDeleteDatabaseWorkflow,
@@ -7,7 +12,7 @@ import {
   type UseDeleteContainerOptions,
   type UseDeleteDatabaseOptions,
 } from "../../shared/hooks/useDeleteResource.js";
-import type { HostContext, Translate } from "../core/index.js";
+import { type HostContext, type Translate } from "../core/index.js";
 import { useResourceService, useTranslator } from "./shared.js";
 
 export { confirmationMatches, getDeleteFormErrorMessage } from "../../shared/hooks/useDeleteResource.js";

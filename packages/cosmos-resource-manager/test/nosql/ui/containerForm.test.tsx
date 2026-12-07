@@ -1,9 +1,14 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 // @vitest-environment jsdom
 import { FluentProvider, webLightTheme } from "@fluentui/react-components";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AccountSnapshot, DataPlaneTransport, HostContext } from "../../../src/nosql/core/index.js";
+import { type AccountSnapshot, type DataPlaneTransport, type HostContext } from "../../../src/nosql/core/index.js";
 import {
   CreateContainerForm,
   useCreateContainer,
@@ -218,7 +223,7 @@ describe("hierarchical partition key", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hierarchical partition key" }));
     fireEvent.click(screen.getByRole("button", { name: "Add another property" }));
     fireEvent.click(screen.getByRole("button", { name: "Add another property" }));
-    expect((screen.getByRole("checkbox", { name: /Use \/id as the final level/ }) as HTMLInputElement).disabled).toBe(
+    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Use \/id as the final level/ }).disabled).toBe(
       true,
     );
     fireEvent.click(screen.getByRole("button", { name: "Remove hierarchical level 3" }));
@@ -324,7 +329,7 @@ describe("additional container settings", () => {
   it("renders analytical store as a checkbox", async () => {
     await setup({}, { enableAnalyticalStorage: true });
     fireEvent.click(screen.getByRole("button", { name: /Additional container settings/ }));
-    const checkbox = screen.getByRole("checkbox", { name: /Analytical store/ }) as HTMLInputElement;
+    const checkbox = screen.getByRole<HTMLInputElement>("checkbox", { name: /Analytical store/ });
     expect(checkbox.id).toBe("enableAnalyticalStoreBtn");
     expect(checkbox.checked).toBe(false);
   });
@@ -364,7 +369,7 @@ describe("Copilot partition key advisor", () => {
 
     const pane = await screen.findByRole("complementary", { name: "Copilot" });
     expect(onAdvisorOpenChange).toHaveBeenLastCalledWith(true);
-    const composer = within(pane).getByRole("textbox") as HTMLTextAreaElement;
+    const composer = within(pane).getByRole<HTMLTextAreaElement>("textbox");
     expect(composer.value).toBe(
       "I\u2019m considering /id as my partition key. Help me check it against my query patterns and growth needs.",
     );
@@ -377,7 +382,7 @@ describe("Copilot partition key advisor", () => {
     fireEvent.click(within(pane).getByRole("button", { name: "Use this key" }));
     expect(screen.queryByRole("complementary", { name: "Copilot" })).toBeNull();
     expect(keyInput(container).value).toBe("/tenantId");
-    expect((screen.getByRole("checkbox", { name: /Use \/id as the final level/ }) as HTMLInputElement).checked).toBe(
+    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Use \/id as the final level/ }).checked).toBe(
       true,
     );
     await waitFor(() => expect(document.activeElement).toBe(keyInput(container)));
@@ -407,7 +412,7 @@ describe("Copilot partition key advisor", () => {
     const legacyPane = await screen.findByRole("complementary", { name: "Copilot" });
     fireEvent.click(within(legacyPane).getByRole("button", { name: "Orders" }));
     await within(legacyPane).findByText("/customerId + /orderId");
-    expect((within(legacyPane).getByRole("button", { name: "Use this key" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(legacyPane).getByRole<HTMLButtonElement>("button", { name: "Use this key" }).disabled).toBe(true);
     expect(within(legacyPane).getByText("Hierarchical keys aren't available with the legacy SDK option.")).toBeTruthy();
   });
 

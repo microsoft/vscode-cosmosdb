@@ -1,4 +1,9 @@
-import type { AccountCoordinates } from "../types/account.js";
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { type AccountCoordinates } from "../types/account.js";
 
 export const DEFAULT_ARM_ENDPOINT = "https://management.azure.com";
 /** Data Explorer parity (decision #16). Portal passes its own version through `HostContext.arm.apiVersion`. */

@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { Link, MessageBar, MessageBarBody, Spinner } from "@fluentui/react-components";
 import * as React from "react";
 import { LegacyContainerIdField } from "../../../shared/ui/legacy/ContainerIdField.js";
@@ -11,9 +16,9 @@ import {
   useResourceCreatorStyles,
   useSlotClassNames,
 } from "../../../shared/ui/styles/StylesProvider.js";
-import type {
-  LegacyCreateTablesTableFormFieldStyles,
-  LegacyCreateTablesTableFormStyles,
+import {
+  type LegacyCreateTablesTableFormFieldStyles,
+  type LegacyCreateTablesTableFormStyles,
 } from "../../../shared/ui/styles/types.js";
 import { getCostAcknowledgementText, getUpsellMessage, Links, type TableFormAction } from "../../core/index.js";
 import {

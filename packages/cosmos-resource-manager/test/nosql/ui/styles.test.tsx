@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 // @vitest-environment jsdom
 import { FluentProvider, makeStyles, webLightTheme } from "@fluentui/react-components";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -291,7 +296,7 @@ describe("submit button contrast", () => {
         <DatabaseHost host={makeHost(dataPlane)} />
       </FluentProvider>,
     );
-    const submit = screen.getByRole("button", { name: "Review + create" }) as HTMLButtonElement;
+    const submit = screen.getByRole<HTMLButtonElement>("button", { name: "Review + create" });
     expect(submit.disabled).toBe(true);
     releaseList();
     await waitFor(() => expect(submit.disabled).toBe(false));

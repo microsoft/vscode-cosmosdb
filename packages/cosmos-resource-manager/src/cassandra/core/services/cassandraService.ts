@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import {
   createResourceCore,
   resolveTransport,
@@ -6,7 +11,7 @@ import {
 } from "../../../shared/core/services/resourceCore.js";
 import { getErrorMessage, ResourceOperationError } from "../../../shared/core/types/errors.js";
 import { createOperationProgress } from "../../../shared/core/services/operationProgress.js";
-import type { CreatedEvent } from "../../../shared/core/types/host.js";
+import { type CreatedEvent } from "../../../shared/core/types/host.js";
 import {
   cassandraKeyspacePath,
   cassandraKeyspacesPath,
@@ -23,8 +28,8 @@ import {
 } from "../requests/builders.js";
 import { parseCqlTableSchema } from "../schema/parseCqlSchema.js";
 import { createTranslator, type Translate } from "../strings/index.js";
-import type { CassandraDdlRequest, CassandraProxyTransport, HostContext } from "../types/host.js";
-import type { CreateTableInput } from "../types/inputs.js";
+import { type CassandraDdlRequest, type CassandraProxyTransport, type HostContext } from "../types/host.js";
+import { type CreateTableInput } from "../types/inputs.js";
 
 /** How Add Table reaches the service: CQL through the host's proxy (Data Explorer) or ARM (Azure portal). */
 export type TableTransport = "proxy" | "arm";

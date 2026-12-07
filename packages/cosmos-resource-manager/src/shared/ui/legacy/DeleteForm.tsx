@@ -1,3 +1,10 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* oxlint-disable jsx-a11y/no-autofocus */
+
 import { Button, MessageBar, MessageBarActions, MessageBarBody } from "@fluentui/react-components";
 import * as React from "react";
 import {
@@ -12,8 +19,8 @@ import { ResourcePickerField } from "../fields/ResourcePickerField.js";
 import { FormFrame } from "../shared/FormFrame.js";
 import { useFormStyles } from "../styles/formStyles.js";
 import { combineStyles, useResourceCreatorStyles, useSlotClassNames } from "../styles/StylesProvider.js";
-import type { LegacyDeleteFormFieldStyles, LegacyDeleteFormStyles } from "../styles/types.js";
-import type { DeleteFormIds } from "../forms/DeleteForm.js";
+import { type LegacyDeleteFormFieldStyles, type LegacyDeleteFormStyles } from "../styles/types.js";
+import { type DeleteFormIds } from "../forms/DeleteForm.js";
 import { getTestId } from "../shared/testIds.js";
 
 export interface LegacyDeleteDatabaseFormProps {

@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { buildArmCreateDatabaseBody } from "../../../shared/core/requests/builders.js";
 import {
   createResourceCore,
@@ -7,13 +12,13 @@ import {
 } from "../../../shared/core/services/resourceCore.js";
 import { getErrorMessage, ResourceOperationError } from "../../../shared/core/types/errors.js";
 import { createOperationProgress } from "../../../shared/core/services/operationProgress.js";
-import type { CreatedEvent } from "../../../shared/core/types/host.js";
+import { type CreatedEvent } from "../../../shared/core/types/host.js";
 import { mongoCollectionPath, mongoCollectionsPath, mongoDatabasePath, mongoDatabasesPath } from "../arm/mongoUrls.js";
 import { toMongoAccountSnapshot } from "../logic/account.js";
 import { buildArmCreateCollectionBody, buildMongoProxyCreateCollectionRequest } from "../requests/builders.js";
 import { createTranslator, type Translate } from "../strings/index.js";
-import type { HostContext, MongoProxyCreateCollectionRequest, MongoProxyTransport } from "../types/host.js";
-import type { CreateCollectionInput } from "../types/inputs.js";
+import { type HostContext, type MongoProxyCreateCollectionRequest, type MongoProxyTransport } from "../types/host.js";
+import { type CreateCollectionInput } from "../types/inputs.js";
 
 /** How New Collection reaches the service: ARM, or the host's Mongo proxy (Data Explorer's non-ARM sessions). */
 export type CollectionTransport = "arm" | "proxy";

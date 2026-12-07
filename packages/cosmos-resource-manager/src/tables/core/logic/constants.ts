@@ -1,5 +1,10 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { CollectionCreation } from "../../../shared/core/logic/constants.js";
-import type { PartitionKey } from "../../../shared/core/types/resources.js";
+import { type PartitionKey } from "../../../shared/core/types/resources.js";
 
 /** The fixed data-plane database every table lives in. Users never create, select or (in this package) delete it. */
 export const TABLES_DATABASE_ID = "TablesDB";

@@ -1,3 +1,10 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* oxlint-disable jsx-a11y/no-autofocus */
+
 import { Link, mergeClasses, MessageBar, MessageBarBody, Spinner } from "@fluentui/react-components";
 import * as React from "react";
 import { DatabaseField } from "../../../shared/ui/fields/DatabaseField.js";
@@ -8,7 +15,7 @@ import { CollapsibleSection } from "../../../shared/ui/layout/CollapsibleSection
 import { FormSection } from "../../../shared/ui/layout/FormSection.js";
 import { DEFAULT_VSCODE_ADVISOR_HREF } from "../../../shared/ui/layout/HelpFooter.js";
 import { SetupCard } from "../../../shared/ui/layout/SetupCard.js";
-import type { FieldError } from "../../../shared/ui/layout/ValidationCallout.js";
+import { type FieldError } from "../../../shared/ui/layout/ValidationCallout.js";
 import { QuickstartTour } from "../../../shared/ui/quickstart/QuickstartTour.js";
 import { FormFrame } from "../../../shared/ui/shared/FormFrame.js";
 import { useFormStyles } from "../../../shared/ui/styles/formStyles.js";
@@ -18,7 +25,7 @@ import {
   useResourceCreatorStyles,
   useSlotClassNames,
 } from "../../../shared/ui/styles/StylesProvider.js";
-import type { CreateGraphFormFieldStyles, CreateGraphFormStyles } from "../../../shared/ui/styles/types.js";
+import { type CreateGraphFormFieldStyles, type CreateGraphFormStyles } from "../../../shared/ui/styles/types.js";
 import {
   FreeTierLimits,
   getCostAcknowledgementText,

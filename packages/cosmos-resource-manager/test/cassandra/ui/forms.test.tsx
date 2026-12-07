@@ -1,3 +1,10 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* oxlint-disable jsx-a11y/no-autofocus */
+
 // @vitest-environment jsdom
 import { FluentProvider, webLightTheme } from "@fluentui/react-components";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -181,7 +188,7 @@ describe("CreateKeyspaceForm shared throughput", () => {
     const checkbox = screen.getByRole("checkbox", { name: "Share throughput across tables" });
     expect(screen.getByTestId("provision-shared-throughput")).toBe(checkbox);
     fireEvent.click(checkbox);
-    const input = screen.getByRole("spinbutton", { name: "Required RU/s" }) as HTMLInputElement;
+    const input = screen.getByRole<HTMLInputElement>("spinbutton", { name: "Required RU/s" });
     expect(input.value).toBe("400");
     expect(screen.getByText("Tables in this keyspace share its throughput.")).toBeTruthy();
     fireEvent.change(input, { target: { value: "450" } });
@@ -267,6 +274,7 @@ describe("LegacyCreateTableForm", () => {
     host.transport.cassandraProxy = {
       executeDdl: async (request) => {
         if (request.kind === "createTable") {
+          // oxlint-disable-next-line typescript/only-throw-error
           throw { status: 400, message: "Invalid column type" };
         }
       },
@@ -361,6 +369,7 @@ describe("CreateTableForm (Recommended setup design)", () => {
     host.transport.cassandraProxy = {
       executeDdl: async (request) => {
         if (request.kind === "createTable") {
+          // oxlint-disable-next-line typescript/only-throw-error
           throw { status: 400, message: "Invalid column type" };
         }
       },

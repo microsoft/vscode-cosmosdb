@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 // Forms
 export { CreateTablesTableForm } from "./forms/CreateTablesTableForm.js";
 export type { CreateTablesTableFormProps } from "./forms/CreateTablesTableForm.js";

@@ -1,5 +1,10 @@
-import type { ThroughputSetting } from "../../../shared/core/logic/throughput.js";
-import type { CassandraTableSchema } from "../schema/types.js";
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { type ThroughputSetting } from "../../../shared/core/logic/throughput.js";
+import { type CassandraTableSchema } from "../schema/types.js";
 
 export type {
   CreateDatabaseInput as CreateKeyspaceInput,

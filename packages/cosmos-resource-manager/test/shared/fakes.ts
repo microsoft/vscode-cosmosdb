@@ -1,4 +1,9 @@
-import type { ArmHttpClient, ArmHttpRequest, ArmHttpResponse } from "../../src/shared/core/index.js";
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { type ArmHttpClient, type ArmHttpRequest, type ArmHttpResponse } from "../../src/shared/core/index.js";
 
 export interface FakeResponse {
   status: number;

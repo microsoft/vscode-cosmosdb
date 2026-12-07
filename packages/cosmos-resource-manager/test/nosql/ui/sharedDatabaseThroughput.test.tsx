@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 // @vitest-environment jsdom
 import { FluentProvider, webLightTheme } from "@fluentui/react-components";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -70,7 +75,7 @@ describe("NoSQL CreateDatabaseForm controlled shared throughput", () => {
     expect(screen.queryByRole("spinbutton")).toBeNull();
 
     rerender(<Form config={{ ...config, value: { mode: "manual", throughput: 600 } }} />);
-    const input = screen.getByRole("spinbutton", { name: "Required RU/s" }) as HTMLInputElement;
+    const input = screen.getByRole<HTMLInputElement>("spinbutton", { name: "Required RU/s" });
     expect(screen.getByTestId("shared-throughput-value")).toBe(input);
     expect(screen.getByTestId("shared-throughput-manual")).toBe(screen.getByRole("radio", { name: "Manual" }));
     expect(input.value).toBe("600");
@@ -89,7 +94,7 @@ describe("NoSQL CreateDatabaseForm controlled shared throughput", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Autoscale" }));
     expect(onChange).toHaveBeenLastCalledWith({ mode: "autoscale", maxThroughput: 1000 });
     rerender(<Form controller={controller} config={{ value: { mode: "autoscale", maxThroughput: 5000 }, onChange }} />);
-    const input = screen.getByRole("spinbutton", { name: "Maximum RU/s" }) as HTMLInputElement;
+    const input = screen.getByRole<HTMLInputElement>("spinbutton", { name: "Maximum RU/s" });
     expect(input.value).toBe("5000");
     fireEvent.change(input, { target: { value: "8000" } });
     expect(onChange).toHaveBeenLastCalledWith({ mode: "autoscale", maxThroughput: 8000 });
@@ -130,8 +135,8 @@ describe("NoSQL CreateDatabaseForm controlled shared throughput", () => {
     render(
       <Form config={{ value: { mode: "autoscale", maxThroughput: 5000 }, onChange, autoscaleAvailable: false }} />,
     );
-    expect((screen.getByRole("radio", { name: "Autoscale" }) as HTMLInputElement).disabled).toBe(true);
-    expect((screen.getByRole("spinbutton") as HTMLInputElement).value).toBe("5000");
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: "Autoscale" }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLInputElement>("spinbutton").value).toBe("5000");
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("radio", { name: "Manual" }));
     expect(onChange).toHaveBeenCalledWith({ mode: "manual", throughput: 400 });

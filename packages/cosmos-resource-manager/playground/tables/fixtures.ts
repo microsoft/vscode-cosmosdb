@@ -1,4 +1,9 @@
-import type { AccountSnapshot, TableFormContext, TableFormState } from "../../src/tables/core/index.js";
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { type AccountSnapshot, type TableFormContext, type TableFormState } from "../../src/tables/core/index.js";
 import { createInitialTableFormState } from "../../src/tables/core/index.js";
 
 export type PreviewHost = "portal" | "explorer";

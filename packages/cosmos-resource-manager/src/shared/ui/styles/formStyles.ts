@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { makeStyles, tokens } from "@fluentui/react-components";
 
 /** Layout shared by the forms and fields: scrollable body plus a footer that stays at the bottom of the pane. */

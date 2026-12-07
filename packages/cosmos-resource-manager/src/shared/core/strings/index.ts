@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 export type FormatValues = Record<string, string | number | undefined>;
 
 /** Replaces `{{name}}` placeholders. Unknown placeholders are left untouched. */

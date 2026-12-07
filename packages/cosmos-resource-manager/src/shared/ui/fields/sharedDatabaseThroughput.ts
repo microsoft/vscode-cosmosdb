@@ -1,4 +1,9 @@
-import type { ThroughputSetting } from "../../core/index.js";
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { type ThroughputSetting } from "../../core/index.js";
 
 /**
  * Controlled shared database (`/nosql`) or keyspace (`/cassandra`) throughput; omitted values leave throughput at

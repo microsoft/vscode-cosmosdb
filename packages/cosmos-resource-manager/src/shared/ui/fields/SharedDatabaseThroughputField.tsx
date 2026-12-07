@@ -1,7 +1,12 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { Checkbox, Field, Input, makeStyles, Radio, RadioGroup, tokens } from "@fluentui/react-components";
 import * as React from "react";
 import { AutoPilot, getThroughputValue, ManualThroughput, type CoreTranslate } from "../../core/index.js";
-import type { SharedDatabaseThroughputOptions } from "./sharedDatabaseThroughput.js";
+import { type SharedDatabaseThroughputOptions } from "./sharedDatabaseThroughput.js";
 import { testIdProps } from "../shared/testIds.js";
 
 const useStyles = makeStyles({

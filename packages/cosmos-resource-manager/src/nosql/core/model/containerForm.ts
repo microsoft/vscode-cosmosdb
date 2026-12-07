@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import {
   getDefaultAutoscaleThroughput,
   isFullTextSearchPreviewFeaturesEnabled,
@@ -41,10 +46,10 @@ import {
   type VectorEmbeddingEntry,
   type VectorEntryErrors,
 } from "../logic/vector.js";
-import type { StringKey } from "../strings/index.js";
-import type { AccountSnapshot } from "../../../shared/core/types/account.js";
-import type { CreateContainerInput } from "../types/inputs.js";
-import type { DatabaseInfo, FullTextPolicy } from "../types/resources.js";
+import { type StringKey } from "../strings/index.js";
+import { type AccountSnapshot } from "../../../shared/core/types/account.js";
+import { type CreateContainerInput } from "../types/inputs.js";
+import { type DatabaseInfo, type FullTextPolicy } from "../types/resources.js";
 
 export interface ContainerFormContext {
   account: AccountSnapshot;

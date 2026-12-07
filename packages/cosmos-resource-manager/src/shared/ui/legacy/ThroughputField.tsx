@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import {
   Checkbox,
   Field,
@@ -21,7 +26,7 @@ import {
   type CostEstimate,
   type CoreTranslate,
 } from "../../core/index.js";
-import type { ThroughputFieldSlot, ThroughputFieldStyles } from "../styles/types.js";
+import { type ThroughputFieldSlot, type ThroughputFieldStyles } from "../styles/types.js";
 import { useSlotClassNames } from "../styles/StylesProvider.js";
 import { testIdProps } from "../shared/testIds.js";
 

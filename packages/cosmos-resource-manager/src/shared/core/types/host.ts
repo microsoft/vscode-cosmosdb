@@ -1,4 +1,9 @@
-import type { AccountCoordinates, AccountSnapshot } from "./account.js";
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { type AccountCoordinates, type AccountSnapshot } from "./account.js";
 
 /** Mirrors Data Explorer's `AuthType`. Only used by `transport.mode: "auto"` routing. */
 export type HostAuthType = "AAD" | "MasterKey" | "ConnectionString" | "ResourceToken" | "EncryptedToken";

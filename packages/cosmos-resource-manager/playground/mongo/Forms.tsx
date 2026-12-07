@@ -1,3 +1,10 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* oxlint-disable jsx-a11y/no-autofocus */
+
 import * as React from "react";
 import {
   CreateCollectionForm,
@@ -15,7 +22,7 @@ import {
   type HostContext,
 } from "../../src/mongo/index.js";
 import { defaultFormLayoutOptions, PreviewFrame, type FormLayoutOptions } from "../shared/preview.js";
-import type { PreviewHost } from "./fixtures.js";
+import { type PreviewHost } from "./fixtures.js";
 
 interface FormProps {
   host: HostContext;

@@ -1,5 +1,10 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { PARTITION_KEY_VERSION } from "../../../shared/core/logic/partitionKey.js";
-import type { PartitionKey } from "../../../shared/core/types/resources.js";
+import { type PartitionKey } from "../../../shared/core/types/resources.js";
 import { RESERVED_GRAPH_PARTITION_KEYS } from "./constants.js";
 
 /**

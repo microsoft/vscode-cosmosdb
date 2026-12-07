@@ -1,10 +1,17 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* oxlint-disable jsx-a11y/no-autofocus */
+
 import { mergeClasses, MessageBar, MessageBarBody, Spinner } from "@fluentui/react-components";
 import * as React from "react";
 import { DatabaseField } from "../../../shared/ui/fields/DatabaseField.js";
 import { ThroughputSetupRow } from "../../../shared/ui/fields/ThroughputSetupRow.js";
 import { FormSection } from "../../../shared/ui/layout/FormSection.js";
 import { SetupCard } from "../../../shared/ui/layout/SetupCard.js";
-import type { FieldError } from "../../../shared/ui/layout/ValidationCallout.js";
+import { type FieldError } from "../../../shared/ui/layout/ValidationCallout.js";
 import { FormFrame } from "../../../shared/ui/shared/FormFrame.js";
 import { QuickstartTour } from "../../../shared/ui/quickstart/QuickstartTour.js";
 import { useFormStyles } from "../../../shared/ui/styles/formStyles.js";
@@ -14,7 +21,7 @@ import {
   useResourceCreatorStyles,
   useSlotClassNames,
 } from "../../../shared/ui/styles/StylesProvider.js";
-import type { CreateTableFormFieldStyles, CreateTableFormStyles } from "../../../shared/ui/styles/types.js";
+import { type CreateTableFormFieldStyles, type CreateTableFormStyles } from "../../../shared/ui/styles/types.js";
 import {
   FreeTierLimits,
   getCostAcknowledgementText,

@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { PACKAGE_NAME, PACKAGE_VERSION } from "../src/shared/core/packageInfo.js";

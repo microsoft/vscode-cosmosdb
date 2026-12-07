@@ -1,6 +1,11 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { mergeClasses } from "@fluentui/react-components";
 import * as React from "react";
-import type { ResourceCreatorStyles, SlotClassNames } from "./types.js";
+import { type ResourceCreatorStyles, type SlotClassNames } from "./types.js";
 
 const StylesContext = React.createContext<ResourceCreatorStyles>({});
 

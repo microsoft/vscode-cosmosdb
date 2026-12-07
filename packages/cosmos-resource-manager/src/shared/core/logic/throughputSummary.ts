@@ -1,5 +1,10 @@
-import type { FormatValues } from "../strings/index.js";
-import type { CostEstimate } from "./pricing.js";
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { type FormatValues } from "../strings/index.js";
+import { type CostEstimate } from "./pricing.js";
 
 /** The strings {@link getThroughputSummary} reads. */
 export type ThroughputSummaryStringKey =

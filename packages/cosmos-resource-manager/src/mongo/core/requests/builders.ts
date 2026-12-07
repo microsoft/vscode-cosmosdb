@@ -1,8 +1,13 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { buildArmThroughputOptions, type ArmCreateUpdateOptions } from "../../../shared/core/requests/builders.js";
 import { getThroughputValue } from "../../../shared/core/logic/throughput.js";
 import { MONGO_WILDCARD_INDEXES } from "../logic/constants.js";
-import type { MongoProxyCreateCollectionRequest } from "../types/host.js";
-import type { CreateCollectionInput } from "../types/inputs.js";
+import { type MongoProxyCreateCollectionRequest } from "../types/host.js";
+import { type CreateCollectionInput } from "../types/inputs.js";
 
 export interface ArmMongoIndex {
   key: { keys: string[] };

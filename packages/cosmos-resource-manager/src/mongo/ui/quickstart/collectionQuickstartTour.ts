@@ -1,5 +1,10 @@
-import type { QuickstartTourLabels, QuickstartTourStep } from "../../../shared/ui/quickstart/QuickstartTour.js";
-import type { Translate } from "../../core/index.js";
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { type QuickstartTourLabels, type QuickstartTourStep } from "../../../shared/ui/quickstart/QuickstartTour.js";
+import { type Translate } from "../../core/index.js";
 
 /**
  * The Quick start steps of the New Collection form: database, collection name, shard key, throughput and create. The

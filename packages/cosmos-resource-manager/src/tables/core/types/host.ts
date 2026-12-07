@@ -1,6 +1,11 @@
-import type { HostContextBase, TransportOptions } from "../../../shared/core/types/host.js";
-import type { Offer } from "../../../shared/core/types/resources.js";
-import type { StringOverrides } from "../strings/index.js";
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { type HostContextBase, type TransportOptions } from "../../../shared/core/types/host.js";
+import { type Offer } from "../../../shared/core/types/resources.js";
+import { type StringOverrides } from "../strings/index.js";
 
 export interface TablesTransportOptions extends TransportOptions {
   /**

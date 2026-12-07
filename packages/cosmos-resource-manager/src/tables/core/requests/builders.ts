@@ -1,11 +1,16 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import {
   applySdkThroughput,
   buildArmThroughputOptions,
   type ArmCreateUpdateOptions,
 } from "../../../shared/core/requests/builders.js";
-import type { SdkContainerRequest, SdkDatabaseRequest } from "../../../shared/core/types/host.js";
+import { type SdkContainerRequest, type SdkDatabaseRequest } from "../../../shared/core/types/host.js";
 import { createTablesPartitionKey, TABLES_DATABASE_ID } from "../logic/constants.js";
-import type { CreateTableInput } from "../types/inputs.js";
+import { type CreateTableInput } from "../types/inputs.js";
 
 /** ARM `TableCreateUpdateParameters`, as Data Explorer fills it: no `location`, `tags`, partition key or indexing (K3). */
 export interface ArmTableCreateUpdateParameters {

@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import {
   createTranslator,
   parseCqlTableSchema,
@@ -223,6 +228,7 @@ export const createMockSession = ({ scenario, values, accountId, previewHost, se
       await new Promise<void>((resolve, reject) => {
         const abort = (): void => {
           clearTimeout(timer);
+          // oxlint-disable-next-line typescript/prefer-promise-reject-errors
           reject(signal?.reason);
         };
         const timer = setTimeout(() => {
@@ -580,6 +586,7 @@ export const createMockSession = ({ scenario, values, accountId, previewHost, se
             () => {
               requests.push({ ...request, status: 0, message: "No response; the caller aborted (timeout)." });
               publish();
+              // oxlint-disable-next-line typescript/prefer-promise-reject-errors
               reject(signal.reason);
             },
             { once: true },
@@ -592,6 +599,7 @@ export const createMockSession = ({ scenario, values, accountId, previewHost, se
         if (signal?.aborted) {
           throw error;
         }
+        // oxlint-disable-next-line typescript/only-throw-error
         throw { status: statusOf(error), message: error instanceof Error ? error.message : String(error) };
       }
     },

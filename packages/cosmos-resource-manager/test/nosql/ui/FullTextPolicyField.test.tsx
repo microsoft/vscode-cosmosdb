@@ -1,10 +1,15 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 // @vitest-environment jsdom
 import { FluentProvider, webLightTheme } from "@fluentui/react-components";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTranslator, fullTextLanguages } from "../../../src/nosql/core/index.js";
-import type { FullTextAnalysisSpec, FullTextLanguageLabel, FullTextPolicy } from "../../../src/nosql/core/index.js";
+import { type FullTextAnalysisSpec, type FullTextLanguageLabel, type FullTextPolicy } from "../../../src/nosql/core/index.js";
 import { FullTextPolicyField } from "../../../src/nosql/ui/fields/FullTextPolicyField.js";
 import { StopwordSettings } from "../../../src/nosql/ui/fields/StopwordSettings.js";
 
@@ -31,7 +36,7 @@ const renderField = (
   return { changed, container };
 };
 
-const pathInput = (): HTMLInputElement => screen.getByRole("textbox", { name: /^Path/ }) as HTMLInputElement;
+const pathInput = (): HTMLInputElement => screen.getByRole<HTMLInputElement>("textbox", { name: /^Path/ });
 
 const standardPolicy: FullTextPolicy = {
   defaultLanguage: "en-US",
@@ -216,8 +221,8 @@ describe("FullTextPolicyField (Fluent v9)", () => {
     const future: FullTextPolicy = { ...standardPolicy, package: "future", fullTextPaths: [{ path: "" }] };
     const { changed } = renderField(future);
     expect(screen.getByRole("status").textContent).toContain("settings this editor cannot safely change");
-    expect((screen.getByRole("button", { name: "Add full text path" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("combobox", { name: /^Default language/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Add full text path" }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("combobox", { name: /^Default language/ }).disabled).toBe(true);
     expect(screen.queryByRole("button", { name: "Delete full text path 1" })).toBeNull();
     expect(screen.queryByText(/Needs attention/)).toBeNull();
     expect(changed).toHaveBeenLastCalledWith(future, true);
@@ -312,10 +317,10 @@ describe("StopwordSettings", () => {
       />,
     );
     expect(screen.getByText("Select a stopword list to customize the words below.")).toBeTruthy();
-    expect((screen.getByRole("textbox", { name: "Additional stopwords" }) as HTMLTextAreaElement).disabled).toBe(true);
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Additional stopwords" }).disabled).toBe(true);
     rerender(<StopwordSettings {...baseProps} spec={spec} disabled={false} onChange={onChange} />);
     expect(screen.queryByText("Select a stopword list to customize the words below.")).toBeNull();
-    expect((screen.getByRole("textbox", { name: "Additional stopwords" }) as HTMLTextAreaElement).disabled).toBe(false);
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Additional stopwords" }).disabled).toBe(false);
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -337,7 +342,7 @@ describe("StopwordSettings", () => {
         onChange={vi.fn()}
       />,
     );
-    expect((screen.getByRole("textbox", { name: "Additional stopwords" }) as HTMLTextAreaElement).disabled).toBe(true);
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Additional stopwords" }).disabled).toBe(true);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(
       screen.queryByText(

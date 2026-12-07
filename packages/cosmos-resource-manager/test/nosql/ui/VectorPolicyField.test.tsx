@@ -1,10 +1,15 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 // @vitest-environment jsdom
 import { FluentProvider, webLightTheme } from "@fluentui/react-components";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTranslator } from "../../../src/nosql/core/index.js";
-import type { VectorEmbeddingEntry } from "../../../src/nosql/core/index.js";
+import { type VectorEmbeddingEntry } from "../../../src/nosql/core/index.js";
 import { VectorPolicyField } from "../../../src/nosql/ui/fields/VectorPolicyField.js";
 
 const t = createTranslator();
@@ -81,7 +86,7 @@ describe("VectorPolicyField (v9)", () => {
   it("renders an existing entry", () => {
     renderField([flatEntry]);
     expect(screen.getByText("Vector embedding 1")).toBeTruthy();
-    expect((screen.getByPlaceholderText("/vector1") as HTMLInputElement).value).toBe("/vector1");
+    expect(screen.getByPlaceholderText<HTMLInputElement>("/vector1").value).toBe("/vector1");
     expect(screen.getAllByRole("combobox").map((combobox) => combobox.textContent)).toEqual([
       "float32",
       "euclidean",
@@ -197,6 +202,6 @@ describe("VectorPolicyField (v9)", () => {
     fireEvent.click(container.querySelector("#delete-Vector-embedding-1") as HTMLElement);
     expect(lastEntries()).toEqual([{ ...flatEntry, path: "/vector2" }]);
     expect(screen.queryByText("Vector embedding 2")).toBeNull();
-    expect((screen.getByPlaceholderText("/vector1") as HTMLInputElement).value).toBe("/vector2");
+    expect(screen.getByPlaceholderText<HTMLInputElement>("/vector1").value).toBe("/vector2");
   });
 });

@@ -1,3 +1,10 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* oxlint-disable jsx-a11y/no-autofocus */
+
 import {
   Button,
   makeStyles,
@@ -9,7 +16,7 @@ import {
 } from "@fluentui/react-components";
 import { CopyRegular } from "@fluentui/react-icons";
 import * as React from "react";
-import type { DeleteContainerControllerOf, DeleteDatabaseControllerOf } from "../../hooks/useDeleteResource.js";
+import { type DeleteContainerControllerOf, type DeleteDatabaseControllerOf } from "../../hooks/useDeleteResource.js";
 import { DeleteFeedbackField } from "../fields/DeleteFeedbackField.js";
 import { NameField } from "../fields/NameField.js";
 import { ResourcePickerField } from "../fields/ResourcePickerField.js";
@@ -20,7 +27,7 @@ import { FormFrame } from "../shared/FormFrame.js";
 import { useFormStyles } from "../styles/formStyles.js";
 import { useSetupFormStyles } from "../styles/setupFormStyles.js";
 import { combineStyles, useResourceCreatorStyles, useSlotClassNames } from "../styles/StylesProvider.js";
-import type { DeleteFormFieldStyles, DeleteFormStyles } from "../styles/types.js";
+import { type DeleteFormFieldStyles, type DeleteFormStyles } from "../styles/types.js";
 import { getTestId } from "../shared/testIds.js";
 
 export interface DeleteDatabaseFormProps {

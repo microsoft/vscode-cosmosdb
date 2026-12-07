@@ -1,6 +1,11 @@
-import type { ThroughputSetting } from "../../../shared/core/logic/throughput.js";
-import type { PartitionKey } from "../../../shared/core/types/resources.js";
-import type { FullTextPolicy, IndexingPolicy, UniqueKeyPolicy, VectorEmbeddingPolicy } from "./resources.js";
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { type ThroughputSetting } from "../../../shared/core/logic/throughput.js";
+import { type PartitionKey } from "../../../shared/core/types/resources.js";
+import { type FullTextPolicy, type IndexingPolicy, type UniqueKeyPolicy, type VectorEmbeddingPolicy } from "./resources.js";
 
 export type {
   CreateDatabaseInput,

@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 /**
  * Names and settings the Quick start form pre-fills (Data Explorer's "Launch quick start" sample for MongoDB): a new
  * database, `SampleCollection` sharded on `categoryId`, and dedicated autoscale throughput up to 1,000 RU/s.

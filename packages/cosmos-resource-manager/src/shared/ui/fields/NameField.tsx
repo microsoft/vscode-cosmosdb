@@ -1,8 +1,15 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* oxlint-disable jsx-a11y/no-autofocus */
+
 import { InfoLabel, Input, makeStyles, Text, tokens } from "@fluentui/react-components";
 import * as React from "react";
 import { ValidationCallout, type FieldError } from "../layout/ValidationCallout.js";
 import { useSlotClassNames } from "../styles/StylesProvider.js";
-import type { NameFieldStyles } from "../styles/types.js";
+import { type NameFieldStyles } from "../styles/types.js";
 import { testIdProps, getTestId } from "../shared/testIds.js";
 
 const describedBy = (...ids: Array<string | false | undefined>): string | undefined =>

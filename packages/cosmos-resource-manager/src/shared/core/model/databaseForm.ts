@@ -1,6 +1,11 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { isValidCosmosDbResourceId } from "../logic/ids.js";
-import type { CoreStringKey } from "../strings/index.js";
-import type { CreateDatabaseInput } from "../types/inputs.js";
+import { type CoreStringKey } from "../strings/index.js";
+import { type CreateDatabaseInput } from "../types/inputs.js";
 
 /** The New Database panel only collects an id; throughput is never set (Data Explorer parity, decision #17). */
 export interface DatabaseFormState {

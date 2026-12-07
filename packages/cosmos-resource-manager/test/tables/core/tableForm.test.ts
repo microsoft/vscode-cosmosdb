@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { describe, expect, it } from "vitest";
 import { isCassandraAccount, toCassandraAccountSnapshot } from "../../../src/cassandra/core/index.js";
 import { isGremlinAccount, toGremlinAccountSnapshot } from "../../../src/gremlin/core/index.js";
@@ -183,7 +188,9 @@ describe("validation (Data Explorer order)", () => {
     expect(errors.isValid).toBe(isValid);
     expect(getTableFormView(state, context()).unshardedCapExceeded).toBe(!isValid);
     if (!isValid) {
+      // oxlint-disable-next-line vitest/no-conditional-expect
       expect(errors.form).toBe("addCollection.unshardedMaxRuError");
+      // oxlint-disable-next-line vitest/no-conditional-expect
       expect(errors.throughput).toBe("addCollection.unshardedMaxRuError");
     }
   });

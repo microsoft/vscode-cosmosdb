@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { tablePath, tablesPath } from "../arm/tablesUrls.js";
 import {
   createResourceCore,
@@ -8,13 +13,13 @@ import {
 } from "../../../shared/core/services/resourceCore.js";
 import { getErrorMessage, ResourceOperationError } from "../../../shared/core/types/errors.js";
 import { createOperationProgress } from "../../../shared/core/services/operationProgress.js";
-import type { CreatedEvent } from "../../../shared/core/types/host.js";
+import { type CreatedEvent } from "../../../shared/core/types/host.js";
 import { TABLES_DATABASE_ID } from "../logic/constants.js";
 import { toTablesAccountSnapshot } from "../logic/account.js";
 import { buildArmCreateTableBody, buildSdkCreateTableBodies } from "../requests/builders.js";
 import { createTranslator, type Translate } from "../strings/index.js";
-import type { HostContext } from "../types/host.js";
-import type { CreateTableInput } from "../types/inputs.js";
+import { type HostContext } from "../types/host.js";
+import { type CreateTableInput } from "../types/inputs.js";
 import {
   createArmTablesReader,
   createDataPlaneTablesReader,

@@ -1,11 +1,16 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import {
   applySdkThroughput,
   buildArmThroughputOptions,
   type ArmCreateUpdateOptions,
   type ArmDatabaseCreateUpdateParameters,
 } from "../../../shared/core/requests/builders.js";
-import type { SdkContainerRequest, SdkDatabaseRequest } from "../types/host.js";
-import type { ContainerSpec, CreateContainerInput } from "../types/inputs.js";
+import { type SdkContainerRequest, type SdkDatabaseRequest } from "../types/host.js";
+import { type ContainerSpec, type CreateContainerInput } from "../types/inputs.js";
 
 export {
   buildArmCreateDatabaseBody,

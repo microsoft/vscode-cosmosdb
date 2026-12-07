@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { Button, Checkbox, Input, Link, makeStyles, Text, tokens, useId } from "@fluentui/react-components";
 import { AddRegular } from "@fluentui/react-icons";
 import * as React from "react";
@@ -16,7 +21,7 @@ import { HelpFooter } from "../../../shared/ui/layout/HelpFooter.js";
 import { SetupRow } from "../../../shared/ui/layout/SetupCard.js";
 import { ValidationCallout, type ValidationSeverity } from "../../../shared/ui/layout/ValidationCallout.js";
 import { useSlotClassNames } from "../../../shared/ui/styles/StylesProvider.js";
-import type { PartitionKeySetupRowSlot, PartitionKeySetupRowStyles } from "../../../shared/ui/styles/types.js";
+import { type PartitionKeySetupRowSlot, type PartitionKeySetupRowStyles } from "../../../shared/ui/styles/types.js";
 import { testIdProps } from "../../../shared/ui/shared/testIds.js";
 
 export interface PartitionKeyFeedback {

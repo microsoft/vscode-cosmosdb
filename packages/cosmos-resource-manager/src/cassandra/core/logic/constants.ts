@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 /** Data Explorer's default column definitions in the Add Table panel. */
 export const DEFAULT_TABLE_SCHEMA = "(userid int, name text, email text, PRIMARY KEY (userid))";
 

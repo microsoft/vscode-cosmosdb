@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { Link, mergeClasses, MessageBar, MessageBarBody, Spinner } from "@fluentui/react-components";
 import * as React from "react";
 import { IndexingField } from "../../../shared/ui/fields/IndexingField.js";
@@ -15,7 +20,7 @@ import {
   useResourceCreatorStyles,
   useSlotClassNames,
 } from "../../../shared/ui/styles/StylesProvider.js";
-import type { CreateTablesTableFormFieldStyles, CreateTablesTableFormStyles } from "../../../shared/ui/styles/types.js";
+import { type CreateTablesTableFormFieldStyles, type CreateTablesTableFormStyles } from "../../../shared/ui/styles/types.js";
 import {
   FreeTierLimits,
   getCostAcknowledgementText,

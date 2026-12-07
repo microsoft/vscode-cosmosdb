@@ -1,21 +1,26 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import {
-  type ArmHttpClient,
-  type ArmHttpResponse,
-  type DataPlaneTransport,
-  type HostContext,
-  type PartitionKey,
-  type SdkContainerRequest,
-  type SdkDatabaseRequest,
-  type SdkOfferDefinition,
+    type ArmHttpClient,
+    type ArmHttpResponse,
+    type DataPlaneTransport,
+    type HostContext,
+    type PartitionKey,
+    type SdkContainerRequest,
+    type SdkDatabaseRequest,
+    type SdkOfferDefinition,
 } from "../src/nosql/core/index.js";
 import {
-  choice,
-  createAccountSnapshot,
-  fixtures,
-  getAccountFixture,
-  getDatabaseId,
-  type PreviewHost,
-  type Scenario,
+    choice,
+    createAccountSnapshot,
+    fixtures,
+    getAccountFixture,
+    getDatabaseId,
+    type PreviewHost,
+    type Scenario,
 } from "./fixtures.js";
 
 interface MockOffer {
@@ -161,6 +166,7 @@ export const createMockSession = (scenario: Scenario, accountId: string, preview
       await new Promise<void>((resolve, reject) => {
         const abort = (): void => {
           clearTimeout(timer);
+          // oxlint-disable-next-line typescript/prefer-promise-reject-errors
           reject(signal?.reason);
         };
         const timer = setTimeout(() => {
@@ -290,7 +296,7 @@ export const createMockSession = (scenario: Scenario, accountId: string, preview
               return response(200, { properties: { resource: { id: container?.id ?? databaseId } } });
             }
             if (request.method === "PUT") {
-              const body: ArmBody = JSON.parse(request.body ?? "{}");
+              const body = JSON.parse(request.body ?? "{}") as ArmBody;
               const resource = body.properties.resource;
               const options = body.properties.options;
               const offer =

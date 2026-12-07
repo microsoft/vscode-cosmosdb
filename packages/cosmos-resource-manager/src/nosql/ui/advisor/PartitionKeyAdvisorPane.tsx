@@ -1,3 +1,10 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* oxlint-disable jsx-a11y/prefer-tag-over-role */
+
 import {
   Badge,
   Button,
@@ -25,7 +32,7 @@ import {
 } from "../../core/index.js";
 import { ValidationCallout } from "../../../shared/ui/layout/ValidationCallout.js";
 import { useSlotClassNames } from "../../../shared/ui/styles/StylesProvider.js";
-import type { PartitionKeyAdvisorPaneSlot, PartitionKeyAdvisorPaneStyles } from "../../../shared/ui/styles/types.js";
+import { type PartitionKeyAdvisorPaneSlot, type PartitionKeyAdvisorPaneStyles } from "../../../shared/ui/styles/types.js";
 import { testIdProps } from "../../../shared/ui/shared/testIds.js";
 
 export type PartitionKeyAdvisorPhase = "open" | "recommend" | "recommendError" | "apply" | "close";

@@ -1,9 +1,16 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* oxlint-disable jsx-a11y/prefer-tag-over-role */
+
 import { Label, makeStyles, Text, Textarea, tokens } from "@fluentui/react-components";
 import * as React from "react";
 import { DELETE_FEEDBACK_MAX_LENGTH } from "../../core/logic/constants.js";
 import { useFormStyles } from "../styles/formStyles.js";
 import { useSlotClassNames } from "../styles/StylesProvider.js";
-import type { DeleteFeedbackFieldStyles } from "../styles/types.js";
+import { type DeleteFeedbackFieldStyles } from "../styles/types.js";
 import { testIdProps, getTestId } from "../shared/testIds.js";
 
 export interface DeleteFeedbackFieldProps {

@@ -1,3 +1,10 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* oxlint-disable jsx-a11y/prefer-tag-over-role */
+
 import {
   Accordion,
   AccordionHeader,
@@ -24,13 +31,13 @@ import {
   isSupportedFullTextPolicy,
   setFullTextDefaultLanguage,
 } from "../../core/index.js";
-import type { FullTextLanguageLabel, FullTextPath, FullTextPolicy, Translate } from "../../core/index.js";
+import { type FullTextLanguageLabel, type FullTextPath, type FullTextPolicy, type Translate } from "../../core/index.js";
 import {
   combineStyles,
   useResourceCreatorStyles,
   useSlotClassNames,
 } from "../../../shared/ui/styles/StylesProvider.js";
-import type { FullTextPolicyFieldSlot, FullTextPolicyFieldStyles } from "../../../shared/ui/styles/types.js";
+import { type FullTextPolicyFieldSlot, type FullTextPolicyFieldStyles } from "../../../shared/ui/styles/types.js";
 import { StopwordSettings } from "./StopwordSettings.js";
 import { testIdProps } from "../../../shared/ui/shared/testIds.js";
 

@@ -290,6 +290,29 @@ describe('data modeler deployment procedure', () => {
         expect(disposeSubscription).toHaveBeenCalledTimes(3);
     });
 
+    it('prefills and selects the current name when renaming, rejects other names, and accepts it unchanged', async () => {
+        const { inputBox, accept } = mockContainerNameInput();
+        const result = dataModelingRouterDef
+            .createCaller(context())
+            .promptContainerName({ existingNames: ['Users'], currentName: 'Orders' });
+        await vi.waitFor(() => expect(inputBox.show).toHaveBeenCalledOnce());
+        expect(inputBox).toMatchObject({
+            title: 'Rename container',
+            value: 'Orders',
+            valueSelection: [0, 'Orders'.length],
+            ignoreFocusOut: true,
+        });
+        inputBox.value = 'Users';
+        accept();
+        expect(inputBox.validationMessage).toEqual({
+            message: 'A container with this name already exists in the model.',
+            severity: vscode.InputBoxValidationSeverity.Error,
+        });
+        inputBox.value = 'Orders';
+        accept();
+        expect(await result).toBe('Orders');
+    });
+
     it.each([
         ['', 'Container name is required.'],
         ['bad/name', "Container name cannot contain the characters '\\', '/', '#', '?'"],
@@ -307,7 +330,7 @@ describe('data modeler deployment procedure', () => {
         expect(inputBox.hide).not.toHaveBeenCalled();
         expect(inputBox.dispose).not.toHaveBeenCalled();
         inputBox.hide();
-        expect(await result).toBeUndefined();
+        expect(await result).toBeNull();
     });
 
     it('returns no name and disposes the input and subscriptions on cancellation', async () => {
@@ -315,7 +338,7 @@ describe('data modeler deployment procedure', () => {
         const result = dataModelingRouterDef.createCaller(context()).promptContainerName({ existingNames: [] });
         await vi.waitFor(() => expect(inputBox.show).toHaveBeenCalledOnce());
         inputBox.hide();
-        expect(await result).toBeUndefined();
+        expect(await result).toBeNull();
         expect(inputBox.dispose).toHaveBeenCalledOnce();
         expect(disposeSubscription).toHaveBeenCalledTimes(3);
     });

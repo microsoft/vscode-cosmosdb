@@ -70,7 +70,7 @@
   "cosmosdb.configuration.operation.summaries": "Показывать подробные сводки по операциям с отображением сообщений о действиях, таких как удаления баз данных, добавления или удаления документов, и подобных событиях.",
   "cosmosdb.configuration.save.prompt": "Показывать диалоговое окно предупреждения при загрузке документа в облако.",
   "cosmosdb.configuration.csv.separator": "Разделитель, используемый при экспорте данных в CSV-файл (например, \";\", | или \",\").",
-  "cosmosdb.configuration.cosmosDB.shell.path": "Полный путь к папке и исполняемому файлу для запуска оболочки Azure Cosmos DB. Требуется для определенных команд оболочки. По умолчанию поиск \"cosmosdbshell\" осуществляется в системном пути",
+  "cosmosdb.configuration.cosmosDB.shell.path": "Full path to the executable for starting the Azure Cosmos DB shell. Configure this in user settings or remote settings; workspace settings are ignored, even in trusted workspaces. By default, the system path is searched for 'cosmosdbshell'.",
   "cosmosdb.configuration.cosmosDB.shell.mcp.enabled": "В включить сервер контекстного протокола модели оболочки Azure Cosmos DB.",
   "cosmosdb.configuration.cosmosDB.shell.mcp.port": "Порт, который необходимо использовать для сервера протокола контекста модели Azure Cosmos DB Shell.",
   "cosmosdb.configuration.preferredAuthenticationMethod": "Выберите предпочтительный метод проверки подлинности для учетных записей Cosmos DB.",

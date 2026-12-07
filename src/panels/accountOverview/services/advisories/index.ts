@@ -14,6 +14,7 @@ export * from './core/Detector';
 export * from './engine';
 export * from './registry';
 export * from './collect';
+export * from './coverage';
 
 export * from './detectors/storageMath';
 export * from './detectors/HotPartitionRiskDetector';
@@ -35,6 +36,11 @@ export * from './detectors/CrossPartitionQueryDetector';
 export * from './detectors/ShardKeyMisalignmentDetector';
 export * from './detectors/UncontrolledIngestionDetector';
 export * from './detectors/SharedThroughputStarvationDetector';
+export * from './detectors/PaidContinuousBackupDetector';
+export * from './detectors/NonThrottlingErrorsDetector';
+export * from './detectors/ThrottlingByOperationDetector';
+export * from './detectors/PerRegionAutoscaleCandidateDetector';
+export * from './detectors/ReservedCapacityCandidateDetector';
 
 export * from './fetchers/metrics';
 export * from './fetchers/logs';

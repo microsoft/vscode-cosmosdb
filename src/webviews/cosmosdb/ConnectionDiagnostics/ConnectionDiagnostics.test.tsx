@@ -216,9 +216,9 @@ it('names the Azure operation that passed in each Overview check', async () => {
     expect(rows[0]).toHaveTextContent('the TotalRequests metric for this account');
     expect(rows[1]).toHaveTextContent('list fired alerts for this account');
     expect(rows[2]).toHaveTextContent('list recommendations for this subscription');
-    expect(rows[3]).toHaveTextContent('CDBDataPlaneRequests table succeeded. The check did not request log entries.');
+    expect(rows[3]).toHaveTextContent('CDBDataPlaneRequests table succeeded. It returned a count, not log entries.');
     expect(rows[4]).toHaveTextContent(
-        'CDBQueryRuntimeStatistics table succeeded. The check did not request log entries.',
+        'CDBQueryRuntimeStatistics table succeeded. It returned a count, not log entries.',
     );
 });
 

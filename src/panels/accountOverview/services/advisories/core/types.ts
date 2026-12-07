@@ -4,10 +4,13 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { type API } from '../../../../../AzureDBExperiences';
+import { type ReadDiagnosticsResult } from '../../../accessRequirements';
 import { type ThroughputMode } from '../../inventory';
 import { type PartitionStorageSeries } from '../../partitionHealth';
 import { type UnavailableReason } from '../../shared';
 import { type LogsFailureKind, type LogsOperation } from '../fetchers/logsDiagnostics';
+import { type RegionalPartitionEvidence } from '../fetchers/partitionEvidence';
+import { type OperationCategory } from './requestMetrics';
 
 // ─── Client-side derived advisories ──────────────────────────────────────────────
 //
@@ -19,26 +22,59 @@ import { type LogsFailureKind, type LogsOperation } from '../fetchers/logsDiagno
 // the fetching and calls computeDerivedAdvisories.
 
 /** The derived-advisory rules this engine implements (P0 + best-effort). */
-export type DerivedAdvisoryRule =
-    | 'HotPartitionRisk'
-    | 'SustainedThrottlingInRegion'
-    | 'OverProvisioning'
-    | 'AutoscaleCandidate'
-    | 'StorageGrowthRisk'
-    | 'StorageSkewRisk'
-    | 'IndexingCostRisk'
-    | 'ExpensiveConsistency'
-    | 'MultiRegionWriteAntipattern'
-    | 'IdleContainer'
-    | 'PartitionMergeCandidate'
-    | 'AutoscaleMaxOverProvisioned'
-    | 'AutoscaleToManualCandidate'
-    | 'ServerlessCandidate'
-    | 'ServerlessThrottling'
-    | 'CrossPartitionQuery'
-    | 'ShardKeyMisalignment'
-    | 'UncontrolledIngestion'
-    | 'SharedThroughputStarvation';
+export const DERIVED_ADVISORY_RULES = [
+    'HotPartitionRisk',
+    'SustainedThrottlingInRegion',
+    'OverProvisioning',
+    'AutoscaleCandidate',
+    'StorageGrowthRisk',
+    'StorageSkewRisk',
+    'IndexingCostRisk',
+    'ExpensiveConsistency',
+    'MultiRegionWriteAntipattern',
+    'IdleContainer',
+    'PartitionMergeCandidate',
+    'AutoscaleMaxOverProvisioned',
+    'AutoscaleToManualCandidate',
+    'ServerlessCandidate',
+    'ServerlessThrottling',
+    'CrossPartitionQuery',
+    'ShardKeyMisalignment',
+    'UncontrolledIngestion',
+    'SharedThroughputStarvation',
+    'PaidContinuousBackup',
+    'NonThrottlingErrors',
+    'ThrottlingByOperation',
+    'PerRegionAutoscaleCandidate',
+    'ReservedCapacityCandidate',
+] as const;
+
+export type DerivedAdvisoryRule = (typeof DERIVED_ADVISORY_RULES)[number];
+
+export const DETECTOR_COVERAGE_STATUSES = [
+    'evaluated',
+    'notApplicable',
+    'insufficientData',
+    'unavailable',
+    'partial',
+] as const;
+
+/** Counts actual input evaluations, never inferred missing resources. Contains no scope identities or evidence. */
+export interface DetectorCoverage {
+    rule: DerivedAdvisoryRule;
+    status: (typeof DETECTOR_COVERAGE_STATUSES)[number];
+    evaluatedCount: number;
+    matchedCount: number;
+    notApplicableCount: number;
+    insufficientDataCount: number;
+    unavailableReasons: UnavailableReason[];
+}
+
+export interface DerivedAdvisoryAnalysis {
+    advisories: DerivedAdvisory[];
+    detectorCoverage: DetectorCoverage[];
+    capacityThrottling?: ScopedCapacityThrottling[];
+}
 
 export type DerivedAdvisorySeverity = 'High' | 'Medium' | 'Low';
 
@@ -49,6 +85,13 @@ export interface ProvisioningEvaluation {
     band: UtilizationBand;
     recommendedRu?: number;
     recoverableRu?: number;
+    advisory?: DerivedAdvisory;
+}
+
+export interface RequestErrorEvaluation {
+    rootCause: 'too_few_requests' | 'clean' | 'has_errors';
+    errorRatePercent: number;
+    dominantStatus?: number;
     advisory?: DerivedAdvisory;
 }
 
@@ -72,10 +115,18 @@ interface AdvisoryEvaluationResults {
         'unknown' | 'default_or_relaxed' | 'single_region' | 'strong_single_region' | 'premium_multi_region'
     >;
     HotPartitionRisk: EvaluationOutcome<
-        'insufficient_data' | 'single_partition' | 'not_saturated' | 'uniform_saturation' | 'hot_partition'
+        | 'insufficient_data'
+        | 'single_partition'
+        | 'not_saturated'
+        | 'uniform_saturation'
+        | 'hot_partition'
+        | 'no_regional_skew'
     >;
     IdleContainer:
-        | EvaluationOutcome<'insufficient_data' | 'active'>
+        | ({
+              abstentionReason?: 'no_data' | 'resource_age_unknown' | 'too_new';
+          } & EvaluationOutcome<'insufficient_data'>)
+        | EvaluationOutcome<'active'>
         | EvaluationOutcome<'idle', { recoverableRu: number }>;
     IndexingCostRisk:
         | EvaluationOutcome<'indexing_disabled' | 'insufficient_data'>
@@ -90,15 +141,24 @@ interface AdvisoryEvaluationResults {
             | 'single_region_multi_region_writes_tripwire'
             | 'legitimate_ha'
             | 'nonprod_multi_region_writes';
-        observations?:
+        observations?: { clientWriteFailover?: 'not_assessed' } & (
             | { regionalCapacityQuantified: false }
             | {
                   regionalCapacityQuantified: true;
                   configuredPerRegionRu: number;
                   globalRegionalFootprintRu: number;
                   removableExtraRegionRu: number | null;
-              };
+              }
+        );
     };
+    PaidContinuousBackup: EvaluationOutcome<
+        | 'periodic_backup'
+        | 'unknown'
+        | 'uncharged_7day_backup'
+        | 'unknown_continuous_tier'
+        | 'legitimate_prod_backup'
+        | 'nonprod_paid_continuous_backup'
+    >;
     PartitionMergeCandidate:
         | EvaluationOutcome<'insufficient_data' | 'single_partition' | 'right_sized'>
         | EvaluationOutcome<
@@ -111,6 +171,10 @@ interface AdvisoryEvaluationResults {
                       | 'unknown';
               }
           >;
+    PerRegionAutoscaleCandidate: EvaluationOutcome<
+        'serverless' | 'unknown' | 'single_region' | 'already_enabled' | 'prpa_candidate'
+    >;
+    ReservedCapacityCandidate: EvaluationOutcome<'serverless' | 'unknown' | 'below_baseline' | 'reserved_candidate'>;
     ServerlessCandidate: EvaluationOutcome<
         | 'already_serverless'
         | 'insufficient_data'
@@ -124,17 +188,44 @@ interface AdvisoryEvaluationResults {
         | EvaluationOutcome<'serverless_throttling', { throttleRatePercent: number }>;
     ShardKeyMisalignment: EvaluationOutcome<'insufficient_data' | 'not_misaligned' | 'shard_key_misaligned'>;
     SharedThroughputStarvation:
-        | EvaluationOutcome<'insufficient_data' | 'single_collection' | 'not_throttling' | 'no_disparity'>
+        | (EvaluationOutcome<'insufficient_data'> & { missingMembers?: readonly string[] })
+        | EvaluationOutcome<'single_collection' | 'not_throttling' | 'no_disparity'>
         | EvaluationOutcome<'starvation', { monopolizer: string; victim: string }>;
     StorageGrowthRisk:
         | EvaluationOutcome<'insufficient_data' | 'too_small' | 'stable'>
         | EvaluationOutcome<'at_or_over_limit' | 'rapid_growth', { daysToLimit: number }>;
     StorageSkewRisk: EvaluationOutcome<
-        'insufficient_data' | 'single_partition' | 'uniform_storage' | 'too_small' | 'storage_skew'
+        'insufficient_data' | 'single_partition' | 'uniform_storage' | 'too_small' | 'storage_skew' | 'no_regional_skew'
     >;
-    SustainedThrottlingInRegion: EvaluationOutcome<
-        'insufficient_data' | 'not_throttling' | 'skew_suspected' | 'global_under_provisioning'
-    >;
+    SustainedThrottlingInRegion: {
+        rootCause:
+            | 'insufficient_data'
+            | 'not_throttling'
+            | 'below_throttle_threshold'
+            | 'throttling_without_saturation'
+            | 'regional_saturation'
+            | 'skew_suspected'
+            | 'global_under_provisioning';
+        observations?: CapacityThrottlingObservation;
+    };
+    ThrottlingByOperation:
+        | { rootCause: 'too_few_requests'; observations?: ThrottlingObservation }
+        | (EvaluationOutcome<'insufficient_data', ThrottlingObservation> & {
+              abstentionReason:
+                  | 'no_operation_breakdown'
+                  | 'partial_operation_breakdown'
+                  | 'inconsistent_operation_breakdown';
+              attributedThrottled: number;
+          })
+        | EvaluationOutcome<'not_throttling' | 'below_throttle_threshold', ThrottlingObservation>
+        | EvaluationOutcome<
+              'decomposed',
+              ThrottlingObservation & {
+                  dominantOperation: string;
+                  dominantCategory: OperationCategory;
+                  dominantSharePercent: number;
+              } & Partial<Record<`${OperationCategory}SharePercent`, number>>
+          >;
     UncontrolledIngestion: EvaluationOutcome<'insufficient_data' | 'not_uncontrolled' | 'uncontrolled_ingestion'>;
 }
 
@@ -165,6 +256,73 @@ export interface DerivedAdvisory {
     evidence?: Record<string, number | string | boolean | null>;
     /** Structural findings can remain visible while a proposed action is blocked or unverified. */
     actionEligibility?: 'requiresValidation' | 'blocked' | 'unknown';
+    /** Conditional investigation guidance, not a confirmed application antipattern or authorization to remediate. */
+    agentKitRule?: string | null;
+    /** Optional financial enrichment; never changes the detector's decision, severity or supersession. */
+    costEstimate?: AdvisoryCostEstimate;
+}
+
+export interface ThroughputRate {
+    source: 'customerAmortizedBill';
+    scope: 'account' | 'subscription_fallback';
+    currency: string;
+    cost: number;
+    usage100RuHours: number;
+    meters: string[];
+    observationStart: string;
+    observationEnd: string;
+    /** CODA's bill-derived currency cost per RU/s for a 730-hour month, without extra quantity multipliers. */
+    perRuMonth: number;
+}
+
+export interface BackupPrice {
+    region: string;
+    perGbMonth: number;
+    meterId: string;
+    effectiveStart: string;
+    effectiveEnd?: string;
+}
+
+export type AdvisoryCostEstimate = {
+    monthlyAmount: number;
+    currency: string;
+} & (
+    | {
+          basis: 'customerAmortizedBill';
+          /** The detector's recoverable capacity, unchanged by financial enrichment. */
+          recoverableRu: number;
+          billedUnitsPerHour: number;
+          rate: ThroughputRate;
+      }
+    | {
+          basis: 'azureRetailPrice';
+          storageBytes: number;
+          snapshotAt: string;
+          referenceRegion: string;
+          logicalContainers: number;
+          prices: BackupPrice[];
+      }
+);
+
+export const COST_FAILURE_KINDS = [
+    'notConfigured',
+    'authentication',
+    'accessDenied',
+    'rateLimited',
+    'timeout',
+    'serviceError',
+    'queryError',
+    'invalidData',
+    'noData',
+    'unsupported',
+] as const;
+
+export type CostFailureKind = (typeof COST_FAILURE_KINDS)[number];
+
+/** Optional financial coverage is separate from detector coverage. No raw service errors or billing rows. */
+export interface CostSourceStatus {
+    available: boolean;
+    failures: { operation: 'throughput' | 'backup'; kind: CostFailureKind }[];
 }
 
 /**
@@ -185,10 +343,26 @@ export interface LogsSourceStatus {
 /** Missing metric/configuration evidence stays distinguishable from successful checks with no finding. */
 export interface MetricSourceStatus {
     available: boolean;
-    failures: { rule: DerivedAdvisoryRule; scope?: string; reason: UnavailableReason }[];
+    failures: {
+        rule: DerivedAdvisoryRule;
+        scope?: string;
+        reason: UnavailableReason;
+        detail?: 'invalidResourceCreationTime';
+    }[];
 }
 
-export interface DerivedAdvisoriesResult {
+export type ThrottlingObservation = {
+    totalRequests: number;
+    totalThrottled: number;
+    throttleRatePercent: number;
+};
+
+/** Observed HTTP 429s to show outside the alert list when DX-021 does not attribute them to operations. */
+export interface UnattributedThrottlingObservation extends ThrottlingObservation {
+    attributionIncomplete: boolean;
+}
+
+export interface DerivedAdvisoriesResult extends ReadDiagnosticsResult {
     /** False when none of the underlying telemetry was available to evaluate. */
     available: boolean;
     /** When `available` is false, why: `noData` | `unsupported` | `rbac` | `logAnalyticsDisabled`. */
@@ -201,6 +375,10 @@ export interface DerivedAdvisoriesResult {
      */
     logSource?: LogsSourceStatus;
     metricSource?: MetricSourceStatus;
+    costSource?: CostSourceStatus;
+    detectorCoverage?: DetectorCoverage[];
+    throttlingObservation?: UnattributedThrottlingObservation;
+    capacityThrottling?: ScopedCapacityThrottling[];
     /** Epoch milliseconds when the server produced this snapshot. */
     generatedAt: number;
 }
@@ -312,6 +490,7 @@ export interface DerivedAdvisoryThresholds {
  * over the window; `throttleRatePercent` is the container's aggregate 429 rate.
  */
 export interface PartitionSaturationInput {
+    regionalEvidence?: RegionalPartitionEvidence;
     resourceAgeDays?: number;
     databaseId: string;
     /** Absent for a shared database offer. */
@@ -320,15 +499,30 @@ export interface PartitionSaturationInput {
     maxP99: number;
     /** Coolest physical partition's p99 utilization (% of provisioned). */
     minP99: number;
+    /** Number of partitions with usable RU observations, not an inventory count. */
     partitionCount: number;
-    /** Container 429 rate (`sum(429)/sum(total)`, %). */
-    throttleRatePercent: number;
-    /** Total requests over the window; below the abstain gate the rate is too noisy to judge. */
-    totalRequests: number;
+    /** Independently read PhysicalPartitionCount, when available. */
+    physicalPartitionCount?: number;
+    /** Container 429 rate (`sum(429)/sum(total)`, %), absent when the throttle read failed. */
+    throttleRatePercent?: number;
+    throttledRequests?: number;
+    /** Total requests over the window; absent when unavailable, below the abstain gate too noisy to judge. */
+    totalRequests?: number;
     /** Throughput mode, so the under-provisioning remediation can say "raise the max" vs "raise RU/s". */
     throughputMode: ThroughputMode;
     /** Provisioned RU/s, quoted in the under-provisioning remediation when known. */
     provisionedRu?: number;
+}
+
+export interface CapacityThrottlingObservation {
+    totalRequests: number;
+    throttledRequests: number;
+    throttleRatePercent: number;
+    explanation?: string;
+}
+
+export interface ScopedCapacityThrottling extends CapacityThrottlingObservation {
+    scope: string;
 }
 
 /** Duty-cycle thresholds for {@link evaluateAutoscaleCandidate}. */
@@ -346,9 +540,12 @@ export type StoragePartitionSeries = PartitionStorageSeries;
 
 /** Per-container physical-partition storage series for the StorageGrowthRisk (and StorageSkewRisk) rules. */
 export interface ContainerStorageInput {
+    regionalEvidence?: RegionalPartitionEvidence;
     resourceAgeDays?: number;
     databaseId: string;
     containerId: string;
+    /** Independently read PhysicalPartitionCount, not the number of returned storage series. */
+    physicalPartitionCount?: number;
     partitions: readonly StoragePartitionSeries[];
 }
 
@@ -402,7 +599,7 @@ export interface IdleContainerInput {
     databaseId: string;
     /** Absent for a shared database offer; recovery belongs to the offer, not each member. */
     containerId?: string;
-    /** Peak RU consumed in any bucket; successful empty reads become zero, unavailable reads remain undefined. */
+    /** Peak RU consumed in any bucket; missing consumption is undefined, not zero. */
     peakRuPerBucket?: number;
     /** Throughput billing mode; only manual (dedicated/shared) and autoscale offers are recoverable. */
     throughputMode: ThroughputMode;
@@ -487,7 +684,7 @@ export interface QueryShapeInput {
     executions: number;
     /** Average distinct physical partitions touched per execution (`avg(dcount(PartitionKeyRangeId))`). */
     avgFanout: number;
-    /** Widest fan-out observed for this shape, the container's estimated physical-partition count. */
+    /** Widest observed query fan-out; a lower bound, not an inventory count of physical partitions. */
     maxFanout: number;
     /** Mean logical-query RU only when every execution/activity matched valid raw request charges. Not savings. */
     avgRu?: number;
@@ -582,6 +779,13 @@ export interface SharedThroughputThresholds {
     victimSharePct: number;
 }
 
+/** Account-level Count TotalRequests over one common seven-day observation, not Log Analytics events. */
+export interface AccountRequestMetricsInput {
+    statusCounts: Readonly<Record<string, number>>;
+    /** 429 counts split by OperationType; absent when unavailable, not an observed zero. */
+    throttledOperationCounts?: Readonly<Record<string, number>>;
+}
+
 /** Already-fetched telemetry the derived-advisory engine consumes. */
 export interface DerivedAdvisoryInputs {
     manualThroughput?: readonly ManualThroughputInput[];
@@ -624,4 +828,5 @@ export interface DerivedAdvisoryInputs {
     ingestion?: readonly UncontrolledIngestionInput[];
     /** Per-shared-database collection traffic (Log Analytics) for the shared-throughput-starvation rule (DX-003). */
     sharedThroughput?: readonly SharedThroughputInput[];
+    accountRequests?: AccountRequestMetricsInput;
 }

@@ -70,8 +70,8 @@
     "test:proxy": "node scripts/test-proxy.mjs",
     "test:migration-skill": "node --test skills/cosmosdb-relational-migration/tests/*.test.mjs",
     "test:shell-mcp": "cross-env COSMOSDB_SHELL_MCP_INTEGRATION=1 vitest run src/cosmosDBShell/mcpProvider.test.ts",
-    "vitest": "concurrently -P -n vitest,migration-skill -c magenta,cyan \"vitest run {@}\" \"npm run test:migration-skill\" --",
-    "vitest:coverage": "concurrently -P -n vitest,migration-skill -c magenta,cyan \"vitest run --coverage {@}\" \"npm run test:migration-skill\" --",
+    "vitest": "concurrently -P -n vitest,migration-skill,coda-tools -c magenta,cyan,yellow \"vitest run {@}\" \"npm run test:migration-skill\" \"npm run test:coda-tools\" --",
+    "vitest:coverage": "concurrently -P -n vitest,migration-skill,coda-tools -c magenta,cyan,yellow \"vitest run --coverage {@}\" \"npm run test:migration-skill\" \"npm run test:coda-tools\" --",
     "vitest:ui": "vitest --ui",
     "vite-dev": "rimraf ./dist && concurrently -n ext,views -c redBright,whiteBright \"npm run vite-dev-ext\" \"npm run vite-dev-wv\"",
     "vite-prod": "rimraf ./dist && concurrently -n ext,views -c redBright,whiteBright \"npm run vite-prod-ext\" \"npm run vite-prod-wv\"",
@@ -87,10 +87,14 @@
     "l10n": "node l10n/scripts/build.l10n.mjs",
     "l10n:check": "node l10n/scripts/check.l10n.mjs",
     "feed:check": "node scripts/check-package-feed.mjs",
+    "coda:check": "node scripts/check-coda-freshness.mjs",
     "l10n:auto": "cross-env AZURE_TRANSLATOR_KEY= cross-env AZURE_TRANSLATOR_REGION= npx @vscode/l10n-dev generate-azure --outDir ./l10n ./l10n/bundle.l10n.json ./package.nls.json",
     "l10n:export": "npx @vscode/l10n-dev generate-xlf ./l10n/bundle.l10n.json --outFile vscode-cosmosdb.xlf",
     "l10n:import": "npx @vscode/l10n-dev import-xlf ./translations.xlf",
     "fetch-skill": "node scripts/fetch-skill.mjs",
+    "fetch-coda": "node scripts/coda.mjs fetch",
+    "test:coda": "node scripts/coda.mjs test",
+    "test:coda-tools": "node --test scripts/coda.test.mjs scripts/check-coda-freshness.test.mjs",
     "pre-commit": "npm run build && npm run prettier-fix && npm run lint-fix && npm run l10n && npm run vitest",
     "docker-up": "docker compose up -d",
     "docker-down": "docker compose down",
@@ -118,7 +122,17 @@
       ]
     }
   },
+  "externalSpecifications": {
+    "coda": {
+      "repo": "https://dev.azure.com/msdata/CosmosDB/_git/CODA",
+      "trackingRef": "refs/heads/main",
+      "commit": "1b9aa1c431664dba39b393af96d7cc2c8d9cabb1",
+      "featurePath": "specs/detectors"
+    }
+  },
   "devDependencies": {
+    "@cucumber/gherkin": "~42.0.1",
+    "@cucumber/messages": "~34.2.1",
     "@playwright/test": "~1.65.0",
     "@testing-library/jest-dom": "~7.0.0",
     "@testing-library/react": "~16.3.2",
@@ -1547,6 +1561,7 @@
               "string",
               "null"
             ],
+            "scope": "machine",
             "description": "%cosmosdb.configuration.cosmosDB.shell.path%",
             "default": null
           },

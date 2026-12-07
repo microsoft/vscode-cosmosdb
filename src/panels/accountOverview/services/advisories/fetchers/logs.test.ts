@@ -21,6 +21,7 @@ import {
     fetchUncontrolledIngestion,
     logWindow,
     probeCdbLogs,
+    requestLogWindow,
     tableToRecords,
     type LogsQueryExecutor,
     type LogsTimespan,
@@ -172,24 +173,77 @@ describe('classifyLogsError', () => {
 });
 
 describe('probeCdbLogs', () => {
-    it.each(['CDBDataPlaneRequests', 'CDBQueryRuntimeStatistics'] as const)(
-        'probes only the schema of %s using the normalized Cosmos ARM resource ID',
+    it.each(['CDBDataPlaneRequests', 'CDBDataPlaneRequests5M', 'CDBQueryRuntimeStatistics'] as const)(
+        'probes window-local presence in %s without returning log rows, using the normalized ARM ID',
         async (tableName) => {
-            const queryResource = vi.fn().mockResolvedValue(success(table(['x'], [])));
+            const queryResource = vi.fn().mockResolvedValue(success(table(['n'], [[1]])));
             const onDiagnostic = vi.fn();
             await expect(
                 probeCdbLogs({ queryResource }, RESOURCE, SPAN, { table: tableName, onDiagnostic }),
-            ).resolves.toEqual({ available: true });
-            expect(queryResource).toHaveBeenCalledExactlyOnceWith(RESOURCE.slice(1), `${tableName} | take 0`, SPAN);
+            ).resolves.toEqual({ available: true, hasData: true });
+            expect(queryResource).toHaveBeenCalledExactlyOnceWith(
+                RESOURCE.slice(1),
+                `${tableName} | where TimeGenerated >= datetime(2024-01-01T00:00:00.000Z) ` +
+                    'and TimeGenerated < datetime(2024-01-02T00:00:00.000Z) | take 1 | summarize n = count()',
+                SPAN,
+            );
             expect(onDiagnostic).not.toHaveBeenCalled();
         },
     );
 
-    it('reports available when the probe query succeeds (even with zero rows)', async () => {
+    it('distinguishes a successful empty window from unavailable access', async () => {
         const executor: LogsQueryExecutor = {
-            queryResource: () => Promise.resolve(success(table(['x'], []))),
+            queryResource: () => Promise.resolve(success(table(['n'], [[0]]))),
         };
-        await expect(probeCdbLogs(executor, RESOURCE, SPAN)).resolves.toEqual({ available: true });
+        await expect(probeCdbLogs(executor, RESOURCE, SPAN)).resolves.toEqual({ available: true, hasData: false });
+    });
+
+    it.each(['CDBDataPlaneRequests', 'CDBDataPlaneRequests5M', 'CDBQueryRuntimeStatistics'] as const)(
+        'uses the same half-open analysis window as downstream queries for %s',
+        async (tableName) => {
+            const now = Date.parse('2026-11-11T09:17:23.456Z');
+            const queryResource = vi.fn().mockResolvedValue(success(table(['n'], [[0]])));
+            await probeCdbLogs({ queryResource }, RESOURCE, logWindow(now), { table: tableName });
+            const expected = tableName === 'CDBDataPlaneRequests5M' ? requestLogWindow(tableName, now) : logWindow(now);
+            expect(queryResource).toHaveBeenCalledExactlyOnceWith(
+                RESOURCE.slice(1),
+                `${tableName} | where TimeGenerated >= datetime(${expected.startTime.toISOString()}) ` +
+                    `and TimeGenerated < datetime(${expected.endTime.toISOString()}) | take 1 | summarize n = count()`,
+                expected,
+            );
+        },
+    );
+
+    it.each([
+        table(['n'], []),
+        table(['n'], [[null]]),
+        table(['n'], [['0']]),
+        table(['n'], [[Number.NaN]]),
+        table(['n'], [[2]]),
+        table(['n'], [[-1]]),
+        table(['n'], [[0], [1]]),
+        table(['other'], [[0]]),
+    ])('rejects malformed presence evidence rather than treating it as an empty window: %j', async (resultTable) => {
+        const onDiagnostic = vi.fn();
+        await expect(
+            probeCdbLogs({ queryResource: async () => success(resultTable) }, RESOURCE, SPAN, { onDiagnostic }),
+        ).resolves.toEqual({ available: false, reason: 'noData' });
+        expect(onDiagnostic).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+        { startTime: new Date(Number.NaN), endTime: SPAN.endTime },
+        { startTime: SPAN.endTime, endTime: SPAN.startTime },
+        { startTime: SPAN.startTime, endTime: SPAN.startTime },
+    ])('reports an invalid observation window without issuing a query: %j', async (window) => {
+        const queryResource = vi.fn();
+        const onDiagnostic = vi.fn();
+        await expect(probeCdbLogs({ queryResource }, RESOURCE, window, { onDiagnostic })).resolves.toEqual({
+            available: false,
+            reason: 'noData',
+        });
+        expect(queryResource).not.toHaveBeenCalled();
+        expect(onDiagnostic).toHaveBeenCalledOnce();
     });
 
     it('classifies a missing-table failure as logAnalyticsDisabled', async () => {
@@ -229,6 +283,29 @@ describe('probeCdbLogs', () => {
         });
     });
 
+    it('preserves sign-in guidance for partial SDK authentication errors without accepting partial rows', async () => {
+        const queryResource = vi.fn().mockResolvedValue({
+            status: LogsQueryResultStatus.PartialFailure,
+            partialTables: [table(['document'], [['PRIVATE_DOCUMENT']])],
+            partialError: { code: 'PartialError', details: [{ code: 'ExpiredAuthenticationToken' }] },
+        });
+        const onDiagnostic = vi.fn();
+        await expect(probeCdbLogs({ queryResource }, RESOURCE, SPAN, { onDiagnostic })).resolves.toEqual({
+            available: false,
+            reason: 'rbac',
+        });
+        expect(queryResource).toHaveBeenCalledOnce();
+        expect(onDiagnostic).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                operation: 'probeDataPlane',
+                reason: 'rbac',
+                kind: 'authentication',
+                codes: ['PartialError', 'ExpiredAuthenticationToken'],
+            }),
+        );
+        expect(JSON.stringify(onDiagnostic.mock.calls)).not.toContain('PRIVATE_DOCUMENT');
+    });
+
     it('defaults to the data-plane schema and reports a partial error even with rows', async () => {
         const queryResource = vi.fn().mockResolvedValue({
             status: 'PartialFailure',
@@ -240,7 +317,11 @@ describe('probeCdbLogs', () => {
             available: false,
             reason: 'noData',
         });
-        expect(queryResource).toHaveBeenCalledExactlyOnceWith(RESOURCE.slice(1), 'CDBDataPlaneRequests | take 0', SPAN);
+        expect(queryResource).toHaveBeenCalledExactlyOnceWith(
+            RESOURCE.slice(1),
+            expect.stringMatching(/^CDBDataPlaneRequests .* \| take 1 \| summarize n = count\(\)$/),
+            SPAN,
+        );
         expect(onDiagnostic).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({
                 operation: 'probeDataPlane',
@@ -401,6 +482,12 @@ describe('fetchUncontrolledIngestion', () => {
             throttledRequests: 75_000,
             burstFactor: 6,
             dominantUserAgent: 'spark-connector',
+            requestLogEvidence: {
+                sourceTable: 'CDBDataPlaneRequests',
+                sourceResolution: 'perRequest',
+                observationStart: SPAN.startTime.toISOString(),
+                observationEnd: SPAN.endTime.toISOString(),
+            },
         });
     });
 
@@ -444,6 +531,67 @@ describe('fetchSharedThroughputTraffic', () => {
             { containerId: 'hot', requests: 10_000, throttledRequests: 500, ruConsumed: 900_000 },
             { containerId: 'cold', requests: 1_000, throttledRequests: 300, ruConsumed: 50_000 },
         ]);
+    });
+});
+
+describe('diagnostic destination selection', () => {
+    it('selects one account-wide copy per table before aggregating any workload logs', async () => {
+        const queryResource = vi.fn<LogsQueryExecutor['queryResource']>().mockResolvedValue(success(table([], [])));
+        const executor = { queryResource };
+        await Promise.all([
+            fetchCrossPartitionShapes(executor, RESOURCE, 'db', 'orders', SPAN),
+            fetchUncontrolledIngestion(executor, RESOURCE, 'db', 'orders', SPAN),
+            fetchSharedThroughputTraffic(executor, RESOURCE, 'db', 4000, SPAN),
+        ]);
+        expect(queryResource).toHaveBeenCalledTimes(5);
+        const bounds =
+            '| where TimeGenerated >= datetime(2024-01-01T00:00:00.000Z) ' +
+            'and TimeGenerated < datetime(2024-01-02T00:00:00.000Z) ';
+        for (const [resourceId, query, timespan] of queryResource.mock.calls) {
+            const source = query.startsWith('CDBQueryRuntimeStatistics')
+                ? 'CDBQueryRuntimeStatistics'
+                : 'CDBDataPlaneRequests';
+            const prefix =
+                `${source} ${bounds}` +
+                `| where TenantId == toscalar(${source} ${bounds}` +
+                '| summarize destinationRows = count() by TenantId ' +
+                '| sort by destinationRows desc, TenantId asc | take 1 | project TenantId) ';
+            expect(query.startsWith(prefix)).toBe(true);
+            expect(query.slice(prefix.length)).toMatch(/^\| where DatabaseName == 'db'/);
+            expect(resourceId).toBe(RESOURCE.slice(1));
+            expect(timespan).toBe(SPAN);
+        }
+    });
+
+    it('uses the same destination ranking across containers and the caller-provided absolute window', async () => {
+        const queryResource = vi.fn<LogsQueryExecutor['queryResource']>().mockResolvedValue(success(table([], [])));
+        const timespan = {
+            startTime: new Date('2026-11-10T09:17:23.456Z'),
+            endTime: new Date('2026-11-11T09:17:23.456Z'),
+        };
+        for (const [databaseId, containerId] of [
+            ['db-a', 'orders'],
+            ['db-b', 'items'],
+        ]) {
+            await fetchCrossPartitionShapes({ queryResource }, RESOURCE, databaseId, containerId, timespan);
+            await fetchUncontrolledIngestion({ queryResource }, RESOURCE, databaseId, containerId, timespan);
+            await fetchSharedThroughputTraffic({ queryResource }, RESOURCE, databaseId, 4000, timespan);
+        }
+        expect(queryResource).toHaveBeenCalledTimes(10);
+        const selectors = new Map<string, Set<string>>();
+        for (const [, query, span] of queryResource.mock.calls) {
+            const [source] = query.split(' ');
+            const selector = query.slice(0, query.indexOf('| where DatabaseName'));
+            const existing = selectors.get(source) ?? new Set<string>();
+            existing.add(selector);
+            selectors.set(source, existing);
+            expect(span).toBe(timespan);
+            expect(selector.match(/TimeGenerated >= datetime\(2026-11-10T09:17:23\.456Z\)/g)).toHaveLength(2);
+            expect(selector.match(/TimeGenerated < datetime\(2026-11-11T09:17:23\.456Z\)/g)).toHaveLength(2);
+            expect(selector).not.toMatch(/db-a|db-b|orders|items|OperationName|CollectionName/);
+        }
+        expect([...selectors.keys()].sort()).toEqual(['CDBDataPlaneRequests', 'CDBQueryRuntimeStatistics']);
+        expect([...selectors.values()].map((values) => values.size)).toEqual([1, 1]);
     });
 });
 

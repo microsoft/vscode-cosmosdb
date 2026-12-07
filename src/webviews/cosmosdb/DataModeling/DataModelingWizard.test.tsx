@@ -232,7 +232,7 @@ describe('data modeler saved-work choice and revisiting steps', () => {
                 }),
         );
         client.dataModeling.loadState.query.mockResolvedValue(null);
-        client.dataModeling.promptContainerName.mutate.mockResolvedValue(undefined);
+        client.dataModeling.promptContainerName.mutate.mockResolvedValue(null);
         client.dataModeling.saveState.mutate.mockResolvedValue(undefined);
         client.dataModeling.requestRecommendation.mutate.mockResolvedValue(undefined);
         client.dataModeling.stopWaitingForRecommendation.mutate.mockReset().mockResolvedValue(true);
@@ -850,12 +850,12 @@ describe('data modeler saved-work choice and revisiting steps', () => {
         const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1024);
         onTestFinished(() => width.mockRestore());
         client.dataModeling.loadState.query.mockResolvedValue(restored());
-        let submitName: (value: string | undefined) => void = () => {
+        let submitName: (value: string | null) => void = () => {
             throw new Error('Input not opened');
         };
         client.dataModeling.promptContainerName.mutate.mockImplementationOnce(
             () =>
-                new Promise<string | undefined>((resolve) => {
+                new Promise<string | null>((resolve) => {
                     submitName = resolve;
                 }),
         );
@@ -881,7 +881,7 @@ describe('data modeler saved-work choice and revisiting steps', () => {
         );
     });
 
-    it.each([undefined, '', ' ', 'bad/name', ' Orders ', 'New Orders ', 'Orders', 'x'.repeat(256)])(
+    it.each([null, '', ' ', 'bad/name', ' Orders ', 'New Orders ', 'Orders', 'x'.repeat(256)])(
         'does not add or save cancelled or invalid native input %j',
         async (name) => {
             client.dataModeling.loadState.query.mockResolvedValue(restored());
@@ -893,7 +893,7 @@ describe('data modeler saved-work choice and revisiting steps', () => {
             await waitFor(() => expect(add).toBeEnabled());
             expect(client.dataModeling.saveState.mutate).not.toHaveBeenCalled();
             const errors = screen.queryAllByRole('alert').filter((element) => element.textContent);
-            expect(errors).toHaveLength(name === undefined ? 0 : 1);
+            expect(errors).toHaveLength(name === null ? 0 : 1);
         },
     );
 
@@ -913,12 +913,12 @@ describe('data modeler saved-work choice and revisiting steps', () => {
             );
             client.dataModeling.loadState.query.mockResolvedValue(saved);
             client.dataModeling.promptContainerName.mutate.mockRejectedValueOnce(new Error('Input unavailable'));
-            let submitName: (value: string | undefined) => void = () => {
+            let submitName: (value: string | null) => void = () => {
                 throw new Error('Retry input not opened');
             };
             client.dataModeling.promptContainerName.mutate.mockImplementationOnce(
                 () =>
-                    new Promise<string | undefined>((resolve) => {
+                    new Promise<string | null>((resolve) => {
                         submitName = resolve;
                     }),
             );
@@ -961,27 +961,32 @@ describe('data modeler saved-work choice and revisiting steps', () => {
         },
     );
 
-    it('rechecks duplicate names against model edits made while the native input is open', async () => {
-        client.dataModeling.loadState.query.mockResolvedValue(restored());
-        let submitName: (value: string) => void = () => {
+    it('disables renaming while the add input is open and rechecks a returned rename against the model', async () => {
+        const saved = restored();
+        saved.wizard.dataModel.containers.push(createBlankContainer('Users'));
+        client.dataModeling.loadState.query.mockResolvedValue(saved);
+        let submitName: (value: string | null) => void = () => {
             throw new Error('Input not opened');
         };
         client.dataModeling.promptContainerName.mutate.mockImplementationOnce(
             () =>
-                new Promise<string>((resolve) => {
+                new Promise<string | null>((resolve) => {
                     submitName = resolve;
                 }),
         );
         render(<DataModelingWizard />);
         await continueExisting();
         await userEvent.click(screen.getByRole('button', { name: 'Add container' }));
-        await userEvent.click(screen.getByRole('button', { name: 'Edit Orders' }));
-        fireEvent.change(screen.getByRole('textbox', { name: 'Container name' }), { target: { value: 'Users' } });
-        await userEvent.click(screen.getByRole('button', { name: 'Save container name' }));
-        await waitFor(() => expect(lastSave().wizard.dataModel.containers[0].entity).toBe('Users'));
-        client.dataModeling.saveState.mutate.mockClear();
-        await act(async () => submitName('Users'));
-        expect(screen.getByText('A container with this name already exists in the model.')).toHaveAttribute(
+        const edit = screen.getByRole('button', { name: 'Edit Orders' });
+        expect(edit).toBeDisabled();
+        fireEvent.click(edit);
+        expect(client.dataModeling.promptContainerName.mutate).toHaveBeenCalledOnce();
+        await act(async () => submitName(null));
+        await waitFor(() => expect(edit).toBeEnabled());
+        // The host validates too; a stale or bypassed host result must not create a duplicate.
+        client.dataModeling.promptContainerName.mutate.mockResolvedValueOnce('Users');
+        await userEvent.click(edit);
+        expect(await screen.findByText('A container with this name already exists in the model.')).toHaveAttribute(
             'role',
             'alert',
         );
@@ -1003,17 +1008,23 @@ describe('data modeler saved-work choice and revisiting steps', () => {
             const averageItems = screen.getByRole('spinbutton', { name: 'Average items per array' });
             fireEvent.change(averageItems, { target: { value: '20' } });
             fireEvent.blur(averageItems);
+            let submitName: (value: string) => void = () => {
+                throw new Error('Rename input not opened');
+            };
+            client.dataModeling.promptContainerName.mutate.mockImplementationOnce(
+                () =>
+                    new Promise<string>((resolve) => {
+                        submitName = resolve;
+                    }),
+            );
             await userEvent.click(screen.getByRole('button', { name: 'Edit Orders' }));
-            fireEvent.change(screen.getByRole('textbox', { name: 'Container name' }), {
-                target: { value: 'LatestOrders' },
-            });
             if (batched) {
                 await act(async () => {
-                    fireEvent.click(screen.getByRole('button', { name: 'Save container name' }));
+                    submitName('LatestOrders');
                     finishRead('{"id":"1","amount":5}');
                 });
             } else {
-                await userEvent.click(screen.getByRole('button', { name: 'Save container name' }));
+                await act(async () => submitName('LatestOrders'));
             }
             await waitFor(() => expect(lastSave().wizard.dataModel.containers[0].entity).toBe('LatestOrders'));
             if (!batched) await act(async () => finishRead('{"id":"1","amount":5}'));
@@ -1123,36 +1134,82 @@ describe('data modeler saved-work choice and revisiting steps', () => {
         expect(schemaImportSuccessCount()).toBe(1);
     });
 
-    it('validates container renaming on both Save and Enter and allows the unchanged name', async () => {
+    it('renames through the native input box and restores focus to the rename button', async () => {
         const saved = restored();
         saved.wizard.dataModel.containers.push(createBlankContainer('Users'));
         client.dataModeling.loadState.query.mockResolvedValue(saved);
+        let submitName: (value: string | null) => void = () => {
+            throw new Error('Rename input not opened');
+        };
+        const openRename = () =>
+            client.dataModeling.promptContainerName.mutate.mockImplementationOnce(
+                () =>
+                    new Promise<string | null>((resolve) => {
+                        submitName = resolve;
+                    }),
+            );
+        render(<DataModelingWizard />);
+        await continueExisting();
+        const heading = screen.getByRole('heading', { level: 2, name: /^Model: Orders/ });
+        const edit = within(heading).getByRole('button', { name: 'Edit Orders' });
+
+        for (const name of [null, 'Orders']) {
+            openRename();
+            await userEvent.click(edit);
+            expect(client.dataModeling.promptContainerName.mutate).toHaveBeenLastCalledWith({
+                existingNames: ['Users'],
+                currentName: 'Orders',
+            });
+            expect(screen.queryByRole('textbox', { name: 'Container name' })).not.toBeInTheDocument();
+            expect(edit).toBeDisabled();
+            expect(screen.getByRole('button', { name: 'Add container' })).toBeDisabled();
+            // The native input takes focus outside the webview.
+            act(() => edit.blur());
+            await act(async () => submitName(name));
+            await waitFor(() => expect(edit).toHaveFocus());
+            // Escape (null over the transport) and an unchanged name are silent no-ops.
+            expect(screen.queryAllByRole('alert').filter((element) => element.textContent)).toHaveLength(0);
+            expect(client.dataModeling.saveState.mutate).not.toHaveBeenCalled();
+        }
+
+        openRename();
+        await userEvent.click(edit);
+        act(() => edit.blur());
+        await act(async () => submitName('Renamed Orders'));
+        await waitFor(() => expect(lastSave().wizard.dataModel.containers[0].entity).toBe('Renamed Orders'));
+        expect(screen.getByRole('heading', { level: 2, name: /^Model: Renamed Orders/ })).toBeVisible();
+        const renamedEdit = screen.getByRole('button', { name: 'Edit Renamed Orders' });
+        expect(renamedEdit).toBe(edit);
+        expect(renamedEdit).toHaveFocus();
+    });
+
+    it('surfaces rename input failures on that container step and retries the same rename', async () => {
+        const saved = restored();
+        saved.wizard.dataModel.containers.push(createBlankContainer('Users'));
+        client.dataModeling.loadState.query.mockResolvedValue(saved);
+        client.dataModeling.promptContainerName.mutate.mockRejectedValueOnce(new Error('Input unavailable'));
         render(<DataModelingWizard />);
         await continueExisting();
         await userEvent.click(screen.getByRole('button', { name: 'Edit Orders' }));
-        const nameInput = screen.getByRole('textbox', { name: 'Container name' });
-        const save = screen.getByRole('button', { name: 'Save container name' });
-        expect(save).toBeEnabled();
-        for (const name of [
-            'bad/name',
+        const message = 'Could not rename the container. Please try again.';
+        expect(await screen.findByText(message)).toHaveAttribute('role', 'alert');
+
+        await userEvent.click(await getStepControl('Container: Users'));
+        expect(screen.queryByText(message)).not.toBeInTheDocument();
+        await userEvent.click(await getStepControl('Container: Orders'));
+
+        client.dataModeling.promptContainerName.mutate.mockResolvedValueOnce('Recovered');
+        await userEvent.click(within(screen.getByText(message).parentElement!).getByRole('button', { name: 'Retry' }));
+        expect(client.dataModeling.promptContainerName.mutate).toHaveBeenLastCalledWith({
+            existingNames: ['Users'],
+            currentName: 'Orders',
+        });
+        await waitFor(() => expect(lastSave().wizard.dataModel.containers[0].entity).toBe('Recovered'));
+        expect(screen.queryByText(message)).not.toBeInTheDocument();
+        expect(lastSave().wizard.dataModel.containers.map((container) => container.entity)).toEqual([
+            'Recovered',
             'Users',
-            ' Users ',
-            'Updated Orders ',
-            ' Updated Orders',
-            '',
-            'x'.repeat(256),
-        ]) {
-            fireEvent.change(nameInput, { target: { value: name } });
-            expect(nameInput).toHaveAttribute('aria-invalid', 'true');
-            expect(nameInput).toHaveAccessibleDescription();
-            expect(save).toBeDisabled();
-            fireEvent.keyDown(nameInput, { key: 'Enter' });
-            expect(nameInput).toBeVisible();
-            expect(client.dataModeling.saveState.mutate).not.toHaveBeenCalled();
-        }
-        fireEvent.change(nameInput, { target: { value: 'Updated Orders' } });
-        fireEvent.keyDown(nameInput, { key: 'Enter' });
-        await waitFor(() => expect(lastSave().wizard.dataModel.containers[0].entity).toBe('Updated Orders'));
+        ]);
     });
 
     it('preserves inputs and cardinality, but does not save tabs, draft properties, or dialogs', async () => {
@@ -2572,11 +2629,9 @@ describe('data modeler saved-work choice and revisiting steps', () => {
             );
         const rename = async () => {
             await userEvent.click(await getStepControl('Container: Orders'));
+            client.dataModeling.promptContainerName.mutate.mockResolvedValueOnce('RenamedOrders');
             await userEvent.click(screen.getByRole('button', { name: 'Edit Orders' }));
-            fireEvent.change(screen.getByRole('textbox', { name: 'Container name' }), {
-                target: { value: 'RenamedOrders' },
-            });
-            await userEvent.click(screen.getByRole('button', { name: 'Save container name' }));
+            await screen.findByRole('button', { name: 'Edit RenamedOrders' });
         };
         const start = async () => {
             const saved = restored(3);
@@ -2736,8 +2791,9 @@ describe('data modeler saved-work choice and revisiting steps', () => {
                 </StrictMode>,
             );
             await continueExisting();
+            client.dataModeling.promptContainerName.mutate.mockResolvedValueOnce('Orders');
             await userEvent.click(screen.getByRole('button', { name: 'Edit Orders' }));
-            await userEvent.click(screen.getByRole('button', { name: 'Save container name' }));
+            await waitFor(() => expect(screen.getByRole('button', { name: 'Edit Orders' })).toBeEnabled());
             fireEvent.change(screen.getByRole('combobox', { name: 'Type for id' }), { target: { value: 'string' } });
             for (const tab of ['Queries', 'Scale', 'Data']) {
                 await userEvent.click(screen.getByRole('tab', { name: tab }));
@@ -3012,12 +3068,18 @@ describe('data modeler saved-work choice and revisiting steps', () => {
             await start();
             const requestId = latestRequest().requestId;
             await userEvent.click(await getStepControl('Container: Orders'));
+            let submitName: (value: string) => void = () => {
+                throw new Error('Rename input not opened');
+            };
+            client.dataModeling.promptContainerName.mutate.mockImplementationOnce(
+                () =>
+                    new Promise<string>((resolve) => {
+                        submitName = resolve;
+                    }),
+            );
             await userEvent.click(screen.getByRole('button', { name: 'Edit Orders' }));
-            fireEvent.change(screen.getByRole('textbox', { name: 'Container name' }), {
-                target: { value: 'RenamedOrders' },
-            });
-            act(() => {
-                fireEvent.click(screen.getByRole('button', { name: 'Save container name' }));
+            await act(async () => {
+                submitName('RenamedOrders');
                 callbacks().onData({ type: 'recommendationReceived', requestId, recommendation: resultFor('Orders') });
             });
             expect(lastSave().recommendation).toEqual({ status: 'error', error: changedMessage });

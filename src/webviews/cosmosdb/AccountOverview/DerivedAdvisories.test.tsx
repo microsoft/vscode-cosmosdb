@@ -9,6 +9,7 @@ import {
     accordionClassNames,
     accordionHeaderClassNames,
     accordionPanelClassNames,
+    AnnounceProvider,
     badgeClassNames,
     cardClassNames,
     FluentProvider,
@@ -19,32 +20,199 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type DerivedAdvisoriesResult } from '../../api/types';
+import { type DerivedAdvisoriesResult, type DerivedAdvisoryRule } from '../../api/types';
+import { CollapsibleNotice } from './CollapsibleNotice';
 import { DashboardActionsProvider } from './DashboardChrome';
 import { DerivedAdvisories } from './DerivedAdvisories';
 
-afterEach(cleanup);
+vi.mock('./CollapsibleNotice', async (importOriginal) => {
+    const actual = await importOriginal<{ CollapsibleNotice: typeof CollapsibleNotice }>();
+
+    return { ...actual, CollapsibleNotice: vi.fn(actual.CollapsibleNotice) };
+});
+
+afterEach(() => {
+    cleanup();
+    vi.mocked(CollapsibleNotice).mockClear();
+});
+
+function noticeIntent(title: string) {
+    screen.getByRole('group', { name: title });
+
+    return vi.mocked(CollapsibleNotice).mock.calls.findLast(([props]) => props.title === title)?.[0].intent;
+}
 
 function showCoverage(source: DerivedAdvisoriesResult['logSource'], overrides: Partial<DerivedAdvisoriesResult> = {}) {
     const openUrl = vi.fn();
     const showOutput = vi.fn();
     const onDismiss = vi.fn();
-    render(
+    const view = (logSource: DerivedAdvisoriesResult['logSource']) => (
         <FluentProvider theme={webLightTheme}>
             <DashboardActionsProvider value={{ openUrl, showOutput, reportEvent: vi.fn() }}>
                 <DerivedAdvisories
-                    result={{ available: true, generatedAt: 0, advisories: [], logSource: source, ...overrides }}
+                    result={{ available: true, generatedAt: 0, advisories: [], logSource, ...overrides }}
                     loading={false}
                     dismissedIds={new Set()}
                     onDismiss={onDismiss}
                 />
             </DashboardActionsProvider>
-        </FluentProvider>,
+        </FluentProvider>
     );
-    return { openUrl, showOutput, onDismiss };
+    const { rerender } = render(view(source));
+    return {
+        openUrl,
+        showOutput,
+        onDismiss,
+        rerenderCoverage: (logSource: DerivedAdvisoriesResult['logSource']) => rerender(view(logSource)),
+    };
 }
 
+function expandNotice(title: string) {
+    const notice = screen.getByRole('group', { name: title });
+    fireEvent.click(within(notice).getByRole('button', { name: title }));
+    return notice;
+}
+
+it.each([
+    { totalThrottled: 99, throttleRatePercent: 0.99, attributionIncomplete: false },
+    { totalThrottled: 1000, throttleRatePercent: 10, attributionIncomplete: true },
+])('shows observed HTTP 429s without creating an operation advisory: %j', (observation) => {
+    showCoverage(undefined, { throttlingObservation: { totalRequests: 10_000, ...observation } });
+
+    const status = screen.getByText(/^HTTP 429s over the last seven days:/);
+    const percent = (observation.throttleRatePercent / 100).toLocaleString(undefined, {
+        style: 'percent',
+        maximumSignificantDigits: 3,
+    });
+    expect(status).toBeVisible();
+    expect(status).toHaveTextContent(
+        `${observation.totalThrottled.toLocaleString()} of ${(10_000).toLocaleString()} requests (${percent}).`,
+    );
+    expect(screen.getAllByRole('status')).toContain(status.closest('output'));
+    expect(status.textContent?.includes('Operation attribution is incomplete.')).toBe(
+        observation.attributionIncomplete,
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /throttling by operation/i })).not.toBeInTheDocument();
+});
+
+it('shows resource-level throttling details without a capacity recommendation', async () => {
+    const user = userEvent.setup();
+    showCoverage(undefined, {
+        capacityThrottling: [
+            {
+                scope: 'db/items',
+                throttledRequests: 500,
+                totalRequests: 10_000,
+                throttleRatePercent: 5,
+                explanation: 'Partition evidence is incomplete.',
+            },
+        ],
+    });
+    const summary = screen.getByText('Observed throttling by resource (1)');
+    expect(summary).toHaveAccessibleName('Observed throttling by resource (1)');
+    await user.click(summary);
+    expect(screen.getByText(/db\/items: 500 of 10,000 requests returned HTTP 429/)).toHaveTextContent(
+        'Partition evidence is incomplete.',
+    );
+    expect(screen.queryByRole('button', { name: /sustained throttling/i })).not.toBeInTheDocument();
+});
+
 describe('log coverage guidance', () => {
+    it.each([
+        {
+            name: 'a missing table',
+            kind: 'missingTable',
+            reason: 'logAnalyticsDisabled',
+            label: 'Required table unavailable',
+        },
+        { name: 'a temporary failure', kind: 'transient', reason: 'noData', label: 'Temporary service failure' },
+        { name: 'a query failure', kind: 'queryError', reason: 'noData', label: 'Query error' },
+    ] as const)('prioritizes sign-in guidance when authentication is mixed with $name', ({ kind, reason, label }) => {
+        const failures: NonNullable<DerivedAdvisoriesResult['logSource']>['failures'] = [
+            { operation: 'probeDataPlane5M', kind, reason },
+            { operation: 'probeDataPlane', kind: 'authentication', reason: 'rbac' },
+        ];
+        const { rerenderCoverage } = showCoverage({
+            available: false,
+            reason: 'rbac',
+            failures,
+        });
+        const notice = expandNotice('Partial coverage');
+        expect(within(notice).getByText(/Sign-in required\. Check your Azure sign-in/)).toBeVisible();
+        expect(within(notice).getByText(`DataPlaneRequests5M availability: ${label}`)).toBeVisible();
+        expect(within(notice).getByText('DataPlaneRequests availability: Sign-in required')).toBeVisible();
+        expect(
+            within(notice).queryByRole('button', { name: 'Learn about Log Analytics access' }),
+        ).not.toBeInTheDocument();
+        rerenderCoverage({ available: false, reason: 'rbac', failures: [...failures].reverse() });
+        expect(within(notice).getByText(/Sign-in required\. Check your Azure sign-in/)).toBeVisible();
+        expect(
+            within(notice).queryByRole('button', { name: 'Learn about Log Analytics access' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it.each(['accessDenied', 'partialFailure'] as const)(
+        'retains permission guidance for authentication mixed with an independent %s requiring authorization',
+        (kind) => {
+            const failures: NonNullable<DerivedAdvisoriesResult['logSource']>['failures'] = [
+                { operation: 'probeDataPlane', kind: 'authentication', reason: 'rbac' },
+                { operation: 'crossPartitionRu', kind, reason: 'rbac' },
+            ];
+            const { rerenderCoverage } = showCoverage({ available: false, reason: 'rbac', failures });
+            const notice = expandNotice('Partial coverage');
+            const guidance = within(notice).getByRole('button', { name: 'Learn about Log Analytics access' });
+            expect(guidance).toHaveTextContent('Learn about Log Analytics access');
+            expect(guidance).toHaveAccessibleName('Learn about Log Analytics access');
+            expect(within(notice).getByText('DataPlaneRequests availability: Sign-in required')).toBeVisible();
+            expect(within(notice).queryByText(/Sign-in required\. Check your Azure sign-in/)).not.toBeInTheDocument();
+            rerenderCoverage({ available: false, reason: 'rbac', failures: [...failures].reverse() });
+            expect(within(notice).getByRole('button', { name: 'Learn about Log Analytics access' })).toBeVisible();
+        },
+    );
+
+    it('reconciles partial failures with distinct reasons independently on refresh', () => {
+        const errors = vi.spyOn(console, 'error');
+        const failures: NonNullable<DerivedAdvisoriesResult['logSource']>['failures'] = [
+            { operation: 'crossPartitionRu', kind: 'partialFailure', reason: 'noData' },
+            { operation: 'crossPartitionRu', kind: 'partialFailure', reason: 'rbac' },
+        ];
+        try {
+            const { rerenderCoverage } = showCoverage({ available: false, reason: 'rbac', failures });
+            const notice = expandNotice('Partial coverage');
+            const [missing, denied] = within(notice).getAllByRole('listitem');
+            rerenderCoverage({ available: false, reason: 'rbac', failures: [failures[1], failures[0]] });
+            const reordered = within(notice).getAllByRole('listitem');
+            expect(reordered).toHaveLength(2);
+            expect(reordered[0]).toBe(denied);
+            expect(reordered[1]).toBe(missing);
+            rerenderCoverage({ available: false, reason: 'noData', failures: [failures[0]] });
+            const remaining = within(notice).getAllByRole('listitem');
+            expect(remaining).toHaveLength(1);
+            expect(remaining[0]).toBe(missing);
+            expect(
+                errors.mock.calls.flat().filter((arg) => typeof arg === 'string' && arg.includes('same key')),
+            ).toEqual([]);
+        } finally {
+            errors.mockRestore();
+        }
+    });
+
+    it('explains expired log authentication without suggesting that a role grant will fix it', () => {
+        showCoverage({
+            available: false,
+            reason: 'rbac',
+            failures: [{ operation: 'probeDataPlane5M', kind: 'authentication', reason: 'rbac' }],
+        });
+        const notice = expandNotice('Partial coverage');
+        expect(within(notice).getByText(/Sign-in required\. Check your Azure sign-in/)).toBeVisible();
+        expect(within(notice).getByText('DataPlaneRequests5M availability: Sign-in required')).toBeVisible();
+        expect(within(notice).queryByText(/Some log-based checks were denied access/)).not.toBeInTheDocument();
+        expect(
+            within(notice).queryByRole('button', { name: 'Learn about Log Analytics access' }),
+        ).not.toBeInTheDocument();
+    });
+
     it('names the failed check and explains resource/workspace access instead of assuming one missing role', () => {
         const { openUrl } = showCoverage({
             available: false,
@@ -56,6 +224,13 @@ describe('log coverage guidance', () => {
         expect(notice).toHaveClass(messageBarClassNames.root);
         expect(notice).not.toHaveAttribute('tabindex');
         expect(notice.querySelector(`.${messageBarClassNames.icon}`)).toHaveAttribute('aria-hidden', 'true');
+        const toggle = within(notice).getByRole('button', { name: 'Partial coverage' });
+        expect(toggle).toHaveTextContent('Partial coverage');
+        expect(toggle).toHaveAccessibleName('Partial coverage');
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        expect(within(notice).queryByRole('list')).not.toBeInTheDocument();
+        expandNotice('Partial coverage');
+        expect(toggle).toHaveAttribute('aria-expanded', 'true');
         expect(screen.getByText('DataPlaneRequests availability: Access denied')).toBeDefined();
         expect(
             screen.getByText(
@@ -77,11 +252,12 @@ describe('log coverage guidance', () => {
             reason: 'logAnalyticsDisabled',
             failures: [{ operation: 'probeQueryRuntime', kind: 'missingTable', reason: 'logAnalyticsDisabled' }],
         });
+        expandNotice('Partial coverage');
         expect(
             screen.getByText(
                 'Some required CDB log tables could not be queried. ' +
-                    'Check that DataPlaneRequests and QueryRuntimeStatistics are exported to Log Analytics ' +
-                    'in resource-specific mode, not only AzureDiagnostics. ' +
+                    'Check that DataPlaneRequests5M or DataPlaneRequests, and QueryRuntimeStatistics, are exported to Log Analytics ' +
+                    'in resource-specific mode, not only AzureDiagnostics. Query RU evidence requires raw DataPlaneRequests. ' +
                     'Missing tables can also reflect access restrictions or delayed ingestion.',
             ),
         ).toBeInTheDocument();
@@ -95,6 +271,7 @@ describe('log coverage guidance', () => {
             reason: 'noData',
             failures: [{ operation: 'crossPartition', kind: 'queryError', reason: 'noData' }],
         });
+        expandNotice('Partial coverage');
         expect(screen.getByText('Query fan-out: Query error')).toBeDefined();
         expect(
             screen.getByText(
@@ -110,6 +287,40 @@ describe('log coverage guidance', () => {
         showCoverage({ available: true });
         expect(screen.queryByText('Partial coverage')).toBeNull();
         expect(screen.queryByRole('button', { name: 'Show Output' })).not.toBeInTheDocument();
+    });
+
+    it('names optional enrichment failures without hiding configuration findings', () => {
+        showCoverage(
+            {
+                available: false,
+                reason: 'noData',
+                failures: [
+                    { operation: 'probeDataPlane5M', kind: 'queryError', reason: 'noData' },
+                    { operation: 'crossPartitionRu', kind: 'partialFailure', reason: 'noData' },
+                    { operation: 'consistencyReadRu', kind: 'unknown', reason: 'noData' },
+                ],
+            },
+            {
+                advisories: [
+                    {
+                        id: 'ExpensiveConsistency',
+                        rule: 'ExpensiveConsistency',
+                        severity: 'Medium',
+                        title: 'Review consistency',
+                        rationale: 'Strong in two regions.',
+                        suggestedAction: 'Validate application requirements.',
+                        thresholdReference: 'Configuration policy.',
+                    },
+                ],
+            },
+        );
+        const notice = screen.getByRole('group', { name: 'Partial coverage' });
+        expect(notice).toHaveTextContent('DataPlaneRequests5M availability: Query error');
+        expect(notice).toHaveTextContent('Query RU evidence: Incomplete query result');
+        expect(notice).toHaveTextContent('Consistency read RU evidence: Unknown query failure');
+        const review = screen.getByRole('button', { name: /^Expensive consistency\./ });
+        expect(review).toHaveTextContent('Expensive consistency');
+        expect(review).toHaveAccessibleName(/^Expensive consistency\./);
     });
 
     it.each(['rbac', 'logAnalyticsDisabled', 'noData'] as const)(
@@ -137,6 +348,11 @@ describe('log coverage guidance', () => {
         expect(coverage).toHaveAccessibleName('Partial coverage');
         expect(coverage).toHaveAccessibleDescription('Some analyzers could not run, so coverage is partial.');
         await user.tab();
+        const toggle = screen.getByRole('button', { name: 'Partial coverage' });
+        expect(toggle).toHaveFocus();
+        await user.keyboard('{Enter}');
+        expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        await user.tab();
         expect(button).toHaveFocus();
         await user.keyboard('{Enter}');
         expect(showOutput).toHaveBeenCalledTimes(1);
@@ -144,6 +360,463 @@ describe('log coverage guidance', () => {
 });
 
 describe('metric coverage and actionable findings', () => {
+    it('does not blame only the cloud for unsupported account APIs', async () => {
+        const user = userEvent.setup();
+        showCoverage(
+            { available: true },
+            { costSource: { available: false, failures: [{ operation: 'backup', kind: 'unsupported' }] } },
+        );
+        const toggle = screen.getByRole('button', { name: 'Some cost estimates are unavailable' });
+        expect(toggle).toHaveTextContent('Some cost estimates are unavailable');
+        expect(toggle).toHaveAccessibleName('Some cost estimates are unavailable');
+        toggle.focus();
+        await user.keyboard('{Enter}');
+        expect(
+            screen.getByText(
+                'Continuous backup: Cost estimates are not supported for this account API or Azure cloud.',
+            ),
+        ).toBeVisible();
+    });
+
+    it('reconciles multiple cost failures for one operation independently on refresh', () => {
+        const errors = vi.spyOn(console, 'error');
+        const view = (failures: NonNullable<DerivedAdvisoriesResult['costSource']>['failures']) => (
+            <FluentProvider theme={webLightTheme}>
+                <DashboardActionsProvider value={{ openUrl: vi.fn(), showOutput: vi.fn(), reportEvent: vi.fn() }}>
+                    <DerivedAdvisories
+                        result={{
+                            available: true,
+                            generatedAt: 0,
+                            advisories: [],
+                            costSource: { available: false, failures },
+                        }}
+                        loading={false}
+                        dismissedIds={new Set()}
+                        onDismiss={vi.fn()}
+                    />
+                </DashboardActionsProvider>
+            </FluentProvider>
+        );
+        try {
+            const { rerender } = render(
+                view([
+                    { operation: 'throughput', kind: 'noData' },
+                    { operation: 'throughput', kind: 'accessDenied' },
+                ]),
+            );
+            const notice = screen.getByRole('group', { name: 'Some cost estimates are unavailable' });
+            fireEvent.click(within(notice).getByRole('button', { name: 'Some cost estimates are unavailable' }));
+            expect(within(notice).getAllByRole('listitem')).toHaveLength(2);
+            rerender(view([{ operation: 'throughput', kind: 'accessDenied' }]));
+            expect(within(notice).getAllByRole('listitem')).toHaveLength(1);
+            expect(notice).toHaveTextContent('Cost evidence access was denied.');
+            expect(notice).not.toHaveTextContent('Missing data is not zero cost.');
+            rerender(
+                view([
+                    { operation: 'throughput', kind: 'accessDenied' },
+                    { operation: 'throughput', kind: 'noData' },
+                ]),
+            );
+            expect(
+                within(notice)
+                    .getAllByRole('listitem')
+                    .map((item) => item.textContent),
+            ).toEqual([
+                expect.stringContaining('Cost evidence access was denied.'),
+                expect.stringContaining('Missing data is not zero cost.'),
+            ]);
+            expect(
+                errors.mock.calls.flat().filter((arg) => typeof arg === 'string' && arg.includes('same key')),
+            ).toEqual([]);
+        } finally {
+            errors.mockRestore();
+        }
+    });
+
+    it('announces changed cost guidance on refresh without repeating unchanged or hidden guidance', () => {
+        const announce = vi.fn();
+        const announcer = { announce };
+        const view = (kind: 'noData' | 'accessDenied', active = true) => (
+            <FluentProvider theme={webLightTheme}>
+                <AnnounceProvider value={announcer}>
+                    <DashboardActionsProvider value={{ openUrl: vi.fn(), showOutput: vi.fn(), reportEvent: vi.fn() }}>
+                        <DerivedAdvisories
+                            active={active}
+                            result={{
+                                available: true,
+                                generatedAt: 0,
+                                advisories: [],
+                                costSource: { available: false, failures: [{ operation: 'throughput', kind }] },
+                            }}
+                            loading={false}
+                            dismissedIds={new Set()}
+                            onDismiss={vi.fn()}
+                        />
+                    </DashboardActionsProvider>
+                </AnnounceProvider>
+            </FluentProvider>
+        );
+        const { rerender } = render(view('noData', false));
+        expect(screen.queryByRole('button', { name: 'Some cost estimates are unavailable' })).not.toBeInTheDocument();
+        expect(announce).not.toHaveBeenCalled();
+        rerender(view('noData'));
+        expect(screen.getByRole('button', { name: 'Some cost estimates are unavailable' })).toBeVisible();
+        expect(announce).toHaveBeenCalledExactlyOnceWith(
+            expect.stringContaining('Missing data is not zero cost.'),
+            expect.objectContaining({ polite: true }),
+        );
+        announce.mockClear();
+        rerender(view('accessDenied'));
+        expect(announce).toHaveBeenCalledExactlyOnceWith(
+            expect.stringContaining('Cost evidence access was denied.'),
+            expect.objectContaining({ polite: true }),
+        );
+        announce.mockClear();
+        rerender(view('accessDenied'));
+        rerender(view('noData', false));
+        expect(announce).not.toHaveBeenCalled();
+    });
+
+    it('keeps cost coverage collapsed and separate without hiding recommendations or losing keyboard access', async () => {
+        const user = userEvent.setup();
+        showCoverage(
+            { available: true },
+            {
+                metricSource: { available: true, failures: [] },
+                costSource: {
+                    available: false,
+                    failures: [
+                        { operation: 'throughput', kind: 'accessDenied' },
+                        { operation: 'backup', kind: 'rateLimited' },
+                    ],
+                },
+                advisories: [
+                    {
+                        id: 'idle',
+                        rule: 'IdleContainer',
+                        severity: 'Low',
+                        title: 'Idle',
+                        rationale: 'Capacity observation.',
+                        suggestedAction: 'Review.',
+                        thresholdReference: 'Policy.',
+                    },
+                ],
+            },
+        );
+        const notice = screen.getByRole('group', { name: 'Some cost estimates are unavailable' });
+        const toggle = within(notice).getByRole('button', { name: 'Some cost estimates are unavailable' });
+        expect(toggle).toHaveTextContent('Some cost estimates are unavailable');
+        expect(toggle).toHaveAccessibleName('Some cost estimates are unavailable');
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        expect(within(notice).queryByRole('list')).not.toBeInTheDocument();
+        toggle.focus();
+        await user.keyboard('{Enter}');
+        expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        expect(within(notice).getByRole('list')).toBeVisible();
+        expect(notice).toHaveTextContent(
+            'Capacity and configuration recommendations remain valid without monetary estimates.',
+        );
+        expect(notice).toHaveTextContent('Cost Management Reader may be required');
+        expect(notice).toHaveTextContent('Continuous backup: The service rate-limited the cost query.');
+        expect(notice.querySelector(`.${messageBarClassNames.icon}`)).toHaveAttribute('aria-hidden', 'true');
+        expect(screen.queryByText('Incomplete workload analysis')).not.toBeInTheDocument();
+        expect(screen.queryByText('Partial coverage')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /^Idle provisioned offers\./ })).toHaveTextContent(
+            'Idle provisioned offers',
+        );
+    });
+
+    it.each(['account', 'subscription_fallback'] as const)(
+        'exposes CODA rate scope %s in keyboard-accessible resource details',
+        async (scope) => {
+            const user = userEvent.setup();
+            showCoverage(
+                { available: true },
+                {
+                    advisories: [
+                        {
+                            id: 'idle',
+                            rule: 'IdleContainer',
+                            severity: 'Low',
+                            title: 'Idle',
+                            scope: 'db/items',
+                            rationale: 'Shared observation.',
+                            suggestedAction: 'Review.',
+                            thresholdReference: 'Policy.',
+                            costEstimate: {
+                                basis: 'customerAmortizedBill',
+                                currency: 'EUR',
+                                monthlyAmount: 58.4,
+                                recoverableRu: 1000,
+                                billedUnitsPerHour: 10,
+                                rate: {
+                                    source: 'customerAmortizedBill',
+                                    scope,
+                                    currency: 'EUR',
+                                    cost: 8,
+                                    usage100RuHours: 1000,
+                                    meters: ['100 RU/s'],
+                                    observationStart: '2026-10-12T00:00:00.000Z',
+                                    observationEnd: '2026-11-11T00:00:00.000Z',
+                                    perRuMonth: 0.0584,
+                                },
+                            },
+                        },
+                    ],
+                },
+            );
+            const trigger = screen.getByRole('button', { name: /^Idle provisioned offers\./ });
+            trigger.focus();
+            await user.keyboard('{Enter}');
+            const dialog = screen.getByRole('dialog', { name: 'Idle provisioned offers' });
+            const resource = within(dialog).getByRole('button', { name: 'db/items' });
+            expect(resource).toHaveTextContent('db/items');
+            expect(resource).toHaveAccessibleName('db/items');
+            resource.focus();
+            await user.keyboard('{Enter}');
+            const detail = within(dialog).getByRole('region', { name: 'db/items' });
+            expect(detail).toHaveTextContent('Estimated capacity savings: 58.40 EUR per month');
+            expect(detail).toHaveTextContent(
+                'Model: 1,000.00 recoverable RU/s maps to 10.00 billed 100-RU/s units per hour for this account. The meter rate is 0.008 EUR per billed unit-hour.',
+            );
+            expect(detail).toHaveTextContent(
+                scope === 'account' ? 'Rate scope: account.' : 'Rate scope: subscription fallback',
+            );
+            expect(detail).toHaveTextContent('not a guaranteed bill reduction');
+            expect(detail).toHaveTextContent('Estimates can overlap and must not be added together.');
+            expect(detail).toHaveTextContent('Throughput meter: 100 RU/s');
+            expect(detail).toHaveTextContent('2026-10-12T00:00:00.000Z');
+            await user.keyboard('{Escape}');
+            expect(trigger).toHaveFocus();
+        },
+    );
+
+    it('labels backup as a separate retail scenario and does not render a tiny positive estimate as zero', async () => {
+        const user = userEvent.setup();
+        showCoverage(
+            { available: true },
+            {
+                advisories: [
+                    {
+                        id: 'backup',
+                        rule: 'PaidContinuousBackup',
+                        severity: 'Low',
+                        title: 'Backup',
+                        rationale: 'Configuration observation.',
+                        suggestedAction: 'Review.',
+                        thresholdReference: 'Policy.',
+                        costEstimate: {
+                            basis: 'azureRetailPrice',
+                            currency: 'USD',
+                            monthlyAmount: 0.001,
+                            storageBytes: 1_000_000,
+                            snapshotAt: '2026-11-11T12:00:00Z',
+                            referenceRegion: 'East US',
+                            logicalContainers: 1,
+                            prices: [
+                                {
+                                    region: 'eastus',
+                                    perGbMonth: 0.2,
+                                    meterId: 'meter',
+                                    effectiveStart: '2026-01-01T00:00:00Z',
+                                },
+                            ],
+                        },
+                    },
+                ],
+            },
+        );
+        await user.click(screen.getByRole('button', { name: /^Paid continuous backup\./ }));
+        await user.click(screen.getByRole('button', { name: 'Account-wide' }));
+        const detail = screen.getByRole('region', { name: 'Account-wide' });
+        expect(detail).toHaveTextContent('Estimated backup storage at retail prices: Less than 0.01 USD per month');
+        expect(detail).toHaveTextContent('not customer-bill savings');
+        expect(detail).toHaveTextContent('Discounts, restore charges and future storage changes are excluded.');
+        expect(detail).toHaveTextContent('0.001 decimal GB');
+        expect(detail).toHaveTextContent(
+            'eastus: 0.2 USD per decimal GB-month; meter meter; effective from 2026-01-01T00:00:00Z.',
+        );
+        expect(detail).not.toHaveTextContent('0.00 USD per month');
+    });
+
+    it.each<{ rule: DerivedAdvisoryRule; name: string }>([
+        { rule: 'PaidContinuousBackup', name: 'Paid continuous backup' },
+        { rule: 'NonThrottlingErrors', name: 'Non-throttling errors' },
+        { rule: 'ThrottlingByOperation', name: 'Throttling by operation' },
+        { rule: 'PerRegionAutoscaleCandidate', name: 'Per-region autoscale review' },
+        { rule: 'ReservedCapacityCandidate', name: 'Reserved-capacity review' },
+    ])('renders an accessible account-wide $rule review and opens its details by keyboard', async ({ rule, name }) => {
+        const user = userEvent.setup();
+        showCoverage(
+            { available: true },
+            {
+                advisories: [
+                    {
+                        id: rule,
+                        rule,
+                        severity: 'Low',
+                        title: name,
+                        rationale: 'Account observation.',
+                        suggestedAction: 'Review requirements.',
+                        thresholdReference: 'Internal policy.',
+                    },
+                ],
+            },
+        );
+        const button = screen.getByRole('button', { name: new RegExp(`^${name}\\.`) });
+        expect(button).toHaveTextContent(name);
+        expect(button).toHaveAccessibleName(new RegExp(`^${name}\\.`));
+        expect(button).toHaveAttribute('aria-haspopup', 'dialog');
+        button.focus();
+        await user.keyboard('{Enter}');
+        const dialog = screen.getByRole('dialog', { name });
+        expect(dialog).toHaveTextContent('Account observation.');
+        expect(dialog).toHaveTextContent('Review requirements.');
+    });
+
+    it.each([false, true])('keeps notices in normal page flow with findings=%s', (withFindings) => {
+        showCoverage(
+            { available: true },
+            {
+                metricSource: { available: false, failures: [{ rule: 'IndexingCostRisk', reason: 'noData' }] },
+                advisories: withFindings
+                    ? [
+                          {
+                              id: 'idle',
+                              rule: 'IdleContainer',
+                              severity: 'Low',
+                              title: 'Idle container',
+                              rationale: 'Almost no traffic was observed.',
+                              suggestedAction: 'Remove unused provisioned capacity.',
+                              thresholdReference: 'Peak consumption at most 50 RU.',
+                              scope: 'db/a',
+                          },
+                      ]
+                    : [],
+            },
+        );
+        const section = screen.getByLabelText('Recommendations');
+        expect(getComputedStyle(section).overflow).not.toBe('hidden');
+        const content = withFindings
+            ? within(section).getByRole('button', { name: /^Idle provisioned offers\./ })
+            : within(section).getByText('No advisories from the checks that completed.');
+        expect(content).toBeVisible();
+        const notice = screen.getByRole('group', { name: 'Incomplete workload analysis' });
+        const toggle = within(notice).getByRole('button', { name: 'Incomplete workload analysis' });
+        expect(toggle).toHaveTextContent('Incomplete workload analysis');
+        expect(toggle).toHaveAccessibleName('Incomplete workload analysis');
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        expect(within(notice).queryByRole('list')).not.toBeInTheDocument();
+        expandNotice('Incomplete workload analysis');
+        expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        let element: HTMLElement | null = within(section).getByRole('button', { name: 'Show Output' });
+        while (element && section.contains(element)) {
+            const style = getComputedStyle(element);
+            expect(['auto', 'scroll']).not.toContain(style.overflowY || style.overflow);
+            element = element.parentElement;
+        }
+        expect(within(section).getByText('Indexing cost risk: Metric data unavailable or incomplete')).toBeVisible();
+        fireEvent.click(toggle);
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        expect(within(notice).queryByRole('list')).not.toBeInTheDocument();
+        expect(content).toBeVisible();
+    });
+
+    it.each(['noData', 'unsupported'] as const)(
+        'uses an informational background for %s without read errors',
+        (reason) => {
+            showCoverage(
+                { available: true },
+                { metricSource: { available: false, failures: [{ rule: 'IdleContainer', reason }] } },
+            );
+            const notice = screen.getByRole('group', { name: 'Incomplete workload analysis' });
+            expect(noticeIntent('Incomplete workload analysis')).toBe('info');
+            expect(notice.querySelector(`.${messageBarClassNames.icon}`)).toHaveAttribute('aria-hidden', 'true');
+            expect(within(notice).getByRole('button', { name: 'Show Output' })).toHaveAccessibleName('Show Output');
+        },
+    );
+
+    it.each(['metrics', 'inventory', 'account', 'activityLog'] as const)(
+        'retains a warning background for a %s request error classified as noData',
+        (source) => {
+            showCoverage(
+                { available: true },
+                {
+                    metricSource: { available: false, failures: [{ rule: 'IdleContainer', reason: 'noData' }] },
+                    diagnostics: [{ source, kind: 'transient', reason: 'noData' }],
+                },
+            );
+            expect(noticeIntent('Incomplete workload analysis')).toBe('warning');
+        },
+    );
+
+    it.each(['accessDenied', 'authentication'] as const)('retains a warning background for %s', (kind) => {
+        showCoverage(
+            { available: true },
+            {
+                metricSource: { available: false, failures: [{ rule: 'IdleContainer', reason: 'rbac' }] },
+                diagnostics: [{ source: 'metrics', kind, reason: 'rbac' }],
+            },
+        );
+        expect(noticeIntent('Incomplete workload analysis')).toBe('warning');
+    });
+
+    it('retains a warning when empty data and denied checks are mixed', () => {
+        showCoverage(
+            { available: true },
+            {
+                metricSource: {
+                    available: false,
+                    failures: [
+                        { rule: 'IdleContainer', reason: 'noData' },
+                        { rule: 'HotPartitionRisk', reason: 'rbac' },
+                    ],
+                },
+            },
+        );
+        expect(noticeIntent('Incomplete workload analysis')).toBe('warning');
+    });
+
+    it('keeps empty metric data informational independently of Log Analytics failures', () => {
+        showCoverage(
+            { available: false, reason: 'rbac' },
+            {
+                metricSource: { available: false, failures: [{ rule: 'IdleContainer', reason: 'noData' }] },
+                diagnostics: [{ source: 'logs', kind: 'accessDenied', reason: 'rbac' }],
+            },
+        );
+        expect(noticeIntent('Incomplete workload analysis')).toBe('info');
+        expect(noticeIntent('Partial coverage')).toBe('warning');
+    });
+
+    it('opens Output for incomplete metric analysis even when no request diagnostic was returned', async () => {
+        const user = userEvent.setup();
+        const { showOutput } = showCoverage(
+            { available: true },
+            {
+                metricSource: {
+                    available: false,
+                    failures: [
+                        { rule: 'SustainedThrottlingInRegion', reason: 'noData' },
+                        { rule: 'HotPartitionRisk', reason: 'noData' },
+                    ],
+                },
+            },
+        );
+        const notice = expandNotice('Incomplete workload analysis');
+        expect(
+            within(notice).getByText('Sustained throttling: Metric data unavailable or incomplete'),
+        ).toBeInTheDocument();
+        expect(within(notice).getByText('Hot partitions: Metric data unavailable or incomplete')).toBeInTheDocument();
+        const button = within(notice).getByRole('button', { name: 'Show Output' });
+        expect(button).toHaveTextContent('Show Output');
+        expect(button).toHaveAccessibleName('Show Output');
+        button.focus();
+        await user.keyboard('{Enter}');
+        expect(showOutput).toHaveBeenCalledOnce();
+        expect(screen.queryByText(/Access denied/)).not.toBeInTheDocument();
+    });
+
     it('announces incomplete metric checks without claiming a clean result or blaming Log Analytics', () => {
         showCoverage(
             { available: true },
@@ -161,6 +834,7 @@ describe('metric coverage and actionable findings', () => {
         expect(notice).toHaveClass(messageBarClassNames.root);
         expect(notice).not.toHaveAttribute('tabindex');
         expect(notice.querySelector(`.${messageBarClassNames.icon}`)).toHaveAttribute('aria-hidden', 'true');
+        expandNotice('Incomplete workload analysis');
         expect(within(notice).getByText('Incomplete workload analysis')).toBeInTheDocument();
         expect(
             screen.getByText(
@@ -245,6 +919,9 @@ describe('metric coverage and actionable findings', () => {
             screen.getByRole('button', { name: `Dismiss advisory for db/${removed}` }).focus();
             await user.keyboard(key);
             const dialog = screen.getByRole('dialog');
+            const listStyle = getComputedStyle(within(dialog).getByRole('list'));
+            expect(listStyle.overflowY).toBe('auto');
+            expect(Number.parseFloat(listStyle.maxHeight)).toBeCloseTo(window.innerHeight * 0.6);
             expect(within(dialog).queryByRole('button', { name: `Dismiss advisory for db/${removed}` })).toBeNull();
             expect(within(dialog).getByRole('button', { name: `Dismiss advisory for db/${next}` })).toHaveFocus();
             expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);

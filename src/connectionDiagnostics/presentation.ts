@@ -91,7 +91,7 @@ function overviewReadText(step: OverviewStep): string {
         case 'requestLogs':
         case 'queryLogs':
             return l10n.t(
-                'The Log Analytics query against the {0} table succeeded. The check did not request log entries.',
+                'The Log Analytics query against the {0} table succeeded. It returned a count, not log entries.',
                 step === 'requestLogs' ? 'CDBDataPlaneRequests' : 'CDBQueryRuntimeStatistics',
             );
     }

@@ -142,7 +142,10 @@ describe('diagnosing a NoSQL connection', () => {
         io.alertsList.mockReturnValue(emptyPage);
         io.advisorList.mockReturnValue(emptyPage);
         io.createLogsQueryClient.mockResolvedValue({ queryResource: io.queryResource });
-        io.queryResource.mockResolvedValue({ status: 'Success', tables: [{ columnDescriptors: [], rows: [] }] });
+        io.queryResource.mockResolvedValue({
+            status: 'Success',
+            tables: [{ columnDescriptors: [{ name: 'n', type: 'long' }], rows: [[0]] }],
+        });
     });
 
     it.each([true, false])(
@@ -825,7 +828,10 @@ describe('diagnosing a NoSQL connection', () => {
         io.get.mockResolvedValue({ documentEndpoint: 'https://example.test/', disableLocalAuth: true });
         io.metricsList.mockRejectedValue({ statusCode: 403, message: 'private metric error' });
         io.queryResource
-            .mockResolvedValueOnce({ status: 'Success', tables: [{ columnDescriptors: [], rows: [] }] })
+            .mockResolvedValueOnce({
+                status: 'Success',
+                tables: [{ columnDescriptors: [{ name: 'n', type: 'long' }], rows: [[0]] }],
+            })
             .mockRejectedValueOnce({
                 code: 'SemanticError',
                 message: 'Failed to resolve table CDBQueryRuntimeStatistics',
@@ -853,21 +859,26 @@ describe('diagnosing a NoSQL connection', () => {
             cloud.account.subscription,
             { createIfNone: false },
         );
-        expect(io.queryResource.mock.calls.map(([resource, query]) => [resource, query])).toEqual([
-            [cloud.account.id.slice(1), 'CDBDataPlaneRequests | take 0'],
-            [cloud.account.id.slice(1), 'CDBQueryRuntimeStatistics | take 0'],
-        ]);
+        const logQueries = io.queryResource.mock.calls.map(([resource, query]) => [resource, query]);
+        expect(logQueries).toEqual(
+            ['CDBDataPlaneRequests', 'CDBQueryRuntimeStatistics'].map((table) => [
+                cloud.account.id.slice(1),
+                expect.stringMatching(
+                    new RegExp(`^${table} \\| where TimeGenerated .+ \\| take 1 \\| summarize n = count\\(\\)$`),
+                ),
+            ]),
+        );
         const report = renderReport(state);
         expect(report).toContain('## Account Overview access');
         expect(report).toContain('list fired alerts for this account');
-        expect(report).toContain('CDBDataPlaneRequests table succeeded. The check did not request log entries.');
+        expect(report).toContain('CDBDataPlaneRequests table succeeded. It returned a count, not log entries.');
         expect(report).toContain('Required diagnostic category: QueryRuntimeStatistics.');
         expect(
             report +
                 renderJsonReport(state) +
                 JSON.stringify(io.log.mock.calls) +
                 JSON.stringify(io.telemetry.mock.calls),
-        ).not.toMatch(/resourceGroups\/group|private metric error|take 0/);
+        ).not.toMatch(/resourceGroups\/group|private metric error|summarize n = count/);
     });
 
     it('reports the duration of each Overview read, even when a different read times out', async () => {

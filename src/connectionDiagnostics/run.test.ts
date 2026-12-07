@@ -982,6 +982,8 @@ describe('diagnosing a NoSQL connection', () => {
         { label: 'metric error', errorCode: 'BadRequest', timeseries: [], passed: false },
         { label: 'no series', errorCode: 'Success', timeseries: [], passed: true },
         { label: 'no data points', timeseries: [{ data: [] }], passed: true },
+        { label: 'omitted optional data', timeseries: [{}], passed: true },
+        { label: 'invalid data shape', timeseries: [{ data: 'invalid' }], passed: false },
         { label: 'malformed date', timeseries: [{ data: [{ timeStamp: new Date(NaN), count: 3 }] }], passed: false },
         { label: 'malformed count', timeseries: [{ data: [{ timeStamp: new Date(0), count: 'bad' }] }], passed: false },
         { label: 'valid zero', timeseries: [{ data: [{ timeStamp: new Date(0), count: 0 }] }], passed: true },

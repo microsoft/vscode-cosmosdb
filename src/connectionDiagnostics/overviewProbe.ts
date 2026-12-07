@@ -84,15 +84,16 @@ function overviewProbes(account: DiagnosticsAzureAccount, context: IActionContex
                         Array.isArray(metric.timeseries) &&
                         metric.timeseries.every(
                             (series) =>
-                                Array.isArray(series.data) &&
-                                series.data.every(
-                                    (point) =>
-                                        point.timeStamp instanceof Date &&
-                                        Number.isFinite(point.timeStamp.getTime()) &&
-                                        (point.count === undefined ||
-                                            point.count === null ||
-                                            Number.isFinite(point.count)),
-                                ),
+                                series.data === undefined ||
+                                (Array.isArray(series.data) &&
+                                    series.data.every(
+                                        (point) =>
+                                            point.timeStamp instanceof Date &&
+                                            Number.isFinite(point.timeStamp.getTime()) &&
+                                            (point.count === undefined ||
+                                                point.count === null ||
+                                                Number.isFinite(point.count)),
+                                    )),
                         ),
                 )
                 ? 'overviewRead'

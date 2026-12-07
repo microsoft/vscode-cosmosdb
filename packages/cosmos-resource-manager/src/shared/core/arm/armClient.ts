@@ -1,6 +1,11 @@
-import { ResourceOperationError } from "../types/errors.js";
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { PACKAGE_REQUEST_HEADER, PACKAGE_REQUEST_HEADER_VALUE } from "../packageInfo.js";
-import type { ArmHttpClient, ArmHttpResponse, LroOptions } from "../types/host.js";
+import { ResourceOperationError } from "../types/errors.js";
+import { type ArmHttpClient, type ArmHttpResponse, type LroOptions } from "../types/host.js";
 import { buildArmUrl } from "./urls.js";
 
 export interface ArmClientOptions {
@@ -99,9 +104,9 @@ const toArmError = async (
   translate: ArmClientTranslate = defaultTranslate,
 ): Promise<ResourceOperationError> => {
   const body = await parseJson(response);
-  const details =
+  const details: { code?: string; message?: string } | undefined =
     body && typeof body === "object"
-      ? (body as { error?: { code?: string; message?: string } }).error ?? (body as { code?: string; message?: string })
+      ? ((body as { error?: { code?: string; message?: string } }).error ?? body)
       : undefined;
   const message =
     details?.message ||

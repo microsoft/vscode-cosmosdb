@@ -1,14 +1,21 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* oxlint-disable jsx-a11y/no-autofocus */
+
 import { Link, mergeClasses, MessageBar, MessageBarBody, Spinner } from "@fluentui/react-components";
 import * as React from "react";
 import { getUpsellMessage, Links } from "../../core/index.js";
-import type { CreateDatabaseControllerOf } from "../../hooks/useCreateDatabase.js";
+import { type CreateDatabaseControllerOf } from "../../hooks/useCreateDatabase.js";
 import { NameField } from "../fields/NameField.js";
 import { FormSection } from "../layout/FormSection.js";
 import { FormFrame } from "../shared/FormFrame.js";
 import { useFormStyles } from "../styles/formStyles.js";
 import { useSetupFormStyles } from "../styles/setupFormStyles.js";
 import { combineStyles, useResourceCreatorStyles, useSlotClassNames } from "../styles/StylesProvider.js";
-import type { CreateDatabaseFormStyles } from "../styles/types.js";
+import { type CreateDatabaseFormStyles } from "../styles/types.js";
 import { getTestId } from "../shared/testIds.js";
 
 export interface CreateDatabaseFormProps {

@@ -1,5 +1,10 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { ResourceOperationError } from "../types/errors.js";
-import type { NotificationSink, ProgressHandle } from "../types/host.js";
+import { type NotificationSink, type ProgressHandle } from "../types/host.js";
 
 /** A check that stopped the operation before any write: an invalid id or a resource that already exists. */
 export const isBlockedWrite = (error: unknown): boolean =>

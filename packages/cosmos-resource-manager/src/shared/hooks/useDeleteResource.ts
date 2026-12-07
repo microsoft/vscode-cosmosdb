@@ -1,14 +1,19 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DELETE_FEEDBACK_MAX_LENGTH } from "../core/index.js";
-import type {
-  ContainerInfo,
-  CoreTranslate,
-  DatabaseInfo,
-  DeletedEvent,
-  DeleteTarget,
-  HostContextBase,
-  ResourceCoreService,
-  ResourceOperationError,
+import {
+  type ContainerInfo,
+  type CoreTranslate,
+  type DatabaseInfo,
+  type DeletedEvent,
+  type DeleteTarget,
+  type HostContextBase,
+  type ResourceCoreService,
+  type ResourceOperationError,
 } from "../core/index.js";
 import { isAbort, toCreateResourceError, useIsMounted, type LoadStatus } from "./shared.js";
 

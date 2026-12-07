@@ -1,8 +1,15 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* oxlint-disable jsx-a11y/prefer-tag-over-role */
+
 import { createFocusOutlineStyle, makeStyles, mergeClasses, Text, tokens, useId } from "@fluentui/react-components";
 import { ChevronDownRegular, ChevronRightRegular } from "@fluentui/react-icons";
 import * as React from "react";
 import { useSlotClassNames } from "../styles/StylesProvider.js";
-import type { CollapsibleSectionSlot, CollapsibleSectionStyles } from "../styles/types.js";
+import { type CollapsibleSectionSlot, type CollapsibleSectionStyles } from "../styles/types.js";
 import { getTestId } from "../shared/testIds.js";
 
 export interface CollapsibleSectionProps {

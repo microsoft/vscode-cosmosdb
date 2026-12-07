@@ -100,7 +100,7 @@ See [Host integration](./docs/hosts.md) for the details.
 ```bash
 npm install                 # also runs `prepare` -> generate:i18n-keys
 npm run generate:i18n-keys  # src/nosql/core/strings/en/Resources.json -> en.generated.ts (gitignored)
-npm run lint                # ESLint 8 (Data Explorer's rules + eslint-plugin-vitest)
+npm run lint                # oxlint with the repository root rules
 npm run format              # Prettier 3 (printWidth 120)
 npm run typecheck           # tsc --noEmit (src + tests)
 npm test                    # vitest

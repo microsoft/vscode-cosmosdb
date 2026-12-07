@@ -1,11 +1,16 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import * as React from "react";
 import {
   CreateDatabaseFormBase,
   type CreateDatabaseFormProps as BaseCreateDatabaseFormProps,
 } from "../../../shared/ui/forms/CreateDatabaseForm.js";
-import type { CreateDatabaseControllerOf } from "../../../shared/hooks/useCreateDatabase.js";
+import { type CreateDatabaseControllerOf } from "../../../shared/hooks/useCreateDatabase.js";
 import { SharedDatabaseThroughputField } from "../../../shared/ui/fields/SharedDatabaseThroughputField.js";
-import type { SharedDatabaseThroughputOptions } from "../../../shared/ui/fields/sharedDatabaseThroughput.js";
+import { type SharedDatabaseThroughputOptions } from "../../../shared/ui/fields/sharedDatabaseThroughput.js";
 import { en } from "../../core/strings/index.js";
 
 export type { BaseCreateDatabaseFormProps, SharedDatabaseThroughputOptions };

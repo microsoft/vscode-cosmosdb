@@ -1,4 +1,9 @@
-import type { AccountSnapshot, ApiKind, WorkloadType } from "../types/account.js";
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { type AccountSnapshot, type ApiKind, type WorkloadType } from "../types/account.js";
 import { AnalyticalStorageTtl, AutoPilot, CapabilityNames, WORKLOAD_TYPE_TAG } from "./constants.js";
 
 /** Minimal shape of the ARM `Microsoft.DocumentDB/databaseAccounts` GET response consumed here. */

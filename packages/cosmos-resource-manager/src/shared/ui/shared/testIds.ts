@@ -1,3 +1,10 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import type * as React from "react";
+
 /** Normalize host-supplied element IDs without using labels or generated React IDs. */
 export const getTestId = (id: string): string =>
   id
@@ -12,4 +19,3 @@ export const testIdProps = (
 ): Omit<React.HTMLAttributes<HTMLElement>, "children"> & { "data-testid": string } => ({
   "data-testid": testId,
 });
-import type * as React from "react";

@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { ArmClient } from "../arm/armClient.js";
 import { createFetchHttpClient } from "../arm/httpClient.js";
 import { accountPath, DEFAULT_ARM_API_VERSION, throughputSettingsPath } from "../arm/urls.js";
@@ -5,21 +10,21 @@ import { isServerlessAccount, type ArmDatabaseAccount } from "../logic/account.j
 import { isValidCosmosDbResourceId } from "../logic/ids.js";
 import { sumOfferThroughput } from "../logic/throughput.js";
 import { buildArmCreateDatabaseBody, buildSdkCreateDatabaseBody } from "../requests/builders.js";
-import type { CoreTranslate } from "../strings/index.js";
-import type { AccountCoordinates, AccountSnapshot } from "../types/account.js";
+import { type CoreTranslate } from "../strings/index.js";
+import { type AccountCoordinates, type AccountSnapshot } from "../types/account.js";
 import { ResourceOperationError, getErrorMessage } from "../types/errors.js";
-import type {
-  CreatedEvent,
-  DataPlaneTransport,
-  DeleteResult,
-  DeleteTarget,
-  HostContextBase,
-  SdkOfferDefinition,
-  TelemetryEvent,
-  TelemetryEventName,
+import {
+  type CreatedEvent,
+  type DataPlaneTransport,
+  type DeleteResult,
+  type DeleteTarget,
+  type HostContextBase,
+  type SdkOfferDefinition,
+  type TelemetryEvent,
+  type TelemetryEventName,
 } from "../types/host.js";
-import type { CreateDatabaseInput, DeleteContainerInput, DeleteDatabaseInput } from "../types/inputs.js";
-import type { ContainerInfo, DatabaseInfo, Offer, PartitionKey } from "../types/resources.js";
+import { type CreateDatabaseInput, type DeleteContainerInput, type DeleteDatabaseInput } from "../types/inputs.js";
+import { type ContainerInfo, type DatabaseInfo, type Offer, type PartitionKey } from "../types/resources.js";
 import { createOperationProgress } from "./operationProgress.js";
 
 export type WriteTransport = "arm" | "dataPlane";

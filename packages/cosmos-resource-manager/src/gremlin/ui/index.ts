@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 // Forms
 export { CreateGraphForm } from "./forms/CreateGraphForm.js";
 export { DEFAULT_VSCODE_ADVISOR_HREF } from "../../shared/ui/layout/HelpFooter.js";

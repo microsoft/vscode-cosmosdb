@@ -1,7 +1,12 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { FreeTierLimits } from "../logic/constants.js";
 import { getCurrencySign, getStartingMonthlyPrice, type CostEstimate } from "../logic/pricing.js";
-import type { ThroughputCapResult } from "../logic/throughput.js";
-import type { CoreTranslate } from "../strings/index.js";
+import { type ThroughputCapResult } from "../logic/throughput.js";
+import { type CoreTranslate } from "../strings/index.js";
 
 /** Data Explorer `getUpsellMessage` (free-tier banner and the starting-price note). */
 export const getUpsellMessage = (

@@ -1,7 +1,12 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { buildArmThroughputOptions, type ArmCreateUpdateOptions } from "../../../shared/core/requests/builders.js";
-import type { ThroughputSetting } from "../../../shared/core/logic/throughput.js";
+import { type ThroughputSetting } from "../../../shared/core/logic/throughput.js";
 import { KEYSPACE_REPLICATION } from "../logic/constants.js";
-import type { CassandraTableSchema } from "../schema/types.js";
+import { type CassandraTableSchema } from "../schema/types.js";
 
 export { buildArmCreateDatabaseBody as buildArmCreateKeyspaceBody } from "../../../shared/core/requests/builders.js";
 

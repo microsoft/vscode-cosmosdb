@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { describe, expect, it, vi } from "vitest";
 import { createOperationProgress } from "../../src/shared/core/services/operationProgress.js";
 import { ResourceOperationError } from "../../src/shared/core/types/errors.js";

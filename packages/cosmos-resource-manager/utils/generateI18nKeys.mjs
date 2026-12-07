@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 /**
  * Generates src/<entry>/core/strings/en.generated.ts from src/<entry>/core/strings/en/Resources.json for every entry
  * (`nosql`, `cassandra`, ...) that has one.

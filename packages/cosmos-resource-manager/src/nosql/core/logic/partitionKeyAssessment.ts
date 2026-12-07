@@ -1,4 +1,9 @@
-import type { StringKey } from "../strings/index.js";
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { type StringKey } from "../strings/index.js";
 import { MAX_PARTITION_KEY_PATHS } from "./constants.js";
 
 export const FINAL_ID_PATH = "/id";

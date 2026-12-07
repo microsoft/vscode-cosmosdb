@@ -1,8 +1,13 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { makeStyles, mergeClasses, shorthands, Text, tokens } from "@fluentui/react-components";
 import { CheckmarkRegular, ProhibitedRegular, WarningRegular } from "@fluentui/react-icons";
 import * as React from "react";
 import { useSlotClassNames } from "../styles/StylesProvider.js";
-import type { ValidationCalloutSlot, ValidationCalloutStyles } from "../styles/types.js";
+import { type ValidationCalloutSlot, type ValidationCalloutStyles } from "../styles/types.js";
 import { getTestId } from "../shared/testIds.js";
 
 export type ValidationSeverity = "success" | "warning" | "error";

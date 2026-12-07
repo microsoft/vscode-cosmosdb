@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { useMemo, useRef, useState } from "react";
 import {
   getThroughputRangeError,
@@ -11,8 +16,8 @@ import {
   type CreateDatabaseWorkflowBehaviour,
   type UseCreateDatabaseOptions as BaseUseCreateDatabaseOptions,
 } from "../../shared/hooks/useCreateDatabase.js";
-import type { SharedDatabaseThroughputOptions } from "../../shared/ui/fields/sharedDatabaseThroughput.js";
-import type { HostContext, Translate } from "../core/index.js";
+import { type SharedDatabaseThroughputOptions } from "../../shared/ui/fields/sharedDatabaseThroughput.js";
+import { type HostContext, type Translate } from "../core/index.js";
 import { useResourceService, useTranslator } from "./shared.js";
 
 export type { BaseUseCreateDatabaseOptions, CreateDatabaseControllerOf };

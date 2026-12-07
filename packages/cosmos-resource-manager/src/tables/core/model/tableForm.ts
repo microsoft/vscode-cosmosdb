@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { getDefaultAutoscaleThroughput, isServerlessAccount } from "../../../shared/core/logic/account.js";
 import { ManualThroughput } from "../../../shared/core/logic/constants.js";
 import { isValidCosmosDbResourceId } from "../../../shared/core/logic/ids.js";
@@ -14,12 +19,12 @@ import {
   type ThroughputCapResult,
   type ThroughputSetting,
 } from "../../../shared/core/logic/throughput.js";
-import type { AccountSnapshot } from "../../../shared/core/types/account.js";
-import type { ContainerInfo, Offer } from "../../../shared/core/types/resources.js";
+import { type AccountSnapshot } from "../../../shared/core/types/account.js";
+import { type ContainerInfo, type Offer } from "../../../shared/core/types/resources.js";
 import { TABLES_MAX_THROUGHPUT } from "../logic/constants.js";
 import { QuickstartDefaults } from "../logic/quickstart.js";
-import type { StringKey } from "../strings/index.js";
-import type { CreateTableInput } from "../types/inputs.js";
+import { type StringKey } from "../strings/index.js";
+import { type CreateTableInput } from "../types/inputs.js";
 
 /** What the form knows about the fixed `TablesDB` database. */
 export interface TablesDbState {

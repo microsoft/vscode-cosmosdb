@@ -1,10 +1,15 @@
-import type {
-  ArmHttpClient,
-  ArmHttpResponse,
-  DataPlaneTransport,
-  HostAuthType,
-  HostContext,
-  SdkOfferDefinition,
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import {
+  type ArmHttpClient,
+  type ArmHttpResponse,
+  type DataPlaneTransport,
+  type HostAuthType,
+  type HostContext,
+  type SdkOfferDefinition,
 } from "../../src/gremlin/core/index.js";
 import {
   createAccountSnapshot,
@@ -148,6 +153,7 @@ export const createMockSession = ({ values, accountId, previewHost, session }: M
       await new Promise<void>((resolve, reject) => {
         const abort = (): void => {
           clearTimeout(timer);
+          // oxlint-disable-next-line typescript/prefer-promise-reject-errors
           reject(signal?.reason);
         };
         const timer = setTimeout(() => {

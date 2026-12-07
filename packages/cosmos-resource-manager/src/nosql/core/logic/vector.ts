@@ -1,4 +1,9 @@
-import type { VectorEmbedding, VectorEmbeddingPolicy, VectorIndex, VectorIndexType } from "../types/resources.js";
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { type VectorEmbedding, type VectorEmbeddingPolicy, type VectorIndex, type VectorIndexType } from "../types/resources.js";
 import { Vector } from "./constants.js";
 
 /** One row of the vector policy editor: the embedding plus its (optional) index settings. */

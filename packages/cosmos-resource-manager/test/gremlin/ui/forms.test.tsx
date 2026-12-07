@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 // @vitest-environment jsdom
 import { FluentProvider, webLightTheme } from "@fluentui/react-components";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -118,7 +123,7 @@ const footerButtons = (container: HTMLElement): string[] =>
 const fillDefaultGraph = async (partitionKey: string): Promise<HTMLInputElement> => {
   fireEvent.change(await screen.findByPlaceholderText("Type a new database name"), { target: { value: "db1" } });
   fireEvent.change(screen.getByRole("textbox", { name: "Graph name" }), { target: { value: "g1" } });
-  const key = screen.getByRole("textbox", { name: "Partition key" }) as HTMLInputElement;
+  const key = screen.getByRole<HTMLInputElement>("textbox", { name: "Partition key" });
   fireEvent.change(key, { target: { value: "/x" } });
   fireEvent.change(key, { target: { value: partitionKey } });
   return key;
@@ -195,7 +200,7 @@ describe("LegacyCreateGraphForm", () => {
     const transport = dataPlane();
     render(<GraphHost host={makeHost(transport)} />);
     await fillNewGraph("   ");
-    const key = screen.getByRole("textbox", { name: "Partition key" }) as HTMLInputElement;
+    const key = screen.getByRole<HTMLInputElement>("textbox", { name: "Partition key" });
     expect(key.hasAttribute("required")).toBe(false);
     // Current browsers ignore the `v`-flag-invalid pattern, so only the model checks the key.
     vi.spyOn(key, "reportValidity").mockReturnValue(true);
@@ -208,7 +213,7 @@ describe("LegacyCreateGraphForm", () => {
     const transport = dataPlane();
     render(<GraphHost host={makeHost(transport)} />);
     await fillNewGraph("/a/b");
-    const key = screen.getByRole("textbox", { name: "Partition key" }) as HTMLInputElement;
+    const key = screen.getByRole<HTMLInputElement>("textbox", { name: "Partition key" });
     expect(key.validity.patternMismatch).toBe(true);
     fireEvent.click(okButton());
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -222,7 +227,7 @@ describe("LegacyCreateGraphForm", () => {
     const transport = dataPlane();
     render(<GraphHost host={makeHost(transport)} />);
     await fillNewGraph("/a/b");
-    const key = screen.getByRole("textbox", { name: "Partition key" }) as HTMLInputElement;
+    const key = screen.getByRole<HTMLInputElement>("textbox", { name: "Partition key" });
     expect(key.getAttribute("pattern")).toBe("^/[^/]*");
     expect(key.getAttribute("title")).toBe("May not use composite partition key");
     const reportValidity = vi.spyOn(key, "reportValidity").mockReturnValue(false);
@@ -321,7 +326,7 @@ describe("CreateGraphForm (Recommended setup design)", () => {
     const { container } = render(<DefaultGraphHost host={makeHost(transport)} onCreated={onCreated} />);
     fireEvent.change(await screen.findByPlaceholderText("Type a new database name"), { target: { value: "db1" } });
     fireEvent.change(screen.getByRole("textbox", { name: "Graph name" }), { target: { value: "g1" } });
-    const key = screen.getByRole("textbox", { name: "Partition key" }) as HTMLInputElement;
+    const key = screen.getByRole<HTMLInputElement>("textbox", { name: "Partition key" });
     fireEvent.change(key, { target: { value: "pk" } });
     expect(key.id).toBe("addCollection-partitionKeyValue");
     expect(key.value).toBe("/pk");
@@ -560,7 +565,7 @@ describe("CreateGremlinDatabaseForm shared throughput", () => {
     render(<DatabaseHost host={makeHost(transport)} onCreated={onCreated} />);
     fireEvent.change(await screen.findByPlaceholderText("Type a new database name"), { target: { value: "db1" } });
     fireEvent.click(screen.getByRole("checkbox", { name: "Share throughput across graphs" }));
-    const input = screen.getByRole("spinbutton", { name: "Required RU/s" }) as HTMLInputElement;
+    const input = screen.getByRole<HTMLInputElement>("spinbutton", { name: "Required RU/s" });
     expect(input.value).toBe("400");
     expect(screen.getByText("Graphs in this database share its throughput.")).toBeTruthy();
     fireEvent.change(input, { target: { value: "450" } });

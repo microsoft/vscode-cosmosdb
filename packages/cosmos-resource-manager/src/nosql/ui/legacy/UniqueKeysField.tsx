@@ -1,10 +1,15 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { Button, InfoLabel, Input } from "@fluentui/react-components";
 import { AddRegular, DeleteRegular } from "@fluentui/react-icons";
 import * as React from "react";
-import type { Translate } from "../../core/index.js";
+import { type Translate } from "../../core/index.js";
 import { useFormStyles } from "../../../shared/ui/styles/formStyles.js";
 import { useSlotClassNames } from "../../../shared/ui/styles/StylesProvider.js";
-import type { LegacyUniqueKeysFieldStyles } from "../../../shared/ui/styles/types.js";
+import { type LegacyUniqueKeysFieldStyles } from "../../../shared/ui/styles/types.js";
 import { testIdProps } from "../../../shared/ui/shared/testIds.js";
 
 export interface LegacyUniqueKeysFieldProps {

@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { useMemo, useRef, useState } from "react";
 import {
   getDatabaseFormErrorMessage,
@@ -18,7 +23,7 @@ import {
   type UseDeleteContainerOptions,
   type UseDeleteDatabaseOptions,
 } from "../../shared/hooks/useDeleteResource.js";
-import type { SharedDatabaseThroughputOptions } from "../../shared/ui/fields/sharedDatabaseThroughput.js";
+import { type SharedDatabaseThroughputOptions } from "../../shared/ui/fields/sharedDatabaseThroughput.js";
 import {
   getThroughputRangeError,
   isServerlessAccount,

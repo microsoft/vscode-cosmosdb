@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { describe, expect, it, vi } from "vitest";
 import {
   createCassandraService,
@@ -36,6 +41,7 @@ const recordingProxy = (fail?: (request: CassandraDdlRequest) => unknown) => {
       statements.push(request.statement);
       const error = fail?.(request);
       if (error) {
+        // oxlint-disable-next-line typescript/only-throw-error
         throw error;
       }
     }),

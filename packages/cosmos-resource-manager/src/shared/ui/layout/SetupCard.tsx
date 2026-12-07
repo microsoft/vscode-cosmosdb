@@ -1,7 +1,14 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* oxlint-disable jsx-a11y/prefer-tag-over-role */
+
 import { Link, makeStyles, Text, tokens } from "@fluentui/react-components";
 import * as React from "react";
 import { useSlotClassNames } from "../styles/StylesProvider.js";
-import type { SetupCardStyles, SetupRowSlot, SetupRowStyles } from "../styles/types.js";
+import { type SetupCardStyles, type SetupRowSlot, type SetupRowStyles } from "../styles/types.js";
 
 /** Below this card width the setup rows stack (label above the content). */
 const STACK_BELOW = "360px";

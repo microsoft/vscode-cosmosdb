@@ -1,9 +1,16 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* oxlint-disable jsx-a11y/no-autofocus */
+
 // @vitest-environment jsdom
 import { FluentProvider, webLightTheme } from "@fluentui/react-components";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AccountSnapshot, DataPlaneTransport, DeletedEvent, HostContext } from "../../../src/nosql/core/index.js";
+import { type AccountSnapshot, type DataPlaneTransport, type DeletedEvent, type HostContext } from "../../../src/nosql/core/index.js";
 import {
   CreateDatabaseForm,
   DeleteContainerForm,
@@ -192,7 +199,7 @@ describe("DeleteDatabaseForm / DeleteContainerForm (Recommended setup design)", 
     const dataPlane = transport({ db1: 2, db2: 1 });
     const { container } = render(<ContainerHost host={makeHost(dataPlane)} />);
     expect(container.querySelector("#confirmCollectionId")).toBeNull();
-    expect((screen.getByRole("button", { name: "Delete" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Delete" }).disabled).toBe(true);
 
     await pick("Database", "db1");
     await pick("Container", "c2");

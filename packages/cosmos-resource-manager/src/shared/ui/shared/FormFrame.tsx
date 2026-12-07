@@ -1,9 +1,14 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { Button, makeStyles, mergeClasses, Spinner, tokens } from "@fluentui/react-components";
 import * as React from "react";
-import type { CoreTranslate } from "../../core/index.js";
+import { type CoreTranslate } from "../../core/index.js";
 import { useFormStyles } from "../styles/formStyles.js";
 import { mergeSlotClassNames } from "../styles/StylesProvider.js";
-import type { FormChromeSlot, FormFrameStyles } from "../styles/types.js";
+import { type FormChromeSlot, type FormFrameStyles } from "../styles/types.js";
 import { PackageIdentifierBanner } from "./PackageIdentifierBanner.js";
 
 export interface FormFrameProps {

@@ -1,9 +1,14 @@
-import type {
-  CassandraClusterKey,
-  CassandraColumn,
-  CqlSchemaError,
-  CqlSchemaErrorKey,
-  CqlSchemaParseResult,
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import {
+  type CassandraClusterKey,
+  type CassandraColumn,
+  type CqlSchemaError,
+  type CqlSchemaErrorKey,
+  type CqlSchemaParseResult,
 } from "./types.js";
 
 type TokenKind = "word" | "quoted" | "number" | "punct" | "other";

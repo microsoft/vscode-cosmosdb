@@ -1,6 +1,11 @@
-import type { ThroughputSetting } from "../logic/throughput.js";
-import type { SdkDatabaseRequest } from "../types/host.js";
-import type { CreateDatabaseInput } from "../types/inputs.js";
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { type ThroughputSetting } from "../logic/throughput.js";
+import { type SdkDatabaseRequest } from "../types/host.js";
+import { type CreateDatabaseInput } from "../types/inputs.js";
 
 export interface ArmCreateUpdateOptions {
   throughput?: number;

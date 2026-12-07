@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
@@ -30,6 +35,7 @@ describe("golden Data Explorer Gremlin payloads", () => {
     expect(wire(databaseBody)).toBe(JSON.stringify(golden.sdkDatabase));
     expect(wire(containerBody)).toBe(JSON.stringify(golden.sdkContainer));
     if (golden.armDatabase) {
+      // oxlint-disable-next-line vitest/no-conditional-expect
       expect(wire(buildArmCreateDatabaseBody({ databaseId: golden.input.database.id }))).toBe(
         JSON.stringify(golden.armDatabase),
       );

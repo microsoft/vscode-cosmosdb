@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import {
   getDefaultAutoscaleThroughput,
   isServerlessAccount,
@@ -15,13 +20,13 @@ import {
   type ThroughputCapResult,
   type ThroughputSetting,
 } from "../../../shared/core/logic/throughput.js";
-import type { AccountSnapshot } from "../../../shared/core/types/account.js";
-import type { DatabaseInfo } from "../../../shared/core/types/resources.js";
+import { type AccountSnapshot } from "../../../shared/core/types/account.js";
+import { type DatabaseInfo } from "../../../shared/core/types/resources.js";
 import { isShardingChoiceSupported, isWildcardIndexSupported } from "../logic/account.js";
 import { MongoShardKeyDefaults } from "../logic/constants.js";
 import { nextSampleDatabaseId, QuickstartDefaults } from "../logic/quickstart.js";
-import type { StringKey } from "../strings/index.js";
-import type { CreateCollectionInput } from "../types/inputs.js";
+import { type StringKey } from "../strings/index.js";
+import { type CreateCollectionInput } from "../types/inputs.js";
 
 export interface CollectionFormContext {
   account: AccountSnapshot;

@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { createTranslator, type StringKey, type Translate } from "../strings/index.js";
 
 /** A partition key recommendation shown in the New Container form's Copilot pane. */

@@ -1,4 +1,9 @@
-import type { FormatValues } from "../../../shared/core/strings/index.js";
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { type FormatValues } from "../../../shared/core/strings/index.js";
 
 export interface CassandraColumn {
   /** Unquoted names are folded to lower case (CQL rules); quoted names keep their case. */

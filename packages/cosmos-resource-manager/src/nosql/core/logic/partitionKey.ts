@@ -1,4 +1,9 @@
-import type { PartitionKey } from "../types/resources.js";
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { type PartitionKey } from "../types/resources.js";
 import { MAX_PARTITION_KEY_PATHS, PARTITION_KEY_VERSION } from "./constants.js";
 
 export { applyPartitionKeyInput } from "../../../shared/core/logic/partitionKey.js";

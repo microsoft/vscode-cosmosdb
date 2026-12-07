@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import {
   Button,
   Field,
@@ -14,7 +19,7 @@ import * as React from "react";
 import { Links, type Translate } from "../../core/index.js";
 import { useFormStyles } from "../../../shared/ui/styles/formStyles.js";
 import { useSlotClassNames } from "../../../shared/ui/styles/StylesProvider.js";
-import type { LegacyPartitionKeyFieldStyles } from "../../../shared/ui/styles/types.js";
+import { type LegacyPartitionKeyFieldStyles } from "../../../shared/ui/styles/types.js";
 import { testIdProps } from "../../../shared/ui/shared/testIds.js";
 
 export interface LegacyPartitionKeyFieldProps {

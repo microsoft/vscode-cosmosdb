@@ -1,9 +1,16 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* oxlint-disable jsx-a11y/prefer-tag-over-role */
+
 import { Checkbox, Dropdown, Field, makeStyles, Option, Textarea, tokens, useId } from "@fluentui/react-components";
 import * as React from "react";
 import { getStopwordPresets, getStopwordValidationError } from "../../core/index.js";
-import type { FullTextAnalysisSpec, Translate } from "../../core/index.js";
+import { type FullTextAnalysisSpec, type Translate } from "../../core/index.js";
 import { useSlotClassNames } from "../../../shared/ui/styles/StylesProvider.js";
-import type { StopwordSettingsSlot, StopwordSettingsStyles } from "../../../shared/ui/styles/types.js";
+import { type StopwordSettingsSlot, type StopwordSettingsStyles } from "../../../shared/ui/styles/types.js";
 import { testIdProps } from "../../../shared/ui/shared/testIds.js";
 
 // Ported from Data Explorer `Explorer/Controls/FullTextSeach/StopwordSettings.tsx`.

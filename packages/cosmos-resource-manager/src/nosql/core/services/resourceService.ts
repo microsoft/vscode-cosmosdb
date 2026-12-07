@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { buildArmCreateDatabaseBody } from "../../../shared/core/requests/builders.js";
 import {
   createResourceCore,
@@ -10,8 +15,8 @@ import { sqlContainerPath, sqlContainersPath, sqlDatabasePath, sqlDatabasesPath 
 import { toAccountSnapshot } from "../logic/account.js";
 import { buildArmCreateContainerBody, buildSdkCreateContainerBodies } from "../requests/builders.js";
 import { createTranslator } from "../strings/index.js";
-import type { CreatedEvent, HostContext } from "../types/host.js";
-import type { CreateContainerInput } from "../types/inputs.js";
+import { type CreatedEvent, type HostContext } from "../types/host.js";
+import { type CreateContainerInput } from "../types/inputs.js";
 
 export { parseArmOffer, parseSdkOffer, resolveTransport } from "../../../shared/core/services/resourceCore.js";
 export type {

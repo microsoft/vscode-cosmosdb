@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
@@ -26,6 +31,7 @@ describe("golden Data Explorer Mongo payloads", () => {
     expect(JSON.stringify(buildArmCreateCollectionBody(golden.input))).toBe(JSON.stringify(golden.arm));
     expect(wire(buildMongoProxyCreateCollectionRequest(golden.input))).toEqual(golden.proxy);
     if (golden.database) {
+      // oxlint-disable-next-line vitest/no-conditional-expect
       expect(wire(buildArmCreateDatabaseBody({ databaseId: golden.input.database.id }))).toEqual(golden.database);
     }
   });

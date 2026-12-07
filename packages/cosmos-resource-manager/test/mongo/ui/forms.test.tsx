@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 // @vitest-environment jsdom
 import { FluentProvider, webLightTheme } from "@fluentui/react-components";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -572,7 +577,7 @@ describe("CreateMongoDatabaseForm shared throughput", () => {
     render(<DatabaseHost host={makeHost(transport)} sharedThroughput onCreated={onCreated} />);
     fireEvent.change(await screen.findByPlaceholderText("Type a new database name"), { target: { value: "db1" } });
     fireEvent.click(screen.getByRole("checkbox", { name: "Share throughput across collections" }));
-    const input = screen.getByRole("spinbutton", { name: "Required RU/s" }) as HTMLInputElement;
+    const input = screen.getByRole<HTMLInputElement>("spinbutton", { name: "Required RU/s" });
     expect(input.value).toBe("400");
     expect(screen.getByText("Collections in this database share its throughput.")).toBeTruthy();
     fireEvent.change(input, { target: { value: "450" } });
@@ -607,7 +612,7 @@ describe("CreateMongoDatabaseForm shared throughput", () => {
       render(<DatabaseHost host={makeHost(transport)} />);
       const input = await screen.findByPlaceholderText("Type a new database name");
       fireEvent.change(input, { target: { value: "db1" } });
-      const submit = screen.getByRole("button", { name: "Review + create" }) as HTMLButtonElement;
+      const submit = screen.getByRole<HTMLButtonElement>("button", { name: "Review + create" });
       submit.focus();
       fireEvent.click(submit);
       // Focusable but inactive while the create runs: the user who activated it stays in the form.

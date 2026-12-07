@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import {
   InlineDrawer,
   Link,
@@ -29,7 +34,7 @@ import {
   type PartitionKeyRecommendation,
   type StringKey,
 } from "../../core/index.js";
-import type { CreateContainerController } from "../../hooks/useCreateContainer.js";
+import { type CreateContainerController } from "../../hooks/useCreateContainer.js";
 import { FullTextPolicyField } from "../fields/FullTextPolicyField.js";
 import { LegacySdkField } from "../fields/LegacySdkField.js";
 import { VectorPolicyField } from "../fields/VectorPolicyField.js";
@@ -42,7 +47,7 @@ import { CollapsibleSection } from "../../../shared/ui/layout/CollapsibleSection
 import { DEFAULT_VSCODE_ADVISOR_HREF } from "../../../shared/ui/layout/HelpFooter.js";
 import { FormSection } from "../../../shared/ui/layout/FormSection.js";
 import { SetupCard } from "../../../shared/ui/layout/SetupCard.js";
-import type { FieldError } from "../../../shared/ui/layout/ValidationCallout.js";
+import { type FieldError } from "../../../shared/ui/layout/ValidationCallout.js";
 import { FormFrame } from "../../../shared/ui/shared/FormFrame.js";
 import { useFormStyles } from "../../../shared/ui/styles/formStyles.js";
 import {
@@ -50,7 +55,7 @@ import {
   useResourceCreatorStyles,
   useSlotClassNames,
 } from "../../../shared/ui/styles/StylesProvider.js";
-import type { CreateContainerFormFieldStyles, CreateContainerFormStyles } from "../../../shared/ui/styles/types.js";
+import { type CreateContainerFormFieldStyles, type CreateContainerFormStyles } from "../../../shared/ui/styles/types.js";
 import { PartitionKeyAdvisorPane, type PartitionKeyAdvisorEvent } from "../advisor/PartitionKeyAdvisorPane.js";
 import { PartitionKeySetupRow, type PartitionKeyFeedback } from "../fields/PartitionKeySetupRow.js";
 import { UniqueKeysField } from "../fields/UniqueKeysField.js";

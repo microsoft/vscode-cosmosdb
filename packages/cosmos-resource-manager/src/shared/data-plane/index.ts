@@ -1,11 +1,16 @@
-import type {
-  DataPlaneCredentialKind,
-  DataPlaneTransport,
-  SdkContainerRef,
-  SdkContainerRequest,
-  SdkDatabaseRequest,
-  SdkOfferDefinition,
-  SdkResourceRef,
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import {
+  type DataPlaneCredentialKind,
+  type DataPlaneTransport,
+  type SdkContainerRef,
+  type SdkContainerRequest,
+  type SdkDatabaseRequest,
+  type SdkOfferDefinition,
+  type SdkResourceRef,
 } from "../core/types/host.js";
 import { PACKAGE_REQUEST_HEADER, PACKAGE_REQUEST_HEADER_VALUE } from "../core/packageInfo.js";
 

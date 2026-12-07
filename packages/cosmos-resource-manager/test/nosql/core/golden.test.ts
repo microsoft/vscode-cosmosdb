@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
@@ -50,7 +55,9 @@ describe("payload parity with Data Explorer (golden fixtures)", () => {
     it("builds identical ARM requests", () => {
       if (scenario.operation === "createDatabase") {
         const input = scenario.packageInput as CreateDatabaseInput;
+        // oxlint-disable-next-line vitest/no-conditional-expect
         expect(scenario.arm).toHaveLength(1);
+        // oxlint-disable-next-line vitest/no-conditional-expect
         expect(scenario.arm[0]).toEqual({
           method: "PUT",
           path: sqlDatabasePath(account, input.databaseId),
@@ -81,6 +88,7 @@ describe("payload parity with Data Explorer (golden fixtures)", () => {
     it("builds identical SDK requests", () => {
       if (scenario.operation === "createDatabase") {
         const input = scenario.packageInput as CreateDatabaseInput;
+        // oxlint-disable-next-line vitest/no-conditional-expect
         expect(scenario.sdk).toEqual([
           { fn: "databases.create", args: [normalize(buildSdkCreateDatabaseBody(input))] },
         ]);

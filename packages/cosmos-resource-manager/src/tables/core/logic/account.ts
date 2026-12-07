@@ -1,6 +1,11 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { buildAccountSnapshot, type ArmDatabaseAccount } from "../../../shared/core/logic/account.js";
 import { CapabilityNames } from "../../../shared/core/logic/constants.js";
-import type { AccountSnapshot } from "../../../shared/core/types/account.js";
+import { type AccountSnapshot } from "../../../shared/core/types/account.js";
 import { ResourceOperationError } from "../../../shared/core/types/errors.js";
 
 /**

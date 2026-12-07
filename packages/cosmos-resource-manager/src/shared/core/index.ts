@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 // Internal barrel for code under src/shared. Not a public entry; `/nosql` and `/cassandra` re-export what they need.
 // `export type *` is avoided because Data Explorer type-checks the emitted declarations with TypeScript 4.9.
 export type { AccountCoordinates, AccountSnapshot, ApiKind, WorkloadType } from "./types/account.js";

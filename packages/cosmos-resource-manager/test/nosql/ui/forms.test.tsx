@@ -1,9 +1,16 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* oxlint-disable jsx-a11y/no-autofocus */
+
 // @vitest-environment jsdom
 import { FluentProvider, webLightTheme } from "@fluentui/react-components";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AccountSnapshot, DataPlaneTransport, HostContext } from "../../../src/nosql/core/index.js";
+import { type AccountSnapshot, type DataPlaneTransport, type HostContext } from "../../../src/nosql/core/index.js";
 import {
   LegacyCreateContainerForm,
   LegacyCreateDatabaseForm,

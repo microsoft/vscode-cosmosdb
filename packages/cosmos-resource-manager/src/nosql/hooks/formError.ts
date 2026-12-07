@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import {
   getThroughputCapErrorText,
   ManualThroughput,
@@ -5,7 +10,7 @@ import {
   type StringKey,
   type Translate,
 } from "../core/index.js";
-import type { CreateContainerController } from "./useCreateContainer.js";
+import { type CreateContainerController } from "./useCreateContainer.js";
 
 export { getDatabaseFormErrorMessage } from "../../shared/hooks/useCreateDatabase.js";
 

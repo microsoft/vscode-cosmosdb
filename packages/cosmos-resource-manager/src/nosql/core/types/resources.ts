@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 /**
  * Resource shapes sent to and returned from Cosmos DB (ARM `properties.resource` and SDK request bodies).
  * Mirrors the subset of Data Explorer's `Contracts/DataModels` used by the NoSQL create workflows.

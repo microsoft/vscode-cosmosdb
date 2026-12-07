@@ -1,7 +1,12 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { makeStyles, mergeClasses, Text, tokens, useId } from "@fluentui/react-components";
 import * as React from "react";
 import { useSlotClassNames } from "../styles/StylesProvider.js";
-import type { FormSectionSlot, FormSectionStyles } from "../styles/types.js";
+import { type FormSectionSlot, type FormSectionStyles } from "../styles/types.js";
 
 export interface FormSectionProps {
   /** Stable E2E selector for this section. */

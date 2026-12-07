@@ -1,8 +1,13 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { Link, makeStyles, Text, tokens } from "@fluentui/react-components";
 import { OpenRegular } from "@fluentui/react-icons";
 import * as React from "react";
 import { useSlotClassNames } from "../styles/StylesProvider.js";
-import type { HelpFooterSlot, HelpFooterStyles } from "../styles/types.js";
+import { type HelpFooterSlot, type HelpFooterStyles } from "../styles/types.js";
 
 /** Opens the Azure Cosmos DB extension in VS Code. */
 export const DEFAULT_VSCODE_ADVISOR_HREF = "vscode:extension/ms-azuretools.vscode-cosmosdb";

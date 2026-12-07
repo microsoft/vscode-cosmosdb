@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import * as React from "react";
 import { CreateDatabaseFormBase, type CreateDatabaseFormProps } from "../../../shared/ui/forms/CreateDatabaseForm.js";
 import {
@@ -6,13 +11,13 @@ import {
   DeleteFormBase,
 } from "../../../shared/ui/forms/DeleteForm.js";
 import { SharedDatabaseThroughputField } from "../../../shared/ui/fields/SharedDatabaseThroughputField.js";
-import type { SharedDatabaseThroughputOptions } from "../../../shared/ui/fields/sharedDatabaseThroughput.js";
-import type { CreateDatabaseFormStyles, DeleteFormStyles } from "../../../shared/ui/styles/types.js";
+import { type SharedDatabaseThroughputOptions } from "../../../shared/ui/fields/sharedDatabaseThroughput.js";
+import { type CreateDatabaseFormStyles, type DeleteFormStyles } from "../../../shared/ui/styles/types.js";
 import { en } from "../../core/strings/index.js";
-import type {
-  CreateKeyspaceController,
-  DeleteKeyspaceController,
-  DeleteTableController,
+import {
+  type CreateKeyspaceController,
+  type DeleteKeyspaceController,
+  type DeleteTableController,
 } from "../../hooks/keyspaceAndDelete.js";
 
 export type { SharedDatabaseThroughputOptions };

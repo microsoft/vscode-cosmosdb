@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import {
   Button,
   Checkbox,
@@ -26,7 +31,7 @@ import {
 import { SetupRow } from "../layout/SetupCard.js";
 import { ValidationCallout } from "../layout/ValidationCallout.js";
 import { useSlotClassNames } from "../styles/StylesProvider.js";
-import type { ThroughputSetupRowSlot, ThroughputSetupRowStyles } from "../styles/types.js";
+import { type ThroughputSetupRowSlot, type ThroughputSetupRowStyles } from "../styles/types.js";
 import { testIdProps } from "../shared/testIds.js";
 
 /** The strings {@link ThroughputSetupRow} reads. */

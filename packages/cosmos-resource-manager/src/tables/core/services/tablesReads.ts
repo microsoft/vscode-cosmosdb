@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { tablePath, tablesPath } from "../arm/tablesUrls.js";
 import { isServerlessAccount } from "../../../shared/core/logic/account.js";
 import { sumOfferThroughput } from "../../../shared/core/logic/throughput.js";
@@ -11,14 +16,14 @@ import {
   type ResourceCoreInternals,
   type ResourceKind,
 } from "../../../shared/core/services/resourceCore.js";
-import type { CoreTranslate } from "../../../shared/core/strings/index.js";
-import type { AccountSnapshot } from "../../../shared/core/types/account.js";
+import { type CoreTranslate } from "../../../shared/core/strings/index.js";
+import { type AccountSnapshot } from "../../../shared/core/types/account.js";
 import { ResourceOperationError } from "../../../shared/core/types/errors.js";
-import type { DeleteTarget, HostContextBase } from "../../../shared/core/types/host.js";
-import type { ContainerInfo, DatabaseInfo, Offer } from "../../../shared/core/types/resources.js";
+import { type DeleteTarget, type HostContextBase } from "../../../shared/core/types/host.js";
+import { type ContainerInfo, type DatabaseInfo, type Offer } from "../../../shared/core/types/resources.js";
 import { TABLES_DATABASE_ID } from "../logic/constants.js";
-import type { TablesDbState } from "../model/tableForm.js";
-import type { HostContext } from "../types/host.js";
+import { type TablesDbState } from "../model/tableForm.js";
+import { type HostContext } from "../types/host.js";
 
 export interface TablesSnapshot {
   tablesDb: TablesDbState;

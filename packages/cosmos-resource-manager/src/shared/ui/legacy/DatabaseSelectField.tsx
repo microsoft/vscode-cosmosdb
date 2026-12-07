@@ -1,9 +1,16 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* oxlint-disable jsx-a11y/no-autofocus */
+
 import { Dropdown, Field, InfoLabel, Input, Option, Radio, RadioGroup } from "@fluentui/react-components";
 import * as React from "react";
-import type { CoreTranslate } from "../../core/index.js";
+import { type CoreTranslate } from "../../core/index.js";
 import { useFormStyles } from "../styles/formStyles.js";
 import { useSlotClassNames } from "../styles/StylesProvider.js";
-import type { DatabaseSelectFieldStyles } from "../styles/types.js";
+import { type DatabaseSelectFieldStyles } from "../styles/types.js";
 import { testIdProps } from "../shared/testIds.js";
 
 export interface LegacyDatabaseSelectFieldProps {

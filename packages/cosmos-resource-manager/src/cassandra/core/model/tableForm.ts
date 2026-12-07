@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { getDefaultAutoscaleThroughput, isServerlessAccount } from "../../../shared/core/logic/account.js";
 import { ManualThroughput } from "../../../shared/core/logic/constants.js";
 import { isValidCosmosDbResourceId } from "../../../shared/core/logic/ids.js";
@@ -9,15 +14,15 @@ import {
   type ThroughputCapResult,
   type ThroughputSetting,
 } from "../../../shared/core/logic/throughput.js";
-import type { AccountSnapshot } from "../../../shared/core/types/account.js";
-import type { DatabaseInfo } from "../../../shared/core/types/resources.js";
+import { type AccountSnapshot } from "../../../shared/core/types/account.js";
+import { type DatabaseInfo } from "../../../shared/core/types/resources.js";
 import { DEFAULT_TABLE_SCHEMA, isConventionalCqlIdentifier } from "../logic/constants.js";
 import { getQuickstartKeyspaceId, QuickstartDefaults } from "../logic/quickstart.js";
 import { parseCqlTableSchema } from "../schema/parseCqlSchema.js";
-import type { CqlSchemaParseResult } from "../schema/types.js";
-import type { TableTransport } from "../services/cassandraService.js";
-import type { StringKey } from "../strings/index.js";
-import type { CreateTableInput } from "../types/inputs.js";
+import { type CqlSchemaParseResult } from "../schema/types.js";
+import { type TableTransport } from "../services/cassandraService.js";
+import { type StringKey } from "../strings/index.js";
+import { type CreateTableInput } from "../types/inputs.js";
 
 export interface TableFormContext {
   account: AccountSnapshot;

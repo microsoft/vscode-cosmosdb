@@ -1,11 +1,16 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import { Input, makeStyles, Radio, RadioGroup, Text, tokens, useId } from "@fluentui/react-components";
 import * as React from "react";
 import { HelpFooter } from "../../../shared/ui/layout/HelpFooter.js";
 import { SetupRow } from "../../../shared/ui/layout/SetupCard.js";
 import { ValidationCallout } from "../../../shared/ui/layout/ValidationCallout.js";
 import { useSlotClassNames } from "../../../shared/ui/styles/StylesProvider.js";
-import type { ShardKeySetupRowSlot, ShardKeySetupRowStyles } from "../../../shared/ui/styles/types.js";
-import type { Translate } from "../../core/index.js";
+import { type ShardKeySetupRowSlot, type ShardKeySetupRowStyles } from "../../../shared/ui/styles/types.js";
+import { type Translate } from "../../core/index.js";
 import { testIdProps } from "../../../shared/ui/shared/testIds.js";
 
 export interface ShardKeySetupRowProps {

@@ -1,5 +1,10 @@
-import type { AccountSnapshot } from "../../../shared/core/types/account.js";
-import type { FullTextAnalysisSpec, FullTextIndex, FullTextPath, FullTextPolicy } from "../types/resources.js";
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { type AccountSnapshot } from "../../../shared/core/types/account.js";
+import { type FullTextAnalysisSpec, type FullTextIndex, type FullTextPath, type FullTextPolicy } from "../types/resources.js";
 import { isFullTextSearchPreviewFeaturesEnabled } from "./account.js";
 
 // Ported from Data Explorer `Explorer/Controls/FullTextSeach/FullTextPolicyUtils.ts`.

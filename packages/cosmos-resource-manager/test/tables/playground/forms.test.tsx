@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 // @vitest-environment jsdom
 import { FluentProvider, webLightTheme } from "@fluentui/react-components";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
@@ -55,6 +60,7 @@ describe("New Table default vs legacy parity (every create preset)", () => {
   it.each(createCases.map((preset) => preset.id))("case %s sends the same requests in both layouts", async (id) => {
     const legacy = await outcome(id, "legacy");
     if (id === "1") {
+      // oxlint-disable-next-line vitest/no-conditional-expect
       expect(legacy.completed).toEqual([["Created mock table t1 in TablesDB."]]);
     }
     expect(await outcome(id, "default")).toEqual(legacy);

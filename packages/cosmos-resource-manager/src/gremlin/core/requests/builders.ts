@@ -1,11 +1,16 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import {
   applySdkThroughput,
   buildArmThroughputOptions,
   type ArmCreateUpdateOptions,
 } from "../../../shared/core/requests/builders.js";
-import type { SdkContainerRequest, SdkDatabaseRequest } from "../../../shared/core/types/host.js";
-import type { IndexingPolicy, PartitionKey } from "../../../shared/core/types/resources.js";
-import type { CreateGraphInput } from "../types/inputs.js";
+import { type SdkContainerRequest, type SdkDatabaseRequest } from "../../../shared/core/types/host.js";
+import { type IndexingPolicy, type PartitionKey } from "../../../shared/core/types/resources.js";
+import { type CreateGraphInput } from "../types/inputs.js";
 
 /** ARM `GremlinGraphResource`, as Data Explorer fills it (no unique keys, TTLs or conflict resolution, K10). */
 export interface ArmGremlinGraphResource {

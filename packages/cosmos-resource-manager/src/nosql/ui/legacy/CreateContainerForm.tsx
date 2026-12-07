@@ -1,3 +1,8 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
 import {
   Accordion,
   AccordionHeader,
@@ -19,7 +24,7 @@ import {
   type StringKey,
 } from "../../core/index.js";
 import { getThroughputErrorMessage } from "../../hooks/formError.js";
-import type { CreateContainerController } from "../../hooks/useCreateContainer.js";
+import { type CreateContainerController } from "../../hooks/useCreateContainer.js";
 import { LegacyAnalyticalStoreField } from "../../../shared/ui/legacy/AnalyticalStoreField.js";
 import { LegacyContainerIdField } from "../../../shared/ui/legacy/ContainerIdField.js";
 import { LegacyDatabaseSelectField } from "../../../shared/ui/legacy/DatabaseSelectField.js";
@@ -38,9 +43,9 @@ import {
   useResourceCreatorStyles,
   useSlotClassNames,
 } from "../../../shared/ui/styles/StylesProvider.js";
-import type {
-  LegacyCreateContainerFormFieldStyles,
-  LegacyCreateContainerFormStyles,
+import {
+  type LegacyCreateContainerFormFieldStyles,
+  type LegacyCreateContainerFormStyles,
 } from "../../../shared/ui/styles/types.js";
 import { testIdProps } from "../../../shared/ui/shared/testIds.js";
 

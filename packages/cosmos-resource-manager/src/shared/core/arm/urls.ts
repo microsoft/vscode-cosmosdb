@@ -4,13 +4,20 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { type AccountCoordinates } from '../types/account.js';
+import { ResourceOperationError } from '../types/errors.js';
 
 export const DEFAULT_ARM_ENDPOINT = 'https://management.azure.com';
 /** Data Explorer parity (decision #16). Portal passes its own version through `HostContext.arm.apiVersion`. */
 export const DEFAULT_ARM_API_VERSION = '2025-11-01-preview';
 
 /** Encodes one ARM path segment (a resource name). */
-export const armSegment = (value: string): string => encodeURIComponent(value);
+export const armSegment = (value: string): string => {
+    if (value === '.' || value === '..') {
+        throw new ResourceOperationError('Validation', 'ARM resource names cannot be "." or "..".');
+    }
+
+    return encodeURIComponent(value);
+};
 
 export const accountPath = ({ subscriptionId, resourceGroup, accountName }: AccountCoordinates): string =>
     `/subscriptions/${armSegment(subscriptionId)}/resourceGroups/${armSegment(resourceGroup)}` +

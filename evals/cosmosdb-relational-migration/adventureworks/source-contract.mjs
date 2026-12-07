@@ -225,9 +225,11 @@ function action(value, label) {
 }
 
 function foreignKeyAction(key, aliases, source, label) {
-    // A null physical action in ORM evidence makes no claim. Still check every concrete alias.
-    const fields = source === 'inferred' ? aliases.filter((field) => key[field] !== null) : aliases;
-    return consistentField(key, fields, (value) => action(value, label), label);
+    const inferred = source === 'inferred';
+    const actions = aliases
+        .filter((field) => Object.hasOwn(key, field) && !(inferred && key[field] === null))
+        .map((field) => action(key[field], label));
+    return consistentValue(inferred ? actions.filter((value) => value !== 'UNKNOWN') : actions, label);
 }
 
 function keyColumns(index, label) {
@@ -354,11 +356,11 @@ export function checkAdventureWorksInventory(inventory, { source = 'supplied' } 
             const expectedKey = expected.foreignKeys.find((entry) => endpoints(entry) === endpoints(key));
             const label = `${name} FK (${key.columns.join(', ')})`;
             const onDelete = foreignKeyAction(key, ['onDelete', 'deleteAction', 'databaseDeleteAction'], source, label);
-            if (source === 'supplied' || (onDelete !== undefined && onDelete !== 'UNKNOWN')) {
+            if (source === 'supplied' || onDelete !== undefined) {
                 assert.equal(onDelete, expectedKey.onDelete, `${label}: delete action`);
             }
             const onUpdate = foreignKeyAction(key, ['onUpdate', 'updateAction', 'databaseUpdateAction'], source, label);
-            if (onUpdate !== undefined && !(source === 'inferred' && onUpdate === 'UNKNOWN')) {
+            if (onUpdate !== undefined) {
                 assert.equal(onUpdate, 'NO ACTION', `${label}: update action`);
             }
         }

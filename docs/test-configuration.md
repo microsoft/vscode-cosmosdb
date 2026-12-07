@@ -434,8 +434,8 @@ Source mode is selected by the evaluation scenario, not by an agent-controlled `
   nonunique indexes. An explicit update-action claim must match the source's `NO ACTION` behavior.
 - **EF inference:** still require known mapped scalar facts and explicitly mapped indexes. Seven nonunique
   FK-convention indexes are optional because they are not explicitly declared in the pinned EF configuration.
-  Physical FK actions may be missing, `null`, or `unknown`. A null field does not override a concrete
-  database-action claim in another field: concrete claims must agree with each other and the source contract.
+  An omitted, `null`, or `UNKNOWN` physical FK action makes no claim. Check every other action alias:
+  reject malformed values and require concrete actions to agree with one another and the source contract.
   ORM `ClientSetNull` descriptions are not treated as database `SET NULL`.
   `includedColumns: null` records unknown physical index metadata and is accepted only in inference mode;
   it is not normalized into an assertion that the deployed index has no included columns. Concrete included

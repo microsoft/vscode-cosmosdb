@@ -1023,6 +1023,28 @@ test('null inferred FK actions cannot mask concrete claims or substitute for sup
     assert.throws(() => check('inferred'), /contradictory fields/);
 });
 
+test('inferred UNKNOWN aliases neither contradict concrete FK actions nor hide invalid evidence', () => {
+    const inventory = schemaInventory();
+    const detail = inventory.tables.find(({ name }) => name === 'SalesLT.SalesOrderDetail');
+    const fk = detail.foreignKeys.find(({ columns }) => columns.includes('SalesOrderID'));
+    const check = () => checkAdventureWorksInventory(inventory, { source: 'inferred' });
+    Object.assign(fk, {
+        onDelete: ' unknown ',
+        databaseDeleteAction: 'CASCADE',
+        onUpdate: 'NO ACTION',
+        databaseUpdateAction: 'UNKNOWN',
+    });
+    check();
+    assert.throws(() => checkAdventureWorksInventory(inventory), /contradictory fields/);
+
+    fk.databaseDeleteAction = 'SET NULL';
+    assert.throws(check, /delete action/);
+    fk.deleteAction = 'CASCADE';
+    assert.throws(check, /contradictory fields/);
+    fk.databaseDeleteAction = 'ClientSetNull';
+    assert.throws(check, /invalid action/);
+});
+
 test('source semantics reject missing, combined, invented or filtered uniqueness', async (t) => {
     for (const [name, mutate] of [
         [

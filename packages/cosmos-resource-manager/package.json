@@ -98,6 +98,7 @@
     "format": "oxfmt -c ../../.oxfmtrc.json .",
     "format:check": "oxfmt -c ../../.oxfmtrc.json --check .",
     "test": "vitest run",
+    "test:watch": "vitest",
     "verify": "npm run generate:i18n-keys && npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build && npm run api:check",
     "pack:local": "npm run verify && npm pack",
     "prepublishOnly": "npm run verify"
@@ -138,7 +139,7 @@
     "react-dom": "~19.3.0",
     "typescript": "~7.0.2",
     "vite": "^6.0.0",
-    "vitest": "3.2.7"
+    "vitest": "~5.1.0"
   },
   "overrides": {
     "@fluentui/keyboard-keys": "9.0.7",

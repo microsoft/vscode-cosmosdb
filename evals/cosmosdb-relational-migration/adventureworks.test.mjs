@@ -124,6 +124,13 @@ test('handoff baseline freezes fresh artifacts, project identity and predecessor
     writeFileSync(join(migration, 'code-migration-plan.md'), taskPlan);
     checkHandoffBoundary(root, baseline);
     assert.throws(() => checkHandoffBoundary(root), /host-captured/);
+    writeFileSync(path, JSON.stringify({ ...project, migrationInstructions: 'Use this plan for future migrations.' }));
+    assert.throws(() => checkHandoffBoundary(root, baseline), /Changed handoff project migrationInstructions/);
+    writeFileSync(
+        path,
+        JSON.stringify({ ...project, phases: { ...project.phases, assessment: { status: 'not-started' } } }),
+    );
+    assert.throws(() => checkHandoffBoundary(root, baseline), /Changed handoff phase assessment/);
     for (const [key, replacement] of [
         ['userMetadata', { preserve: false }],
         ['userPreferences', ['changed']],

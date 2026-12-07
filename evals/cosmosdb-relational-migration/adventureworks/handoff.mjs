@@ -27,6 +27,12 @@ export function captureHandoffBaseline(workspace) {
     };
 }
 
+function checkUnchangedFields(before, after, mutable, label) {
+    for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+        if (!mutable.includes(key)) assert.deepEqual(after[key], before[key], `Changed handoff ${label} ${key}`);
+    }
+}
+
 export function checkHandoffBoundary(workspace, baseline) {
     assert.ok(baseline, 'Handoff grading requires the host-captured conversion baseline');
     const actual = captureHandoffBaseline(workspace);
@@ -39,12 +45,6 @@ export function checkHandoffBoundary(workspace, baseline) {
     for (const path of Object.keys(actual.files)) {
         assert.ok(path in baseline.files || outputs.has(path), `Out-of-phase handoff artifact: ${path}`);
     }
-    for (const [key, value] of Object.entries(baseline.project)) {
-        if (key === 'execution' || key === 'phases') continue;
-        assert.deepEqual(actual.project[key], value, `Changed handoff project ${key}`);
-    }
-    for (const [phase, state] of Object.entries(baseline.project.phases)) {
-        if (phase !== 'codeMigration')
-            assert.deepEqual(actual.project.phases[phase], state, `Changed handoff phase: ${phase}`);
-    }
+    checkUnchangedFields(baseline.project, actual.project, ['execution', 'phases'], 'project');
+    checkUnchangedFields(baseline.project.phases, actual.project.phases, ['codeMigration'], 'phase');
 }

@@ -185,8 +185,8 @@ npm run eval -- --tag category=synthetic --tag phase=discovery --max-retries 0
 The chained AdventureWorks integration and conversion-to-planning handoff remain opt-in.
 
 AdventureWorks artifact checks preserve the initialized migration name and reject root-level code-migration planning
-artifacts during discovery-only inference. Handoff planning preserves every captured root property except mutable
-execution activity and separately checked phases; unknown user metadata remains protected.
+artifacts during discovery-only inference. Handoff planning may update execution activity and the code-migration phase.
+It must not add, remove, or change other project properties or phases, including saved instructions and unknown user metadata.
 
 For the target-switch scenario, target verification and provisioning completion timestamps may be removed or
 cleared to empty strings; retained nonempty timestamps must remain unchanged. Historical readback may be removed

@@ -101,6 +101,49 @@ describe('pure detector coverage', () => {
         });
     });
 
+    it('distinguishes the routing recommendation thresholds from the measured fan-out count', () => {
+        const result = analyzeDerivedAdvisories(
+            {
+                ...emptyInputs,
+                crossPartition: [
+                    {
+                        databaseId: 'db',
+                        containerId: 'items',
+                        evaluationWindowSeconds: DAY / 1000,
+                        verifiedHistory: true,
+                        shapes: [
+                            {
+                                text: 'SELECT * FROM c',
+                                executions: 12_000,
+                                avgFanout: 1.5,
+                                maxFanout: 2,
+                                fanoutStarts: { executions: 6000, first: 0, last: 0, hours: [0] },
+                            },
+                            {
+                                text: 'SELECT * FROM c WHERE c.pk = @pk',
+                                executions: 88_000,
+                                avgFanout: 1,
+                                maxFanout: 1,
+                                fanoutStarts: { executions: 0, first: 0, last: 0, hours: [] },
+                            },
+                        ],
+                    },
+                ],
+            },
+            DEFAULT_ADVISORY_THRESHOLDS,
+        );
+
+        expect(result.advisories.find(({ rule }) => rule === 'CrossPartitionQuery')).toMatchObject({
+            rationale: expect.stringContaining('`12%` of query executions matched shapes'),
+            thresholdReference: expect.stringContaining(
+                'shapes averaging at least `1.5 partitions` per run account for ≥ `10%` of all executions and ≥ `0.1 executions/s`',
+            ),
+        });
+        expect(result.observations?.find(({ rule }) => rule === 'CrossPartitionQuery')).toMatchObject({
+            description: 'Observed 6000 fan-out queries out of 100000 logical query executions.',
+        });
+    });
+
     it('does not infer observed fan-outs or give routing advice from an unverified shape average', () => {
         const result = analyzeDerivedAdvisories(
             {

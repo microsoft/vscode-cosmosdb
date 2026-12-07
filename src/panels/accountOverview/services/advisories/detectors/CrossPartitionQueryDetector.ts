@@ -27,7 +27,7 @@ function shortQueryShape(text: string): string {
  * CrossPartitionQuery (CODA DX-002): query shapes that do not filter on the container's partition key fan out
  * across every physical partition, multiplying RU and latency. Fires when the container has ≥ 2 physical
  * partitions, there is enough query traffic (`minQueries`), and the share of executions whose shape fans out
- * (average ≥ `fanoutThreshold` partitions) is at or above `medPct`, with at least 0.1 fan-out queries/s.
+ * (average ≥ `fanoutThreshold` partitions) is at or above `medPct`, with at least 0.1 executions/s of those shapes.
  * Severity uses physical-partition count and the unrounded fan-out rate. The
  * surfaced text is the service-anonymized shape, so remediation is structural (add the partition key to the
  * filter). Container-scoped. Pure.
@@ -133,10 +133,11 @@ function evaluateCrossPartitionQuery(
             ...fanoutRuEvidence(input, worst),
         },
         thresholdReference: l10n.t(
-            'Threshold: ≥ `{pct}%` fan-out share, avg ≥ `{fanout} partitions/query`, and ≥ `0.1 fan-out queries/s`',
+            'Threshold: shapes averaging at least `{fanout} partitions` per run account for ≥ `{pct}%` of all executions and ≥ `{rate} executions/s`.',
             {
                 pct: thresholds.medPct,
                 fanout: thresholds.fanoutThreshold,
+                rate: DIAGNOSTIC_POLICY.crossPartition.minQueriesPerSecond,
             },
         ),
     };

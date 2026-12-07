@@ -14,7 +14,14 @@ export class ThrottlingByOperationDetector extends Detector {
     readonly rule = 'ThrottlingByOperation' as const;
 
     evaluateResult(input: AccountRequestMetricsInput, hourStart: number): OperationEvaluation {
-        const { totalRequests, totalThrottled } = summarizeRequestStatuses(input.statusCounts);
+        return this.evaluateHour(input, hourStart, summarizeRequestStatuses(input.statusCounts));
+    }
+
+    private evaluateHour(
+        input: AccountRequestMetricsInput,
+        hourStart: number,
+        { totalRequests, totalThrottled }: ReturnType<typeof summarizeRequestStatuses>,
+    ): OperationEvaluation {
         if (input.incomplete || !Number.isSafeInteger(totalRequests)) {
             return {
                 rootCause: 'insufficient_data',
@@ -103,14 +110,19 @@ export class ThrottlingByOperationDetector extends Detector {
         const operations = new Map(
             operationHours.filter(({ incomplete }) => !incomplete).map(({ hourStart, counts }) => [hourStart, counts]),
         );
+
         return hours
-            .map(({ hourStart, counts, incomplete }) =>
-                this.evaluateResult(
-                    { statusCounts: counts, incomplete, throttledOperationCounts: operations.get(hourStart) },
-                    hourStart,
-                ),
-            )
-            .sort((a, b) => (b.observations?.totalThrottled ?? 0) - (a.observations?.totalThrottled ?? 0));
+            .map(({ hourStart, counts, incomplete }) => {
+                const summary = summarizeRequestStatuses(counts);
+                const input = { statusCounts: counts, incomplete, throttledOperationCounts: operations.get(hourStart) };
+
+                return {
+                    totalThrottled: summary.totalThrottled,
+                    evaluation: this.evaluateHour(input, hourStart, summary),
+                };
+            })
+            .sort((a, b) => b.totalThrottled - a.totalThrottled)
+            .map(({ evaluation }) => evaluation);
     }
 
     protected evaluateInputs(ctx: DetectorContext): OperationEvaluation[] {

@@ -271,8 +271,8 @@ against the default 20 GiB limit. The report never displays key values or enable
 Non-throttling errors are shown by status within each completed UTC hour. Only HTTP 5xx responses contribute to
 the severity, and traffic in another hour cannot raise or lower it. If the total number of attempts is not verified,
 the report shows the measured counts without percentages or a severity. These are server responses, not failed user requests.
-HTTP 429 observations are ungraded regardless of volume, with the busiest throttled hour shown first. Operation
-shares are only shown when the operation counts match the status count for the same hour. They show which
+HTTP 429 observations are ungraded and ordered by the known 429 count, even when an hour's total attempts are
+unverified. Operation shares are only shown when the operation counts match the status count for the same hour. They show which
 operations received throttled responses, not which operations caused the throttling.
 Capacity advice requires material throttling and verified saturation in every configured region in two consecutive
 completed hours. Skew evidence follows the same physical partition across two consecutive hours in its own region.
@@ -283,8 +283,9 @@ excludes the partial first bucket but can show the current open bucket as an obs
 do not hide known response counts, but the affected intervals cannot establish contention. Write-heavy
 activity is assessed against throttling within each operation group in the same interval; separate intervals are not
 combined to create a finding.
-Query fan-out counts can appear as soon as the logs return usable data. A routing recommendation requires both
-a full day of verified container existence and a full day of resource-specific query and raw-request log configuration.
+Query fan-out observations count confirmed cross-partition executions, not every execution of a shape whose average
+fan-out crosses the threshold. A routing recommendation requires a full day of verified container existence
+and a full day of resource-specific query and raw-request log configuration.
 Serverless throttling is graded per completed UTC hour; quiet hours do not dilute an incident. The report
 prompts an account-level capacity review only after consecutive material hours or material incidents on three UTC dates.
 Index storage above 30% of data storage prompts an ungraded review of filter and sort needs. Ratios at or below 30%

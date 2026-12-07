@@ -42,21 +42,23 @@ function evaluateCrossPartitionQuery(
     }
     const { totalQueries, crossQueries, containerPartitions, crossPartitionPct, crossQueriesPerSecond, worst } = stats;
     const scope = containerKey(input.databaseId, input.containerId);
+    const confirmedFanout = input.shapes.reduce((sum, shape) => sum + (shape.fanoutStarts?.executions ?? 0), 0);
     const measured =
-        input.verifiedHistory !== undefined && crossQueries > 0
+        input.verifiedHistory !== undefined && confirmedFanout > 0
             ? {
                   rule: 'CrossPartitionQuery' as const,
                   scope,
                   description: l10n.t('Observed {fanout} fan-out queries out of {total} logical query executions.', {
-                      fanout: crossQueries,
+                      fanout: confirmedFanout,
                       total: totalQueries,
                   }),
               }
             : undefined;
-    if (input.verifiedHistory === false && measured) {
+
+    if (input.verifiedHistory === false) {
         return {
             rootCause: 'insufficient_data',
-            observation: {
+            observation: measured && {
                 ...measured,
                 description:
                     measured.description +
@@ -77,12 +79,18 @@ function evaluateCrossPartitionQuery(
         return { rootCause: 'mostly_single_partition', observation: measured };
     }
     if (crossQueriesPerSecond < DIAGNOSTIC_POLICY.crossPartition.minQueriesPerSecond) {
+        const confirmedRate = confirmedFanout / input.evaluationWindowSeconds;
+
         return {
             rootCause: 'occasional_fanout',
-            observation: measured && {
-                ...measured,
-                description: measured.description + ' ' + l10n.t('Fan-out was occasional within the measured window.'),
-            },
+            observation:
+                measured && confirmedRate < DIAGNOSTIC_POLICY.crossPartition.minQueriesPerSecond
+                    ? {
+                          ...measured,
+                          description:
+                              measured.description + ' ' + l10n.t('Fan-out was occasional within the measured window.'),
+                      }
+                    : measured,
         };
     }
     const severity = fanoutSeverity(containerPartitions, crossQueriesPerSecond);
@@ -96,8 +104,8 @@ function evaluateCrossPartitionQuery(
         title: l10n.t('Cross-partition query fan-out in {container}', { container: input.containerId }),
         rationale: clampRationale(
             l10n.t(
-                '`{pct}%` of query executions fan out across partitions (the container has `~{partitions} physical partitions`).',
-                { pct, partitions: containerPartitions },
+                '`{pct}%` of query executions matched shapes averaging at least `{fanout} partitions` per run (the container has `~{partitions} physical partitions`).',
+                { pct, fanout: thresholds.fanoutThreshold, partitions: containerPartitions },
             ) +
                 ' ' +
                 l10n.t('The most frequent offender averages `{fanout} partitions` per run. Anonymized shape: {shape}', {

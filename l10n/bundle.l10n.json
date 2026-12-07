@@ -93,7 +93,7 @@
   "{value} PB": "{value} PB",
   "{value} TB": "{value} TB",
   "{victim} throttles at `{victimRate}%` despite using only `{victimShare}%` of the pool. It is being starved.": "{victim} throttles at `{victimRate}%` despite using only `{victimShare}%` of the pool. It is being starved.",
-  "`{pct}%` of query executions fan out across partitions (the container has `~{partitions} physical partitions`).": "`{pct}%` of query executions fan out across partitions (the container has `~{partitions} physical partitions`).",
+  "`{pct}%` of query executions matched shapes averaging at least `{fanout} partitions` per run (the container has `~{partitions} physical partitions`).": "`{pct}%` of query executions matched shapes averaging at least `{fanout} partitions` per run (the container has `~{partitions} physical partitions`).",
   "`{pct}%` of this container's query executions fan out across `~{partitions} physical partitions`.": "`{pct}%` of this container's query executions fan out across `~{partitions} physical partitions`.",
   "`{rate}%` of `{total} requests` returned HTTP 5xx in the worst affected completed hour. These are server responses, not necessarily failed user requests.": "`{rate}%` of `{total} requests` returned HTTP 5xx in the worst affected completed hour. These are server responses, not necessarily failed user requests.",
   "× items ~{n}": "× items ~{n}",

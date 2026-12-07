@@ -66,6 +66,88 @@ function partition(overrides: Partial<PartitionSaturationInput> = {}): Partition
 }
 
 describe('pure detector coverage', () => {
+    it.each([
+        { confirmed: 75, average: 1.75 },
+        { confirmed: 25, average: 1.25 },
+    ])('observes $confirmed confirmed fan-outs at a shape average of $average', ({ confirmed, average }) => {
+        const result = analyzeDerivedAdvisories(
+            {
+                ...emptyInputs,
+                crossPartition: [
+                    {
+                        databaseId: 'db',
+                        containerId: 'items',
+                        evaluationWindowSeconds: DAY / 1000,
+                        verifiedHistory: true,
+                        shapes: [
+                            {
+                                text: 'SELECT * FROM c',
+                                executions: 100,
+                                avgFanout: average,
+                                maxFanout: 2,
+                                fanoutStarts: { executions: confirmed, first: 0, last: 0, hours: [0] },
+                            },
+                        ],
+                    },
+                ],
+            },
+            DEFAULT_ADVISORY_THRESHOLDS,
+        );
+
+        expect(result.observations?.find(({ rule }) => rule === 'CrossPartitionQuery')).toMatchObject({
+            description: expect.stringContaining(
+                `Observed ${confirmed} fan-out queries out of 100 logical query executions.`,
+            ),
+        });
+    });
+
+    it('does not infer observed fan-outs or give routing advice from an unverified shape average', () => {
+        const result = analyzeDerivedAdvisories(
+            {
+                ...emptyInputs,
+                crossPartition: [
+                    {
+                        databaseId: 'db',
+                        containerId: 'items',
+                        evaluationWindowSeconds: DAY / 1000,
+                        verifiedHistory: false,
+                        shapes: [{ text: 'SELECT * FROM c', executions: 24_000, avgFanout: 2, maxFanout: 2 }],
+                    },
+                ],
+            },
+            DEFAULT_ADVISORY_THRESHOLDS,
+        );
+
+        expect(result.observations?.some(({ rule }) => rule === 'CrossPartitionQuery') ?? false).toBe(false);
+        expect(result.advisories.some(({ rule }) => rule === 'CrossPartitionQuery')).toBe(false);
+        expect(result.detectorCoverage.find(({ rule }) => rule === 'CrossPartitionQuery')).toEqual(
+            entry('CrossPartitionQuery', { insufficientDataCount: 1 }),
+        );
+    });
+
+    it('orders throttle observations by known responses even without a verified attempt total', () => {
+        const result = analyzeDerivedAdvisories(
+            {
+                ...emptyInputs,
+                accountResponseHours: [
+                    { hourStart: 0, counts: { 200: 95, 429: 5 } },
+                    { hourStart: HOUR, counts: { 429: 1000 }, incomplete: true },
+                ],
+                accountThrottledOperationHours: [
+                    { hourStart: 0, counts: { Read: 5 } },
+                    { hourStart: HOUR, counts: { Read: 1000 } },
+                ],
+            },
+            DEFAULT_ADVISORY_THRESHOLDS,
+        );
+        const observations = result.observations?.filter(({ rule }) => rule === 'ThrottlingByOperation');
+
+        expect(observations?.map(({ intervalStart }) => intervalStart)).toEqual([HOUR, 0]);
+        expect(observations?.[0].description).toContain('observed 1000 HTTP 429 responses');
+        expect(observations?.[0].throttling).toBeUndefined();
+        expect(observations?.[1].throttling?.operationShares).toEqual([{ operation: 'Read', count: 5, percent: 100 }]);
+    });
+
     const operationTraffic: { statusCounts: Record<string, number>; throttled: number }[] = [
         { statusCounts: { 200: 800, 500: 100, 429: 100 }, throttled: 100 },
         { statusCounts: { 200: 1000 }, throttled: 0 },

@@ -25,10 +25,14 @@ const aliases = {
     ordernumber: 'nvarchar(25)',
 };
 
-function consistentField(value, keys, normalize, label) {
-    const entries = keys.filter((key) => Object.hasOwn(value, key)).map((key) => normalize(value[key]));
+function consistentValue(entries, label) {
     for (const entry of entries.slice(1)) assert.deepEqual(entry, entries[0], `${label}: contradictory fields`);
     return entries[0];
+}
+
+function consistentField(value, keys, normalize, label) {
+    const entries = keys.filter((key) => Object.hasOwn(value, key)).map((key) => normalize(value[key]));
+    return consistentValue(entries, label);
 }
 
 function integer(value, label) {
@@ -106,7 +110,29 @@ function normalizeType(value, column, label) {
     return base;
 }
 
-function checkColumn(actual, expected, table) {
+function computedBehaviorExpressions(table, expected, resolve) {
+    const expressions = new Map();
+    for (const { kind, column, expression, table: owner } of table.behaviors ?? []) {
+        if (kind !== 'computed-column' || column === undefined || expression === undefined) continue;
+        const label = `${identity(table)}.${column}`;
+        if (owner !== undefined) assert.equal(resolve(owner), table, `${label}: computed behavior table mismatch`);
+        assert.ok(
+            expected.columns.some((entry) => entry.name === column && entry.computed),
+            `${label}: unexpected computed column`,
+        );
+        assert.ok(
+            typeof expression === 'string' && expression.trim(),
+            `${label}: computed behavior requires an expression`,
+        );
+        const value = expression.trim();
+        if (expressions.has(column))
+            assert.equal(expressions.get(column), value, `${label}: contradictory computed expressions`);
+        expressions.set(column, value);
+    }
+    return expressions;
+}
+
+function checkColumn(actual, expected, table, behaviorExpression) {
     const label = `${table}.${expected.name}`;
     const computedType =
         typeof actual.type === 'string' && /^(computed(?: expression| column)?|expression)$/i.test(actual.type.trim());
@@ -118,12 +144,19 @@ function checkColumn(actual, expected, table) {
         : actual;
 
     if (expected.computed) {
+        const expressions = [
+            actual.computed,
+            actual.computed?.expression,
+            actual.computedExpression,
+            actual.computedSql,
+            behaviorExpression,
+        ]
+            .filter((value) => typeof value === 'string' && value.trim())
+            .map((value) => value.trim());
+        const expression = consistentValue(expressions, `${label} computed expression`);
+        assert.notEqual(actual.computed, false, `${label}: column is marked non-computed`);
         assert.ok(
-            computedType ||
-                actual.computed === true ||
-                [actual.computed, actual.computed?.expression, actual.computedExpression, actual.computedSql].some(
-                    (expression) => typeof expression === 'string' && expression.trim(),
-                ),
+            computedType || actual.computed === true || expression !== undefined,
             `${label}: computed-column evidence is missing`,
         );
         // DDL can declare the expression without naming its physical result type. Any concrete type still has to match.
@@ -289,6 +322,7 @@ export function checkAdventureWorksInventory(inventory, { source = 'supplied' } 
     const resolve = createSourceResolver(nativeInventory);
     for (const [name, expected] of Object.entries(schema)) {
         const actual = resolve(name);
+        const behaviorExpressions = computedBehaviorExpressions(actual, expected, resolve);
         assert.deepEqual(
             actual.columns.map((column) => column.name).sort(),
             expected.columns.map((column) => column.name).sort(),
@@ -299,6 +333,7 @@ export function checkAdventureWorksInventory(inventory, { source = 'supplied' } 
                 actual.columns.find(({ name }) => name === column.name),
                 column,
                 name,
+                behaviorExpressions.get(column.name),
             );
         assert.deepEqual(actual.primaryKey, expected.primaryKey, `${name} primary-key order`);
         const endpoints = (key) =>

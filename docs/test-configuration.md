@@ -442,7 +442,10 @@ Source mode is selected by the evaluation scenario, not by an agent-controlled `
   Any concrete facet and the resolved type must still agree with the EF mapping (`LineTotal` is
   `numeric(38,6)`; `TotalDue` is `money`). The SQL formula from the column's `AS` clause can be recorded as a nonblank
   `computed.expression`, `computedExpression`, or `computedSql` string. The existing `computed`
-  marker/expression and computed type label are also accepted.
+  marker/expression and computed type label are also accepted. A table-local `behaviors` entry with
+  `kind: "computed-column"`, the exact native `column`, and a nonblank `expression` is equivalent evidence;
+  no column-local copy is required. A prose `definition` alone is not a binding. Repeated expressions must
+  agree after trimming surrounding whitespace, and an explicit `computed: false` contradicts a computed column.
   Recognizing an expression does not bypass type/nullability checks or independently validate its SQL semantics.
 
 These are deterministic checks of recorded source facts, not a SQL parser or source-engine validation.

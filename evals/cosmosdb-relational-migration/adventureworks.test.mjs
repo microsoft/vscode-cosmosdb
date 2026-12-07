@@ -1179,6 +1179,53 @@ test('computed SQL expression aliases retain typed source evidence checks', () =
     }
 });
 
+test('computed behavior evidence must bind a nonblank expression to its native table and column', () => {
+    const inventory = reviewedDdlV2(schemaInventory());
+    const detail = inventory.datasets.find(({ name }) => name === 'SalesLT.SalesOrderDetail').relational;
+    const line = detail.columns.find(({ name }) => name === 'LineTotal');
+    const behavior = {
+        kind: 'computed-column',
+        column: line.name,
+        expression: line.computed,
+        definition: 'Computed by EF mapping',
+    };
+    const check = (...behaviors) => {
+        detail.behaviors = behaviors;
+        checkAdventureWorksInventory(inventory, { source: 'inferred' });
+    };
+
+    line.type = line.efType;
+    delete line.computed;
+    check(behavior);
+
+    for (const [change, error] of [
+        [{ table: 'SalesLT.SalesOrderHeader' }, /computed behavior table mismatch/],
+        [{ column: 'OrderQty' }, /unexpected computed column/],
+        [{ column: undefined }, /computed-column evidence is missing/],
+        [{ kind: 'trigger' }, /computed-column evidence is missing/],
+        [{ expression: undefined }, /computed-column evidence is missing/],
+        [{ expression: ' \n ' }, /computed behavior requires an expression/],
+    ]) {
+        assert.throws(() => check({ ...behavior, ...change }), error);
+    }
+
+    assert.throws(() => check(behavior, { ...behavior, expression: '0' }), /contradictory computed expressions/);
+    line.computedSql = ` ${behavior.expression} `;
+    check(behavior);
+    line.computedSql = '0';
+    assert.throws(() => check(behavior), /computed expression: contradictory fields/);
+    delete line.computedSql;
+    line.computed = false;
+    assert.throws(() => check(behavior), /marked non-computed/);
+    delete line.computed;
+
+    line.nullable = true;
+    assert.throws(() => check(behavior), /computed nullability/);
+    line.nullable = false;
+    line.type = 'money';
+    assert.throws(() => check(behavior), /computed mapped type/);
+});
+
 test('controller coverage requires code-evidenced reads and writes from each CRUD controller', () => {
     const patterns = ['Customers', 'Products', 'ProductCategories'].flatMap((controller) =>
         ['read', 'write'].map((kind) => ({

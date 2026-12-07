@@ -64,6 +64,7 @@ function overviewProbes(account: DiagnosticsAzureAccount, context: IActionContex
     return {
         metrics: async (abortSignal) => {
             const client = await createMonitorClient(context, subscription);
+            let validWireShape = true;
 
             abortSignal.throwIfAborted();
 
@@ -73,10 +74,14 @@ function overviewProbes(account: DiagnosticsAzureAccount, context: IActionContex
                 interval: 'PT5M',
                 timespan: recentWindow(),
                 abortSignal,
+                onResponse: (response) => {
+                    if (response.status === 200) validWireShape = hasMetricSeriesShape(response.parsedBody);
+                },
             });
 
             // Azure Monitor can return HTTP 200 with a failure on an individual metric.
-            return Array.isArray(value) &&
+            return validWireShape &&
+                Array.isArray(value) &&
                 value.every(
                     (metric) =>
                         (metric.errorCode === undefined || metric.errorCode === 'Success') &&
@@ -123,6 +128,28 @@ function overviewProbes(account: DiagnosticsAzureAccount, context: IActionContex
         requestLogs: (signal) => readLogs(id, 'CDBDataPlaneRequests', getLogs, context, signal),
         queryLogs: (signal) => readLogs(id, 'CDBQueryRuntimeStatistics', getLogs, context, signal),
     };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function hasMetricSeriesShape(body: unknown): boolean {
+    // The SDK also deserializes primitive series entries as empty objects, which are otherwise valid.
+    return (
+        isRecord(body) &&
+        Array.isArray(body.value) &&
+        body.value.every(
+            (metric) =>
+                isRecord(metric) &&
+                Array.isArray(metric.timeseries) &&
+                metric.timeseries.every(
+                    (series) =>
+                        isRecord(series) &&
+                        (series.data === undefined || (Array.isArray(series.data) && series.data.every(isRecord))),
+                ),
+        )
+    );
 }
 
 async function readLogs(

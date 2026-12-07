@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { MonitorClient } from '@azure/arm-monitor';
 import { createHttpHeaders, createPipelineRequest } from '@azure/core-rest-pipeline';
 import { RestError } from '@azure/cosmos';
 import { type IActionContext } from '@microsoft/vscode-azext-utils';
@@ -990,6 +991,39 @@ describe('diagnosing a NoSQL connection', () => {
     ])('validates the Azure Monitor metrics response: $label', async ({ errorCode, timeseries, passed }) => {
         io.get.mockResolvedValue({ documentEndpoint: 'https://example.test/', disableLocalAuth: true });
         io.metricsList.mockResolvedValue({ value: [{ name: { value: 'TotalRequests' }, errorCode, timeseries }] });
+
+        const state = (await diagnose(cloud)).at(-1)!;
+
+        expect(state.checks.find(({ step }) => step === 'metrics')).toMatchObject(
+            passed ? { finding: 'overviewRead', status: 'passed' } : { finding: 'overviewUnavailable', status: 'info' },
+        );
+    });
+
+    it.each([
+        { label: 'valid empty series', timeseries: [{}], passed: true },
+        { label: 'primitive series', timeseries: ['not-a-series'], passed: false },
+    ])('validates the Azure Monitor HTTP payload: $label', async ({ timeseries, passed }) => {
+        const client = new MonitorClient(
+            { getToken: async () => ({ token: 'fixture-token', expiresOnTimestamp: Date.now() + 600_000 }) },
+            'subscription',
+            {
+                httpClient: {
+                    sendRequest: async (request) => ({
+                        request,
+                        status: 200,
+                        headers: createHttpHeaders({ 'content-type': 'application/json' }),
+                        bodyAsText: JSON.stringify({
+                            value: [{ name: { value: 'TotalRequests' }, errorCode: 'Success', timeseries }],
+                        }),
+                    }),
+                },
+            },
+        );
+
+        io.get.mockResolvedValue({ documentEndpoint: 'https://example.test/', disableLocalAuth: true });
+        io.metricsList.mockImplementation((...args: Parameters<typeof client.metrics.list>) =>
+            client.metrics.list(...args),
+        );
 
         const state = (await diagnose(cloud)).at(-1)!;
 

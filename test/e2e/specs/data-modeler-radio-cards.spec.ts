@@ -17,6 +17,22 @@ test('Selected workload radios keep their color on hover and show focus only on 
     try {
         const radio = webview.getByRole('radio', { name: 'Inventory & Supply Chain' });
         const card = radio.locator('..');
+        const readAppearance = () =>
+            radio.evaluate((element) => {
+                const style = getComputedStyle(element);
+                const dot = getComputedStyle(element, '::before');
+
+                return {
+                    hovered: element.matches(':hover'),
+                    indicator: {
+                        background: style.backgroundColor,
+                        border: style.borderTopColor,
+                        dotColor: dot.backgroundColor,
+                        dotOpacity: dot.opacity,
+                    },
+                };
+            });
+
         await card.getByText('Inventory & Supply Chain', { exact: true }).click();
         await expect(radio).toBeChecked();
         await expect(radio).toHaveAccessibleName('Inventory & Supply Chain');
@@ -31,29 +47,32 @@ test('Selected workload radios keep their color on hover and show focus only on 
         await expect(card).toHaveCSS('outline-width', '2px');
         await expect.soft(radio).toHaveCSS('outline-style', 'none');
 
+        // A screenshot of the round radio includes the card background in its corners, which can change on hover.
         await start.hover();
-        const selected = await radio.screenshot();
+        const selected = await readAppearance();
+        expect(selected.hovered).toBe(false);
+        expect(selected.indicator.dotOpacity).toBe('1');
+        expect(selected.indicator.dotColor).not.toBe(selected.indicator.background);
         await radio.hover();
         await expect(radio).toBeFocused();
-        const hovered = await radio.screenshot();
-        expect.soft(hovered.equals(selected), 'The selected radio should not change color on hover').toBe(true);
+        expect(await readAppearance(), 'The selected radio should not change color on hover').toEqual({
+            hovered: true,
+            indicator: selected.indicator,
+        });
         await radio.press('ArrowLeft');
         await expect(radio).not.toBeChecked();
         await expect(card).toHaveCSS('outline-style', 'none');
-        expect((await radio.screenshot()).equals(hovered), 'Checked and unchecked radios must look different').toBe(
-            false,
-        );
+        expect((await readAppearance()).indicator.dotOpacity).toBe('0');
 
         await vscodeWindow.emulateMedia({ forcedColors: 'active' });
         await radio.click();
         await expect(radio).toBeChecked();
-        const highContrastSelected = await radio.screenshot();
+        const highContrastSelected = (await readAppearance()).indicator;
+        expect(highContrastSelected.dotOpacity).toBe('1');
+        expect(highContrastSelected.dotColor).not.toBe(highContrastSelected.background);
         await radio.press('ArrowLeft');
         await expect(radio).not.toBeChecked();
-        expect(
-            (await radio.screenshot()).equals(highContrastSelected),
-            'Checked and unchecked radios must remain distinct in forced colors',
-        ).toBe(false);
+        expect((await readAppearance()).indicator.dotOpacity).toBe('0');
     } finally {
         await vscodeWindow.emulateMedia({ forcedColors: null });
         await closeAllEditorTabs(vscodeWindow);

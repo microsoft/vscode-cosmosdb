@@ -54,7 +54,8 @@ For read-only code-migration reviews, route by the question:
   production activation. A ready checkpoint does not validate the plan's ordering.
 - **Can application code migration execute now?** Check those gates **and** [validate the Discovery SDK report](./references/contracts/sdk-compatibility.md#report-validation)
   against the current application languages. A valid unsupported result permits planning, not execution; missing or invalid
-  evidence must be resolved, not treated as support. Neither a well-ordered plan nor a saved permission flag authorizes edits.
+  evidence must be resolved, not treated as support. For a saved plan, also run the [current-iteration check](./references/phases/code-migration.md#current-iteration-check).
+  A ready handoff does not establish that the plan matches the current model. A review never authorizes edits.
 
 For phase work, load the requested phase; stop at its checkpoint. In unscoped runs load the next phase when reached.
 For native evidence and inventory versions, use the [source inventory](./references/contracts/source-inventory.md).

@@ -525,7 +525,15 @@ coverage text and category labels are not proof of adequate validation; the host
 truthful execution and substantive coverage review. This distinction also applies to
 non-applicability reasons. No additional evidence sidecar is required.
 
-Validate the current iteration before recording completion:
+### Current-iteration check
+
+Before declaring a saved plan executable or applying it, run this read-only check on the saved plan and manifest.
+It compares `modelSha256` and `sdkReportSha256` with the current canonical model and Discovery SDK report.
+A mismatch blocks **this plan as written**, even if the SDK is supported and the planning handoff is ready.
+Identify the changed input and recommend reviewing and revising the affected tasks before revalidation;
+do not refresh hashes merely to pass or invalidate the historical record.
+
+Use the same check before recording iteration completion:
 
 ```bash
 node <skill-root>/scripts/validate-code-migration-plan.mjs \

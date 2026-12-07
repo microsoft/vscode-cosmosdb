@@ -375,6 +375,8 @@ To claim preservation, provide [executable evidence](../contracts/target-mapping
 target, including projections. For each target, replay a backfill and a subsequent update of the **same item ID
 and complete partition key** and show that both writes preserve the source deadline for that stage.
 For fixed deadlines, also document how backfill handles already-expired records.
+When reviewing retention evidence and staged samples, state both rechecks: after corrections, rerun
+`validate-conversion-evidence.mjs` before accepting conversion and `validate-sample-data.mjs` before using the samples.
 Carry any TTL change on a populated container into the [provisioning handoff](./provisioning.md) for
 impact review and separate approval; conversion sign-off does not authorize deletion.
 

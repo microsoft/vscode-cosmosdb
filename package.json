@@ -1551,6 +1551,7 @@
               "string",
               "null"
             ],
+            "scope": "machine",
             "description": "%cosmosdb.configuration.cosmosDB.shell.path%",
             "default": null
           },

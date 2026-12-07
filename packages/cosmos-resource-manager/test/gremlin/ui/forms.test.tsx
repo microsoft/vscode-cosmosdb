@@ -214,28 +214,31 @@ describe('LegacyCreateGraphForm', () => {
     });
 
     it('blocks `/a/b` natively only where the engine accepts the pattern (G3, SG5)', async () => {
+        const transport = dataPlane();
+        render(<GraphHost host={makeHost(transport)} />);
+        await fillNewGraph('/a/b');
+        const key = screen.getByRole<HTMLInputElement>('textbox', { name: 'Partition key' });
         // The `v` flag rejects an unescaped `/` in a class, so jsdom ignores the pattern there (see GR16).
         const patternIsHonored = (() => {
             try {
-                new RegExp('^(?:^/[^/]*)$', 'v');
+                new RegExp(`^(?:${key.getAttribute('pattern')})$`, 'v');
                 return true;
             } catch {
                 return false;
             }
         })();
-        const transport = dataPlane();
-        render(<GraphHost host={makeHost(transport)} />);
-        await fillNewGraph('/a/b');
-        const key = screen.getByRole<HTMLInputElement>('textbox', { name: 'Partition key' });
         expect(key.validity.patternMismatch).toBe(patternIsHonored);
-        if (patternIsHonored) {
-            fireEvent.click(okButton());
-            await new Promise((resolve) => setTimeout(resolve, 0));
-            expect(screen.queryByText('Partition key is required')).toBeNull();
-            expect(transport.createContainer).not.toHaveBeenCalled();
-            fireEvent.change(key, { target: { value: '/a' } });
-            expect(key.validity.patternMismatch).toBe(false);
+
+        if (!patternIsHonored) {
+            return;
         }
+
+        fireEvent.click(okButton());
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(screen.queryByText('Partition key is required')).toBeNull();
+        expect(transport.createContainer).not.toHaveBeenCalled();
+        fireEvent.change(key, { target: { value: '/a' } });
+        expect(key.validity.patternMismatch).toBe(false);
     });
 
     it("keeps Data Explorer's native pattern and title, and stops the submit when the input reports invalid (G3, GR15)", async () => {

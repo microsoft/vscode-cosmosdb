@@ -50,6 +50,10 @@ function success(t: LogsTable): LogsQueryResult {
     return { status: 'Success', tables: [t] } as unknown as LogsQueryResult;
 }
 
+function emptyFanoutTable(): LogsTable {
+    return table(['QueryText', 'executions', 'avgFanout', 'maxFanout'], []);
+}
+
 /** An executor that answers each query by matching a substring of the KQL against a canned table. */
 function executorByQuery(map: { match: string; table: LogsTable }[]): LogsQueryExecutor {
     return {
@@ -384,7 +388,7 @@ describe('fetchCrossPartitionShapes', () => {
                 ({
                     status: 'Success',
                     tables: [
-                        table([], []),
+                        emptyFanoutTable(),
                         table(['QueryText', 'executions', 'avgFanout', 'maxFanout'], [['ignored', 1, 1, 1]]),
                     ],
                 }) as unknown as LogsQueryResult,
@@ -424,7 +428,7 @@ describe('fetchCrossPartitionShapes', () => {
         const executor: LogsQueryExecutor = {
             queryResource: (_r, query) => {
                 seen = query;
-                return Promise.resolve(success(table([], [])));
+                return Promise.resolve(success(emptyFanoutTable()));
             },
         };
         await fetchCrossPartitionShapes(executor, RESOURCE, "db'; drop", "coll'x", SPAN);
@@ -535,8 +539,14 @@ describe('fetchSharedThroughputTraffic', () => {
 });
 
 describe('diagnostic destination selection', () => {
+    function mockQueryResource() {
+        return vi.fn<LogsQueryExecutor['queryResource']>(async (_resource, query) =>
+            success(query.startsWith('CDBQueryRuntimeStatistics') ? emptyFanoutTable() : table([], [])),
+        );
+    }
+
     it('selects one account-wide copy per table before aggregating any workload logs', async () => {
-        const queryResource = vi.fn<LogsQueryExecutor['queryResource']>().mockResolvedValue(success(table([], [])));
+        const queryResource = mockQueryResource();
         const executor = { queryResource };
         await Promise.all([
             fetchCrossPartitionShapes(executor, RESOURCE, 'db', 'orders', SPAN),
@@ -564,7 +574,7 @@ describe('diagnostic destination selection', () => {
     });
 
     it('uses the same destination ranking across containers and the caller-provided absolute window', async () => {
-        const queryResource = vi.fn<LogsQueryExecutor['queryResource']>().mockResolvedValue(success(table([], [])));
+        const queryResource = mockQueryResource();
         const timespan = {
             startTime: new Date('2026-11-10T09:17:23.456Z'),
             endTime: new Date('2026-11-11T09:17:23.456Z'),

@@ -17,6 +17,7 @@ const REQUIRED_LOG_OPERATIONS: Partial<Record<DerivedAdvisoryRule, readonly Logs
     ShardKeyMisalignment: ['client', 'probeQueryRuntime', 'crossPartition'],
     UncontrolledIngestion: ['client', 'ingestionSummary', 'ingestionBurst', 'ingestionUserAgent'],
     SharedThroughputStarvation: ['client', 'sharedThroughput'],
+    StorageSkewRisk: ['logicalStorage'],
 };
 
 interface DetectorAvailability {
@@ -55,7 +56,7 @@ export function completeDetectorCoverage(
                                   (failure.operation === 'probeDataPlane' || failure.operation === 'probeDataPlane5M')),
                       )
                       .map((failure) => failure.reason) ??
-                  (!logSource.available && logSource.reason ? [logSource.reason] : []))
+                  (operations.includes('client') && !logSource.available && logSource.reason ? [logSource.reason] : []))
                 : [];
         const unavailableReasons = [...new Set([...entry.unavailableReasons, ...metricReasons, ...logReasons])].sort();
 

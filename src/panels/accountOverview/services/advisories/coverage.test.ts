@@ -4,12 +4,13 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { CosmosDBManagementClient } from '@azure/arm-cosmosdb';
+import { LogsQueryResultStatus, type LogsQueryResult } from '@azure/monitor-query-logs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API } from '../../../../AzureDBExperiences';
 import * as inventory from '../inventory';
 import { captureReadDiagnostics, withReadDiagnostics } from '../readDiagnostics';
 import * as resourceAge from '../resourceAge';
-import { GB, iso, mockClient } from '../testFixtures';
+import { GB, iso, mockClient, pagedItems } from '../testFixtures';
 import { DAY, HOUR } from '../units';
 import { collectDerivedAdvisories } from './collect';
 import { DEFAULT_ADVISORY_THRESHOLDS } from './core/thresholds';
@@ -1127,6 +1128,78 @@ describe('detector dependency coverage', () => {
             });
         }
 
+        it.each(['empty', 'malformed', 'denied', 'clientDenied', 'disabled'] as const)(
+            'preserves physical evidence when logical-key collection is %s',
+            async (state) => {
+                const params = setup(row({ indexingMode: 'none' }));
+                const onLogsDiagnostic = vi.fn();
+                const reasons =
+                    state === 'denied' || state === 'clientDenied' ? ['rbac'] : state === 'malformed' ? ['noData'] : [];
+                const queryResource = vi.fn(async (_account: string, query: string): Promise<LogsQueryResult> => {
+                    const logical = query.startsWith('CDBPartitionKeyStatistics');
+                    if (logical && state === 'denied') {
+                        throw Object.assign(new Error('Forbidden'), { statusCode: 403 });
+                    }
+                    return {
+                        status: LogsQueryResultStatus.Success,
+                        tables: [
+                            {
+                                name: 'PrimaryResult',
+                                columnDescriptors: (logical
+                                    ? state === 'malformed'
+                                        ? ['UnexpectedColumn']
+                                        : ['DatabaseName', 'CollectionName', 'sizeKiB', 'sampleTime', 'isRecent']
+                                    : ['n']
+                                ).map((name) => ({ name, type: 'string' as const })),
+                                rows: logical ? [] : [[0]],
+                            },
+                        ],
+                    };
+                });
+
+                mockRegionalReads(params.monitorClient, { count: 2, ru: [80, 80], sizes: [GB, GB] });
+                Object.assign(params.monitorClient, {
+                    diagnosticSettings: {
+                        list: () =>
+                            pagedItems([
+                                {
+                                    workspaceId: 'workspace',
+                                    logAnalyticsDestinationType: 'Dedicated',
+                                    logs: [{ category: 'PartitionKeyStatistics', enabled: state !== 'disabled' }],
+                                },
+                            ]),
+                    },
+                });
+
+                const result = await collectDerivedAdvisories({
+                    ...params,
+                    onLogsDiagnostic,
+                    logsClient: state === 'clientDenied' ? undefined : { queryResource },
+                    logsClientFailure: state === 'clientDenied' ? { kind: 'accessDenied', reason: 'rbac' } : undefined,
+                });
+
+                expect(
+                    queryResource.mock.calls.filter(([, query]) => query.startsWith('CDBPartitionKeyStatistics')),
+                ).toHaveLength(state === 'disabled' || state === 'clientDenied' ? 0 : 1);
+                expect(onLogsDiagnostic.mock.calls.map(([failure]) => failure.reason)).toEqual(
+                    state === 'clientDenied' ? [] : reasons,
+                );
+                expect(
+                    result.logSource.failures
+                        ?.filter(({ operation }) => operation === 'logicalStorage')
+                        .map(({ reason }) => reason) ?? [],
+                ).toEqual(reasons);
+                expect(result.observations?.find(({ rule }) => rule === 'StorageSkewRisk')?.description ?? '').toMatch(
+                    reasons.length ? /unavailable/i : state === 'empty' ? /No usable logical-key samples/i : /^$/,
+                );
+                expect(result.detectorCoverage.find(({ rule }) => rule === 'StorageSkewRisk')).toMatchObject({
+                    status: reasons.length ? 'partial' : 'evaluated',
+                    evaluatedCount: 1,
+                    unavailableReasons: reasons,
+                });
+            },
+        );
+
         it.each(
             (['single', 'balanced', 'positive', 'empty', 'young'] as const).flatMap((state) =>
                 [false, true].map((countFailed) => ({ state, countFailed })),
@@ -1517,6 +1590,7 @@ describe('detector dependency coverage', () => {
         ['probeDataPlane5M', ['UncontrolledIngestion', 'SharedThroughputStarvation']],
         ['crossPartitionRu', []],
         ['consistencyReadRu', []],
+        ['logicalStorage', ['StorageSkewRisk']],
     ] satisfies [LogsOperation, DerivedAdvisoryRule[]][])(
         'attributes %s failures only to dependent rules',
         (operation, rules) => {
@@ -1540,6 +1614,16 @@ describe('detector dependency coverage', () => {
             ).toEqual([...rules].sort());
         },
     );
+
+    it('does not infer a failed logical-key query from an unscoped log source failure', () => {
+        const coverage = entry('StorageSkewRisk', { status: 'evaluated', evaluatedCount: 1 });
+        const result = completeDetectorCoverage([coverage], {
+            metricSource: { available: true, failures: [] },
+            logSource: { available: false, reason: 'rbac' },
+        });
+
+        expect(result).toEqual([coverage]);
+    });
 
     it('does not let unrelated log or cost availability suppress completed configuration checks', () => {
         const result = completeDetectorCoverage(

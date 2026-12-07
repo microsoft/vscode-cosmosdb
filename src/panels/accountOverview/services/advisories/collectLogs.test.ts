@@ -505,6 +505,29 @@ describe('Log Analytics collection coverage', () => {
         expect(report).not.toHaveBeenCalled();
     });
 
+    it.each([true, false])('accepts empty fan-out results only with a valid schema (valid: %s)', async (valid) => {
+        const base = client();
+        const executor: LogsQueryExecutor = {
+            queryResource: async (...args) =>
+                args[1].includes('by CorrelatedActivityId')
+                    ? success(valid ? ['QueryText', 'executions', 'avgFanout', 'maxFanout'] : ['UnexpectedColumn'])
+                    : base.queryResource(...args),
+        };
+
+        const result = await collectTier2Logs(executor, resource, targets, []);
+
+        expect(result.logSource).toMatchObject(
+            valid
+                ? { available: true }
+                : {
+                      available: false,
+                      reason: 'noData',
+                      failures: [{ operation: 'crossPartition', reason: 'noData' }],
+                  },
+        );
+        expect(result.crossPartition).toHaveLength(Number(valid));
+    });
+
     it('reports missing client acquisition to Output', async () => {
         const warn = vi.fn();
         const result = await collectTier2Logs(undefined, resource, targets, inventory, createLogsOutputReporter(warn));

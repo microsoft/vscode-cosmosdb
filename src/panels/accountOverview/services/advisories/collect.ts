@@ -37,7 +37,6 @@ import {
     type IndexingUsageInput,
     type LogsSourceStatus,
     type LogicalStorageEvidence,
-    type LogicalStorageSample,
     type MetricSourceStatus,
     type ScopedCapacityThrottling,
     type PartitionMergeInput,
@@ -76,7 +75,7 @@ import {
     selectDataPlaneSource,
     type LogsQueryExecutor,
 } from './fetchers/logs';
-import { type LogsDiagnostic, type LogsDiagnosticReporter } from './fetchers/logsDiagnostics';
+import { classifyLogsFailure, type LogsDiagnostic, type LogsDiagnosticReporter } from './fetchers/logsDiagnostics';
 import {
     getAccountRequestStatusCounts,
     getAutoscaleUtilization,
@@ -182,6 +181,13 @@ interface Tier2Logs {
     logSource: LogsSourceStatus;
 }
 
+type LogFailure = NonNullable<LogsSourceStatus['failures']>[number];
+
+interface LogicalStorageRead {
+    forScope: (databaseId: string, containerId: string) => LogicalStorageEvidence;
+    failure?: LogFailure;
+}
+
 function addMetricFailure(
     failures: MetricSourceStatus['failures'],
     rule: DerivedAdvisoryRule,
@@ -227,26 +233,39 @@ async function collectLogicalStorage(
     now: number,
     logs: LogsQueryExecutor | undefined,
     onDiagnostic?: LogsDiagnosticReporter,
-): Promise<(databaseId: string, containerId: string) => LogicalStorageEvidence> {
+    clientFailure?: Pick<LogFailure, 'kind' | 'reason'>,
+): Promise<LogicalStorageRead> {
     if (enabled === undefined) {
-        return () => ({ state: 'unknown' });
+        return { forScope: () => ({ state: 'unknown' }) };
     }
     if (!enabled) {
-        return () => ({ state: 'disabled' });
+        return { forScope: () => ({ state: 'disabled' }) };
     }
     if (!logs) {
-        return () => ({ state: 'unavailable' });
+        return {
+            forScope: () => ({ state: 'unavailable' }),
+            failure: {
+                operation: 'logicalStorage',
+                ...(clientFailure ?? { kind: 'clientUnavailable', reason: 'noData' }),
+            },
+        };
     }
-    const { value: samples } = await capture<ReadonlyMap<string, LogicalStorageSample>>(() =>
-        fetchLogicalStorage(logs, accountId, now, onDiagnostic),
-    );
-    if (!samples) {
-        return () => ({ state: 'unavailable' });
+    try {
+        const samples = await fetchLogicalStorage(logs, accountId, now, onDiagnostic);
+
+        return {
+            forScope: (databaseId, containerId) => {
+                const sample = samples.get(containerKey(databaseId, containerId));
+
+                return sample ? { state: 'sample', sample, observationEnd: now } : { state: 'noSamples' };
+            },
+        };
+    } catch (error) {
+        return {
+            forScope: () => ({ state: 'unavailable' }),
+            failure: { operation: 'logicalStorage', ...classifyLogsFailure(error) },
+        };
     }
-    return (databaseId, containerId) => {
-        const sample = samples.get(containerKey(databaseId, containerId));
-        return sample ? { state: 'sample', sample, observationEnd: now } : { state: 'noSamples' };
-    };
 }
 
 function isDedicatedContainerOffer(row: InventoryContainerRow): boolean {
@@ -779,7 +798,14 @@ export async function collectDerivedAdvisories(
         );
     const logicalStorage = dedicatedTargets.length
         ? logExports?.then(({ value }) =>
-              collectLogicalStorage(value?.logicalStorage, accountId, now, logsClient, params.onLogsDiagnostic),
+              collectLogicalStorage(
+                  value?.logicalStorage,
+                  accountId,
+                  now,
+                  logsClient,
+                  params.onLogsDiagnostic,
+                  params.logsClientFailure,
+              ),
           )
         : undefined;
     const partitionSignals = await mapInBatches(offerTargets, async (row) => {
@@ -879,7 +905,7 @@ export async function collectDerivedAdvisories(
             partitions: [],
             resourceAgeDays: ageDays,
             regionalEvidence: skewEvidence,
-            logicalStorage: logical?.(row.databaseId, row.containerId),
+            logicalStorage: logical?.forScope(row.databaseId, row.containerId),
         });
     }
 
@@ -1125,6 +1151,7 @@ export async function collectDerivedAdvisories(
         {
             now,
             queryHistorySince: logExportResult?.value?.queryHistorySince,
+            logicalStorageFailure: logical?.failure,
             verifiedSharedMembers,
             inventoryTargetsKnown,
         },
@@ -1316,13 +1343,13 @@ export async function collectTier2Logs(
     queryReport?: {
         now: number;
         queryHistorySince?: number;
+        logicalStorageFailure?: LogFailure;
         verifiedSharedMembers: ReadonlyMap<string, readonly string[]>;
         inventoryTargetsKnown: boolean;
     },
 ): Promise<Tier2Logs> {
     const empty = { crossPartition: [], ingestion: [], sharedThroughput: [] };
-    type Failure = NonNullable<LogsSourceStatus['failures']>[number];
-    const failures: Failure[] = [];
+    const failures: LogFailure[] = queryReport?.logicalStorageFailure ? [queryReport.logicalStorageFailure] : [];
     const report = (diagnostic: LogsDiagnostic, blocksCoverage = true) => {
         const { operation, kind, reason } = diagnostic;
 

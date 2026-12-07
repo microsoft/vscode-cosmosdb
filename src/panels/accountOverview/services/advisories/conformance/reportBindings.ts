@@ -74,8 +74,8 @@ function queryAge(text: string): number | undefined {
     return text === '23h59m' ? 23 + 59 / 60 : number(text.split(' ')[0]);
 }
 
-function logRows(records: Record<string, string | number | string[] | null>[]) {
-    const keys = Object.keys(records[0] ?? {});
+function logRows(records: Record<string, string | number | string[] | null>[], columns?: readonly string[]) {
+    const keys = columns ?? Object.keys(records[0] ?? {});
     return {
         status: LogsQueryResultStatus.Success as const,
         tables: [
@@ -135,6 +135,17 @@ function fixtureQueryLogs(report: NonNullable<World['queryReport']>): LogsQueryE
                         fanoutStartHours: [...new Set(sorted.map((stamp) => iso(Math.floor(stamp / HOUR) * HOUR)))],
                     };
                 }),
+                [
+                    'QueryText',
+                    'executions',
+                    'avgFanout',
+                    'maxFanout',
+                    'invalidVisits',
+                    'fanoutExecutions',
+                    'firstFanoutStart',
+                    'lastFanoutStart',
+                    'fanoutStartHours',
+                ],
             );
         },
     };

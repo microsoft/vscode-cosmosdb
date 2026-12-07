@@ -110,7 +110,10 @@ async function evaluateLogs(world: World, detector: string): Promise<void> {
                     ];
                 }
             }
-            const columns = Object.keys(rows[0] ?? {});
+            const columns =
+                detector === 'DX-002' || detector === 'DX-007'
+                    ? ['QueryText', 'executions', 'avgFanout', 'maxFanout']
+                    : Object.keys(rows[0] ?? {});
             return {
                 status: LogsQueryResultStatus.Success,
                 tables: [

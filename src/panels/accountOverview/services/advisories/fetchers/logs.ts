@@ -199,14 +199,12 @@ async function executeLogsQuery(
             throw new Error('Log query returned no valid result table.');
         }
         const requiredColumns: Partial<Record<LogsOperation, string[]>> = {
-            crossPartition: ['QueryText', 'executions', 'avgFanout', 'maxFanout'],
             ingestionSummary: ['totalRu', 'writeRu', 'reqs', 'throttles'],
             ingestionBurst: ['peak', 'avg'],
             ingestionUserAgent: ['UserAgent', 'n'],
             sharedThroughput: ['CollectionName', 'requests', 'throttled', 'ru'],
             crossPartitionRu: ['QueryText', 'executions', 'matchedExecutions', 'totalQueryRu'],
             consistencyReadRu: ['OperationName', 'requests', 'ru', 'invalidRows'],
-            logicalStorage: ['DatabaseName', 'CollectionName', 'sizeKiB', 'sampleTime', 'isRecent'],
         };
         if (
             (columnsOverride !== undefined || table.rows.length > 0) &&
@@ -259,7 +257,7 @@ export async function fetchLogicalStorage(
         '| project DatabaseName, CollectionName, sizeKiB, sampleTime, isRecent',
     ].join('\n');
     const samples = new Map<string, LogicalStorageSample>();
-    await executeLogsQuery(executor, resourceId, query, timespan, 'logicalStorage', [], onDiagnostic, (rows) => {
+    const validateSamples = (rows: Record<string, unknown>[]) => {
         const seen = new Set<string>();
         for (const { DatabaseName, CollectionName, sizeKiB, sampleTime, isRecent } of rows) {
             const timestamp =
@@ -294,7 +292,14 @@ export async function fetchLogicalStorage(
                 samples.set(scope, { sizeKiB, timestamp });
             }
         }
-    });
+    };
+    await executeLogsQuery(executor, resourceId, query, timespan, 'logicalStorage', [], onDiagnostic, validateSamples, [
+        'DatabaseName',
+        'CollectionName',
+        'sizeKiB',
+        'sampleTime',
+        'isRecent',
+    ]);
     return samples;
 }
 
@@ -473,6 +478,7 @@ export async function fetchCrossPartitionShapes(
                 throw new Error('Query fan-out read returned invalid execution evidence.');
             }
         },
+        ['QueryText', 'executions', 'avgFanout', 'maxFanout'],
     );
     const shapes: QueryShapeInput[] = rows
         .filter((r) => str(r.QueryText).length > 0)

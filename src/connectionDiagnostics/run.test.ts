@@ -1002,6 +1002,12 @@ describe('diagnosing a NoSQL connection', () => {
     it.each([
         { label: 'valid empty series', timeseries: [{}], passed: true },
         { label: 'primitive series', timeseries: ['not-a-series'], passed: false },
+        { label: 'null timestamp', timeseries: [{ data: [{ timeStamp: null, count: 1 }] }], passed: false },
+        {
+            label: 'valid ISO timestamp',
+            timeseries: [{ data: [{ timeStamp: '2026-12-07T12:00:00.0000000+00:00', count: 1 }] }],
+            passed: true,
+        },
     ])('validates the Azure Monitor HTTP payload: $label', async ({ timeseries, passed }) => {
         const client = new MonitorClient(
             { getToken: async () => ({ token: 'fixture-token', expiresOnTimestamp: Date.now() + 600_000 }) },

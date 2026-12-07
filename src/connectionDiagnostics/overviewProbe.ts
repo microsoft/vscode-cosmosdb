@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { callWithTelemetryAndErrorHandling, type IActionContext } from '@microsoft/vscode-azext-utils';
+import { z } from 'zod';
 import { logWindow, probeCdbLogs } from '../panels/accountOverview/services/advisories/fetchers/logs';
 import { classifyUnavailable } from '../panels/accountOverview/services/shared';
 import {
@@ -21,6 +22,23 @@ type ReadProbe = (signal: AbortSignal) => Promise<Finding>;
 type LogTable = NonNullable<NonNullable<Parameters<typeof probeCdbLogs>[3]>['table']>;
 const overviewTimeoutMs = 6_000;
 const requestCountMetric = 'TotalRequests';
+
+// Validate the wire response before the SDK can coerce malformed series entries or timestamps.
+const requestCountResponse = z.object({
+    value: z.array(
+        z.object({
+            name: z.object({ value: z.literal(requestCountMetric) }),
+            errorCode: z.literal('Success').optional(),
+            timeseries: z.array(
+                z.object({
+                    data: z
+                        .array(z.object({ timeStamp: z.iso.datetime({ offset: true }), count: z.number().nullish() }))
+                        .optional(),
+                }),
+            ),
+        }),
+    ),
+});
 
 /** Probe actual read access using the Overview's Azure identity, independently of Cosmos DB credentials. */
 export async function checkOverviewAccess(
@@ -75,7 +93,8 @@ function overviewProbes(account: DiagnosticsAzureAccount, context: IActionContex
                 timespan: recentWindow(),
                 abortSignal,
                 onResponse: (response) => {
-                    if (response.status === 200) validWireShape = hasMetricSeriesShape(response.parsedBody);
+                    if (response.status === 200)
+                        validWireShape = requestCountResponse.safeParse(response.parsedBody).success;
                 },
             });
 
@@ -128,28 +147,6 @@ function overviewProbes(account: DiagnosticsAzureAccount, context: IActionContex
         requestLogs: (signal) => readLogs(id, 'CDBDataPlaneRequests', getLogs, context, signal),
         queryLogs: (signal) => readLogs(id, 'CDBQueryRuntimeStatistics', getLogs, context, signal),
     };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function hasMetricSeriesShape(body: unknown): boolean {
-    // The SDK also deserializes primitive series entries as empty objects, which are otherwise valid.
-    return (
-        isRecord(body) &&
-        Array.isArray(body.value) &&
-        body.value.every(
-            (metric) =>
-                isRecord(metric) &&
-                Array.isArray(metric.timeseries) &&
-                metric.timeseries.every(
-                    (series) =>
-                        isRecord(series) &&
-                        (series.data === undefined || (Array.isArray(series.data) && series.data.every(isRecord))),
-                ),
-        )
-    );
 }
 
 async function readLogs(

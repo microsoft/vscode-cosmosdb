@@ -293,6 +293,7 @@ combined to create a finding.
 Query fan-out observations count confirmed cross-partition executions, not every execution of a shape whose average
 fan-out crosses the threshold. A routing recommendation requires a full day of verified container existence
 and a full day of resource-specific query and raw-request log configuration.
+An empty fan-out or logical-key result is usable only when its columns and types match the query schema.
 Serverless throttling is graded per completed UTC hour; quiet hours do not dilute an incident. The report
 prompts an account-level capacity review only after consecutive material hours or material incidents on three UTC dates.
 Index storage above 30% of data storage prompts an ungraded review of filter and sort needs. Ratios at or below 30%

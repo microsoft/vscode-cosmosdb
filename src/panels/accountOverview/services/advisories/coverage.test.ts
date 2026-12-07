@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { CosmosDBManagementClient } from '@azure/arm-cosmosdb';
-import { LogsQueryResultStatus, type LogsQueryResult } from '@azure/monitor-query-logs';
+import { LogsQueryResultStatus, type LogsQueryResult, type LogsTable } from '@azure/monitor-query-logs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API } from '../../../../AzureDBExperiences';
 import * as inventory from '../inventory';
@@ -1128,29 +1128,40 @@ describe('detector dependency coverage', () => {
             });
         }
 
-        it.each(['empty', 'malformed', 'denied', 'clientDenied', 'disabled'] as const)(
+        it.each(['empty', 'malformed', 'wrongType', 'denied', 'clientDenied', 'disabled'] as const)(
             'preserves physical evidence when logical-key collection is %s',
             async (state) => {
                 const params = setup(row({ indexingMode: 'none' }));
                 const onLogsDiagnostic = vi.fn();
                 const reasons =
-                    state === 'denied' || state === 'clientDenied' ? ['rbac'] : state === 'malformed' ? ['noData'] : [];
+                    state === 'denied' || state === 'clientDenied'
+                        ? ['rbac']
+                        : state === 'malformed' || state === 'wrongType'
+                          ? ['noData']
+                          : [];
                 const queryResource = vi.fn(async (_account: string, query: string): Promise<LogsQueryResult> => {
                     const logical = query.startsWith('CDBPartitionKeyStatistics');
                     if (logical && state === 'denied') {
                         throw Object.assign(new Error('Forbidden'), { statusCode: 403 });
                     }
+                    const columnDescriptors: LogsTable['columnDescriptors'] = logical
+                        ? state === 'malformed'
+                            ? [{ name: 'UnexpectedColumn', type: 'string' }]
+                            : [
+                                  { name: 'DatabaseName', type: 'string' },
+                                  { name: 'CollectionName', type: 'string' },
+                                  { name: 'sizeKiB', type: 'real' },
+                                  { name: 'sampleTime', type: 'datetime' },
+                                  { name: 'isRecent', type: state === 'wrongType' ? 'string' : 'bool' },
+                              ]
+                        : [{ name: 'n', type: 'long' }];
+
                     return {
                         status: LogsQueryResultStatus.Success,
                         tables: [
                             {
                                 name: 'PrimaryResult',
-                                columnDescriptors: (logical
-                                    ? state === 'malformed'
-                                        ? ['UnexpectedColumn']
-                                        : ['DatabaseName', 'CollectionName', 'sizeKiB', 'sampleTime', 'isRecent']
-                                    : ['n']
-                                ).map((name) => ({ name, type: 'string' as const })),
+                                columnDescriptors,
                                 rows: logical ? [] : [[0]],
                             },
                         ],

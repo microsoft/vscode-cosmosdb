@@ -29,6 +29,28 @@ import {
 
 export type DataPlaneSource = RequestLogEvidence['sourceTable'];
 const AGGREGATE_BUCKET_MS = 5 * 60 * 1000;
+const TYPED_LOG_SCHEMAS: Partial<
+    Record<LogsOperation, Record<string, LogsTable['columnDescriptors'][number]['type']>>
+> = {
+    crossPartition: {
+        QueryText: 'string',
+        executions: 'long',
+        avgFanout: 'real',
+        maxFanout: 'long',
+        fanoutExecutions: 'long',
+        firstFanoutStart: 'datetime',
+        lastFanoutStart: 'datetime',
+        fanoutStartHours: 'dynamic',
+        invalidVisits: 'long',
+    },
+    logicalStorage: {
+        DatabaseName: 'string',
+        CollectionName: 'string',
+        sizeKiB: 'real',
+        sampleTime: 'datetime',
+        isRecent: 'bool',
+    },
+};
 
 // ─── Tier-2 (Log Analytics) data path ─────────────────────────────────────────────
 //
@@ -206,7 +228,17 @@ async function executeLogsQuery(
             crossPartitionRu: ['QueryText', 'executions', 'matchedExecutions', 'totalQueryRu'],
             consistencyReadRu: ['OperationName', 'requests', 'ru', 'invalidRows'],
         };
-        if (
+        const schema = TYPED_LOG_SCHEMAS[operation];
+        if (schema) {
+            const types = new Map(table.columnDescriptors.map(({ name, type }) => [name, type]));
+
+            if (
+                types.size !== table.columnDescriptors.length ||
+                Object.entries(schema).some(([name, type]) => types.get(name) !== type)
+            ) {
+                throw new Error('Log query returned an invalid result schema.');
+            }
+        } else if (
             (columnsOverride !== undefined || table.rows.length > 0) &&
             (columnsOverride ?? requiredColumns[operation])?.some(
                 (name) => !table.columnDescriptors.some((column) => column.name === name),
@@ -252,7 +284,7 @@ export async function fetchLogicalStorage(
         '  by DatabaseName, CollectionName, PartitionKey, TimeGenerated',
         '| summarize arg_max(TimeGenerated, low, high, invalid) by DatabaseName, CollectionName, PartitionKey',
         '| where invalid == 0 and isnotnull(high) and low == high',
-        `| extend isRecent = TimeGenerated >= datetime(${recent}), sizeKiB = high, sampleTime = TimeGenerated`,
+        `| extend isRecent = TimeGenerated >= datetime(${recent}), sizeKiB = todouble(high), sampleTime = TimeGenerated`,
         '| summarize arg_max(sizeKiB, sampleTime) by DatabaseName, CollectionName, isRecent',
         '| project DatabaseName, CollectionName, sizeKiB, sampleTime, isRecent',
     ].join('\n');
@@ -293,13 +325,7 @@ export async function fetchLogicalStorage(
             }
         }
     };
-    await executeLogsQuery(executor, resourceId, query, timespan, 'logicalStorage', [], onDiagnostic, validateSamples, [
-        'DatabaseName',
-        'CollectionName',
-        'sizeKiB',
-        'sampleTime',
-        'isRecent',
-    ]);
+    await executeLogsQuery(executor, resourceId, query, timespan, 'logicalStorage', [], onDiagnostic, validateSamples);
     return samples;
 }
 
@@ -478,17 +504,6 @@ export async function fetchCrossPartitionShapes(
                 throw new Error('Query fan-out read returned invalid execution evidence.');
             }
         },
-        [
-            'QueryText',
-            'executions',
-            'avgFanout',
-            'maxFanout',
-            'fanoutExecutions',
-            'firstFanoutStart',
-            'lastFanoutStart',
-            'fanoutStartHours',
-            'invalidVisits',
-        ],
     );
     const shapes: QueryShapeInput[] = rows
         .filter((r) => str(r.QueryText).length > 0)

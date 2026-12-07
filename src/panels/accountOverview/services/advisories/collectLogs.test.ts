@@ -503,20 +503,29 @@ describe('Log Analytics collection coverage', () => {
         expect(report).not.toHaveBeenCalled();
     });
 
-    it.each(['complete', 'missingFanoutExecutions', 'unrelated'] as const)(
+    it.each(['complete', 'missingFanoutExecutions', 'wrongType', 'duplicate', 'unrelated'] as const)(
         'distinguishes the %s schema on an empty fan-out result',
         async (schema) => {
             const base = client();
-            const columns = fanoutLogTable().columnDescriptors.map(({ name }) => name);
+            const table = fanoutLogTable();
+            const columns = table.columnDescriptors;
             const valid = schema === 'complete';
+            const columnDescriptors: LogsTable['columnDescriptors'] =
+                schema === 'missingFanoutExecutions'
+                    ? columns.filter(({ name }) => name !== 'fanoutExecutions')
+                    : schema === 'wrongType'
+                      ? columns.map((column) =>
+                            column.name === 'fanoutExecutions' ? { ...column, type: 'string' } : column,
+                        )
+                      : schema === 'duplicate'
+                        ? [...columns, { name: 'fanoutExecutions', type: 'long' }]
+                        : schema === 'unrelated'
+                          ? [{ name: 'UnexpectedColumn', type: 'string' }]
+                          : columns;
             const executor: LogsQueryExecutor = {
                 queryResource: async (...args) =>
                     args[1].includes('by CorrelatedActivityId')
-                        ? success(
-                              schema === 'unrelated'
-                                  ? ['UnexpectedColumn']
-                                  : columns.filter((name) => valid || name !== 'fanoutExecutions'),
-                          )
+                        ? { status: LogsQueryResultStatus.Success, tables: [{ ...table, columnDescriptors }] }
                         : base.queryResource(...args),
             };
 

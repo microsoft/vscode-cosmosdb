@@ -9,7 +9,7 @@ import {
     type SqlDatabaseGetResults,
 } from '@azure/arm-cosmosdb';
 import { createHttpHeaders } from '@azure/core-rest-pipeline';
-import { LogsQueryResultStatus } from '@azure/monitor-query-logs';
+import { LogsQueryResultStatus, type LogsTable } from '@azure/monitor-query-logs';
 import assert from 'node:assert/strict';
 import { vi } from 'vitest';
 import { API } from '../../../../../AzureDBExperiences';
@@ -24,6 +24,7 @@ import { idleContainerDetector } from '../detectors/IdleContainerDetector';
 import { indexingCostRiskDetector } from '../detectors/IndexingCostRiskDetector';
 import { multiRegionWriteAntipatternDetector } from '../detectors/MultiRegionWriteAntipatternDetector';
 import { overProvisioningDetector } from '../detectors/OverProvisioningDetector';
+import { fanoutLogTable } from '../fetchers/fanoutLogFixture';
 import { type LogsQueryExecutor } from '../fetchers/logs';
 import {
     idleMetricResponse,
@@ -74,15 +75,20 @@ function queryAge(text: string): number | undefined {
     return text === '23h59m' ? 23 + 59 / 60 : number(text.split(' ')[0]);
 }
 
-function logRows(records: Record<string, string | number | string[] | null>[], columns?: readonly string[]) {
-    const keys = columns ?? Object.keys(records[0] ?? {});
+function logRows(
+    records: Record<string, string | number | string[] | null>[],
+    columnDescriptors: LogsTable['columnDescriptors'] = Object.keys(records[0] ?? {}).map((name) => ({
+        name,
+        type: 'string',
+    })),
+) {
     return {
         status: LogsQueryResultStatus.Success as const,
         tables: [
             {
                 name: 'PrimaryResult',
-                columnDescriptors: keys.map((name) => ({ name, type: 'string' as const })),
-                rows: records.map((record) => keys.map((key) => record[key] ?? '')),
+                columnDescriptors,
+                rows: records.map((record) => columnDescriptors.map(({ name }) => record[name] ?? '')),
             },
         ],
     };
@@ -135,17 +141,7 @@ function fixtureQueryLogs(report: NonNullable<World['queryReport']>): LogsQueryE
                         fanoutStartHours: [...new Set(sorted.map((stamp) => iso(Math.floor(stamp / HOUR) * HOUR)))],
                     };
                 }),
-                [
-                    'QueryText',
-                    'executions',
-                    'avgFanout',
-                    'maxFanout',
-                    'invalidVisits',
-                    'fanoutExecutions',
-                    'firstFanoutStart',
-                    'lastFanoutStart',
-                    'fanoutStartHours',
-                ],
+                fanoutLogTable().columnDescriptors,
             );
         },
     };

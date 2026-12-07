@@ -171,7 +171,7 @@ export async function createMonitorClient(
 export async function createLogsQueryClient(
     context: IActionContext,
     subscription: AzureSubscription,
-    { createIfNone = true }: { createIfNone?: boolean } = {},
+    { createIfNone = true, abortSignal }: { createIfNone?: boolean; abortSignal?: AbortSignal } = {},
 ): Promise<LogsQueryClient> {
     context.valuesToMask.push(subscription.subscriptionId);
     const { LogsQueryClient, KnownMonitorLogsQueryAudience } = await import('@azure/monitor-query-logs');
@@ -181,12 +181,29 @@ export async function createLogsQueryClient(
     const credential = createCredential(() =>
         subscription.authentication.getSessionWithScopes(scopes, { createIfNone }),
     );
-    return new LogsQueryClient(credential, {
+    const client = new LogsQueryClient(credential, {
         audience,
         // SDK 1.0.0 does not derive its endpoint or credential scopes from the audience option.
         endpoint: `${audience}/v1`,
         credentials: { scopes },
     });
+
+    if (abortSignal) {
+        // LogsQueryClient 1.0.0 drops the operation signal when translating its public options.
+        client.pipeline.addPolicy(
+            {
+                name: 'logsQueryCancellation',
+                sendRequest: async (request, next) => {
+                    abortSignal.throwIfAborted();
+                    request.abortSignal = abortSignal;
+                    return next(request);
+                },
+            },
+            { phase: 'Serialize' },
+        );
+    }
+
+    return client;
 }
 
 /**

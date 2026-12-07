@@ -827,22 +827,26 @@ describe('diagnosing a NoSQL connection', () => {
     it('verifies Overview reads independently and distinguishes a denied read from a missing log table', async () => {
         io.get.mockResolvedValue({ documentEndpoint: 'https://example.test/', disableLocalAuth: true });
         io.metricsList.mockRejectedValue({ statusCode: 403, message: 'private metric error' });
-        io.queryResource
-            .mockResolvedValueOnce({
-                status: 'Success',
-                tables: [{ columnDescriptors: [{ name: 'n', type: 'long' }], rows: [[0]] }],
-            })
-            .mockRejectedValueOnce({
-                code: 'SemanticError',
-                message: 'Failed to resolve table CDBQueryRuntimeStatistics',
-            });
+        const count = {
+            status: 'Success',
+            tables: [{ columnDescriptors: [{ name: 'n', type: 'long' }], rows: [[0]] }],
+        };
+        io.queryResource.mockImplementation((_resource, query: string) =>
+            query.startsWith('CDBQueryRuntimeStatistics ')
+                ? Promise.reject(
+                      Object.assign(new Error('Failed to resolve table CDBQueryRuntimeStatistics'), {
+                          code: 'SemanticError',
+                      }),
+                  )
+                : Promise.resolve(count),
+        );
         const state = (await diagnose(cloud)).at(-1)!;
         expect(phaseLabel(state)).toBe('Cosmos DB data-plane access verified.');
         expect(state.checks.filter(({ step }) => isOverviewStep(step))).toEqual([
             { step: 'metrics', finding: 'overviewDenied', status: 'info', http: { status: 403 } },
             { step: 'alerts', finding: 'overviewRead', status: 'passed' },
             { step: 'advisor', finding: 'overviewRead', status: 'passed' },
-            { step: 'requestLogs', finding: 'overviewRead', status: 'passed' },
+            { step: 'requestLogs', finding: 'overviewRead', status: 'passed', logTable: 'CDBDataPlaneRequests5M' },
             { step: 'queryLogs', finding: 'overviewLogsMissing', status: 'info' },
         ]);
         expect(io.metricsList).toHaveBeenCalledExactlyOnceWith(
@@ -854,24 +858,28 @@ describe('diagnosing a NoSQL connection', () => {
             expect.objectContaining({ targetResource: cloud.account.id, pageCount: 1 }),
         );
         expect(io.advisorList).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ top: 1 }));
-        expect(io.createLogsQueryClient).toHaveBeenCalledExactlyOnceWith(
-            expect.anything(),
-            cloud.account.subscription,
-            { createIfNone: false },
-        );
+        expect(io.createLogsQueryClient).toHaveBeenCalledTimes(2);
+        expect(io.createLogsQueryClient).toHaveBeenCalledWith(expect.anything(), cloud.account.subscription, {
+            createIfNone: false,
+            abortSignal: expect.any(AbortSignal),
+        });
         const logQueries = io.queryResource.mock.calls.map(([resource, query]) => [resource, query]);
         expect(logQueries).toEqual(
-            ['CDBDataPlaneRequests', 'CDBQueryRuntimeStatistics'].map((table) => [
+            ['CDBDataPlaneRequests5M', 'CDBQueryRuntimeStatistics'].map((table) => [
                 cloud.account.id.slice(1),
                 expect.stringMatching(
                     new RegExp(`^${table} \\| where TimeGenerated .+ \\| take 1 \\| summarize n = count\\(\\)$`),
                 ),
             ]),
         );
+        expect(io.queryResource.mock.calls.map(([, , , options]) => options)).toEqual([
+            { serverTimeoutInSeconds: 5 },
+            { serverTimeoutInSeconds: 5 },
+        ]);
         const report = renderReport(state);
         expect(report).toContain('## Account Overview access');
         expect(report).toContain('list fired alerts for this account');
-        expect(report).toContain('CDBDataPlaneRequests table succeeded. It returned a count, not log entries.');
+        expect(report).toContain('CDBDataPlaneRequests5M table succeeded. It returned a count, not log entries.');
         expect(report).toContain('Required diagnostic category: QueryRuntimeStatistics.');
         expect(
             report +
@@ -879,6 +887,67 @@ describe('diagnosing a NoSQL connection', () => {
                 JSON.stringify(io.log.mock.calls) +
                 JSON.stringify(io.telemetry.mock.calls),
         ).not.toMatch(/resourceGroups\/group|private metric error|summarize n = count/);
+    });
+
+    it.each([
+        {
+            aggregateError: Object.assign(new Error('Failed to resolve table CDBDataPlaneRequests5M'), {
+                code: 'SemanticError',
+            }),
+            rawError: undefined,
+            result: { finding: 'overviewRead', logTable: 'CDBDataPlaneRequests' },
+            fallback: true,
+        },
+        {
+            aggregateError: Object.assign(new Error('Failed to resolve table CDBDataPlaneRequests5M'), {
+                code: 'SemanticError',
+            }),
+            rawError: Object.assign(new Error('Unauthorized'), { statusCode: 401 }),
+            result: { finding: 'overviewAuthentication' },
+            fallback: true,
+        },
+        {
+            aggregateError: Object.assign(new Error('Forbidden'), { statusCode: 403 }),
+            rawError: undefined,
+            result: { finding: 'overviewDenied' },
+            fallback: false,
+        },
+    ])(
+        'handles request-log probe and fallback for $result.finding',
+        async ({ aggregateError, rawError, result, fallback }) => {
+            io.get.mockResolvedValue({ documentEndpoint: 'https://example.test/', disableLocalAuth: true });
+            const queryResource = io.queryResource.getMockImplementation()!;
+            io.queryResource.mockImplementation((resource, query: string) => {
+                if (query.startsWith('CDBDataPlaneRequests5M ')) return Promise.reject(aggregateError);
+                if (rawError && query.startsWith('CDBDataPlaneRequests ')) return Promise.reject(rawError);
+
+                return queryResource(resource, query);
+            });
+
+            const state = (await diagnose(cloud)).at(-1)!;
+
+            expect(state.checks.find(({ step }) => step === 'requestLogs')).toMatchObject(result);
+            expect(
+                io.queryResource.mock.calls.some(([, query]) => String(query).startsWith('CDBDataPlaneRequests ')),
+            ).toBe(fallback);
+        },
+    );
+
+    it('does not accept a coerced dynamic count as verification or retry against a raw table', async () => {
+        io.get.mockResolvedValue({ documentEndpoint: 'https://example.test/', disableLocalAuth: true });
+        io.queryResource.mockResolvedValue({
+            status: 'Success',
+            tables: [{ columnDescriptors: [{ name: 'n', type: 'dynamic' }], rows: [[0]] }],
+        });
+
+        const state = (await diagnose(cloud)).at(-1)!;
+
+        expect(state.checks.find(({ step }) => step === 'requestLogs')).toMatchObject({
+            finding: 'overviewUnavailable',
+        });
+        expect(io.queryResource.mock.calls.some(([, query]) => String(query).startsWith('CDBDataPlaneRequests '))).toBe(
+            false,
+        );
     });
 
     it('reports the duration of each Overview read, even when a different read times out', async () => {

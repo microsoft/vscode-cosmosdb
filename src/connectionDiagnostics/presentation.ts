@@ -77,7 +77,7 @@ export function checkEvidence(check: CheckResult): string | undefined {
     return check.status === 'skipped' ? statusLabel(check.status) : undefined;
 }
 
-function overviewReadText(step: OverviewStep): string {
+function overviewReadText(step: OverviewStep, logTable: CheckResult['logTable']): string {
     switch (step) {
         case 'metrics':
             return l10n.t(
@@ -92,7 +92,7 @@ function overviewReadText(step: OverviewStep): string {
         case 'queryLogs':
             return l10n.t(
                 'The Log Analytics query against the {0} table succeeded. It returned a count, not log entries.',
-                step === 'requestLogs' ? 'CDBDataPlaneRequests' : 'CDBQueryRuntimeStatistics',
+                logTable ?? (step === 'requestLogs' ? 'CDBDataPlaneRequests' : 'CDBQueryRuntimeStatistics'),
             );
     }
 }
@@ -278,7 +278,7 @@ export function checkText(
             'Local name resolution was inconclusive. A proxy may resolve the hostname independently.',
         ),
         overviewRead: isOverviewStep(check.step)
-            ? overviewReadText(check.step)
+            ? overviewReadText(check.step, check.logTable)
             : l10n.t('The check did not return a recognized result.'),
         overviewDenied: l10n.t('Azure denied the read request for the signed-in identity.'),
         overviewAuthentication: l10n.t(
@@ -304,7 +304,8 @@ export function checkText(
     if (check.finding === 'overviewDenied' && isOverviewStep(check.step))
         parts.push(overviewPermissionHint(check.step));
     if (check.finding === 'overviewLogsMissing') {
-        if (check.step === 'requestLogs') parts.push(l10n.t('Required diagnostic category: DataPlaneRequests.'));
+        if (check.step === 'requestLogs')
+            parts.push(l10n.t('Required diagnostic category: DataPlaneRequests5M or DataPlaneRequests.'));
         if (check.step === 'queryLogs') parts.push(l10n.t('Required diagnostic category: QueryRuntimeStatistics.'));
     }
     if (check.failureStage) {
@@ -413,13 +414,14 @@ export function renderJsonReport(state: DiagnosticsState): string {
             scope: state.scope,
             phase: state.phase,
             checks: state.checks.map(
-                ({ step, finding, status, auth, network, networkDiagnosis, failureStage, http }) => ({
+                ({ step, finding, status, auth, network, networkDiagnosis, failureStage, http, logTable }) => ({
                     step,
                     finding,
                     status,
                     auth,
                     failureStage,
                     networkDiagnosis,
+                    logTable,
                     http: http && { status: http.status, substatus: http.substatus },
                     durationMs: state.trace?.checkDurations?.[step],
                     network: network && {

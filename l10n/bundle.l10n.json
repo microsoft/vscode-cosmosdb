@@ -1699,7 +1699,7 @@
   "Request units": "Request units",
   "Requests": "Requests",
   "Required": "Required",
-  "Required diagnostic category: DataPlaneRequests.": "Required diagnostic category: DataPlaneRequests.",
+  "Required diagnostic category: DataPlaneRequests5M or DataPlaneRequests.": "Required diagnostic category: DataPlaneRequests5M or DataPlaneRequests.",
   "Required diagnostic category: QueryRuntimeStatistics.": "Required diagnostic category: QueryRuntimeStatistics.",
   "Required log tables are unavailable. Check diagnostic categories, resource-specific export mode, ingestion, and Log Analytics access.": "Required log tables are unavailable. Check diagnostic categories, resource-specific export mode, ingestion, and Log Analytics access.",
   "Required prerequisite: {phase}. Regenerate this phase first.": "Required prerequisite: {phase}. Regenerate this phase first.",

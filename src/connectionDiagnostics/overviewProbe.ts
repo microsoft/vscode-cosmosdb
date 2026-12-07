@@ -3,9 +3,16 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { LogsQueryResultStatus } from '@azure/monitor-query-logs';
 import { callWithTelemetryAndErrorHandling, type IActionContext } from '@microsoft/vscode-azext-utils';
 import { z } from 'zod';
-import { logWindow, probeCdbLogs } from '../panels/accountOverview/services/advisories/fetchers/logs';
+import {
+    logWindow,
+    probeCdbLogs,
+    selectDataPlaneSource,
+    type LogsQueryExecutor,
+} from '../panels/accountOverview/services/advisories/fetchers/logs';
+import { type LogsDiagnostic } from '../panels/accountOverview/services/advisories/fetchers/logsDiagnostics';
 import { classifyUnavailable } from '../panels/accountOverview/services/shared';
 import {
     createAdvisorClient,
@@ -14,13 +21,13 @@ import {
     createMonitorClient,
 } from '../utils/azureClients';
 import { getHttpFailure } from './classify';
-import { type CheckResult, type Finding, type OverviewStep, overviewSteps } from './model';
+import { type CheckResult, type Finding, type OverviewLogTable, type OverviewStep, overviewSteps } from './model';
 import { StepTimeoutError, withStepTimeout } from './stepTimeout';
 import { type DiagnosticsAzureAccount } from './target';
 
-type ReadProbe = (signal: AbortSignal) => Promise<Finding>;
-type LogTable = NonNullable<NonNullable<Parameters<typeof probeCdbLogs>[3]>['table']>;
+type ReadProbe = (signal: AbortSignal) => Promise<Finding | { finding: 'overviewRead'; logTable: OverviewLogTable }>;
 const overviewTimeoutMs = 6_000;
+const logServerTimeoutSeconds = 5;
 const requestCountMetric = 'TotalRequests';
 
 // Validate the wire response before the SDK can coerce malformed series entries or timestamps.
@@ -76,8 +83,6 @@ export async function checkOverviewAccess(
 
 function overviewProbes(account: DiagnosticsAzureAccount, context: IActionContext): Record<OverviewStep, ReadProbe> {
     const { id, subscription } = account;
-    let logs: ReturnType<typeof createLogsQueryClient> | undefined;
-    const getLogs = () => (logs ??= createLogsQueryClient(context, subscription, { createIfNone: false }));
 
     return {
         metrics: async (abortSignal) => {
@@ -144,41 +149,59 @@ function overviewProbes(account: DiagnosticsAzureAccount, context: IActionContex
             await client.recommendations.list({ top: 1, abortSignal }).byPage().next();
             return 'overviewRead';
         },
-        requestLogs: (signal) => readLogs(id, 'CDBDataPlaneRequests', getLogs, context, signal),
-        queryLogs: (signal) => readLogs(id, 'CDBQueryRuntimeStatistics', getLogs, context, signal),
+        requestLogs: (signal) => readLogs(account, 'requestLogs', context, signal),
+        queryLogs: (signal) => readLogs(account, 'queryLogs', context, signal),
     };
 }
 
 async function readLogs(
-    resourceId: string,
-    table: LogTable,
-    getClient: () => ReturnType<typeof createLogsQueryClient>,
+    { id, subscription }: DiagnosticsAzureAccount,
+    step: 'requestLogs' | 'queryLogs',
     context: IActionContext,
     abortSignal: AbortSignal,
-): Promise<Finding> {
-    const client = await getClient();
+): ReturnType<ReadProbe> {
+    const client = await createLogsQueryClient(context, subscription, { createIfNone: false, abortSignal });
+    const window = logWindow();
+    const executor: LogsQueryExecutor = {
+        queryResource: async (resource, query, timespan) => {
+            abortSignal.throwIfAborted();
+            context.valuesToMask.push(query);
+            const result = await client.queryResource(resource, query, timespan, {
+                serverTimeoutInSeconds: logServerTimeoutSeconds,
+            });
+            if (result?.status === LogsQueryResultStatus.Success) {
+                const table = result.tables?.[0];
+                const column = table?.columnDescriptors?.[0];
+                if (
+                    result.tables?.length !== 1 ||
+                    table?.columnDescriptors?.length !== 1 ||
+                    column?.name !== 'n' ||
+                    column.type !== 'long'
+                ) {
+                    throw new Error('Log Analytics returned an invalid count schema.');
+                }
+            }
+            return result;
+        },
+    };
+    let failure: LogsDiagnostic | undefined;
+    const onDiagnostic = (diagnostic: LogsDiagnostic) => {
+        // The source selector reports a failed fallback before the missing aggregate.
+        failure ??= diagnostic;
+    };
+
     abortSignal.throwIfAborted();
-    let unauthorized = false;
-    const result = await probeCdbLogs(
-        {
-            queryResource: (resource, query, timespan) => {
-                context.valuesToMask.push(query);
-                return client.queryResource(resource, query, timespan, { abortSignal });
-            },
-        },
-        resourceId,
-        logWindow(),
-        {
-            table,
-            onDiagnostic: ({ statusCode }) => {
-                unauthorized = statusCode === 401;
-            },
-        },
-    );
-    if (result.available) return 'overviewRead';
-    if (unauthorized) return 'overviewAuthentication';
-    if (result.reason === 'rbac') return 'overviewDenied';
-    if (result.reason === 'logAnalyticsDisabled') return 'overviewLogsMissing';
+    if (step === 'requestLogs') {
+        const result = await selectDataPlaneSource(executor, id, window, onDiagnostic);
+        if (result) return { finding: 'overviewRead', logTable: result.source };
+    } else {
+        const table = 'CDBQueryRuntimeStatistics';
+        const result = await probeCdbLogs(executor, id, window, { table, onDiagnostic });
+        if (result.available) return { finding: 'overviewRead', logTable: table };
+    }
+    if (failure?.statusCode === 401) return 'overviewAuthentication';
+    if (failure?.reason === 'rbac') return 'overviewDenied';
+    if (failure?.reason === 'logAnalyticsDisabled') return 'overviewLogsMissing';
     return 'overviewUnavailable';
 }
 
@@ -189,7 +212,11 @@ function recentWindow(): string {
 
 async function runReadCheck(step: OverviewStep, signal: AbortSignal, read: ReadProbe): Promise<CheckResult> {
     try {
-        return overviewResult(step, await withStepTimeout(signal, overviewTimeoutMs, read));
+        const result = await withStepTimeout(signal, overviewTimeoutMs, read);
+
+        return typeof result === 'string'
+            ? overviewResult(step, result)
+            : { ...overviewResult(step, result.finding), logTable: result.logTable };
     } catch (error) {
         signal.throwIfAborted();
         const http = getHttpFailure(error);

@@ -55,8 +55,12 @@ function setup(environment: Environment = Environment.AzureCloud) {
     return { subscription, context, getSession, getSessionWithScopes };
 }
 
-async function createInterceptedClient(subscription: AzureSubscription, context: IActionContext) {
-    const client = await createLogsQueryClient(context, subscription);
+async function createInterceptedClient(
+    subscription: AzureSubscription,
+    context: IActionContext,
+    options?: Parameters<typeof createLogsQueryClient>[2],
+) {
+    const client = await createLogsQueryClient(context, subscription, options);
     const requests: PipelineRequest[] = [];
     client.pipeline.addPolicy(
         {
@@ -109,6 +113,25 @@ describe('createLogsQueryClient', () => {
         await expect(client.queryResource(resourceId, 'CDBDataPlaneRequests | take 0', timespan)).rejects.toThrow();
         expect(getSession).not.toHaveBeenCalled();
         expect(requests).toHaveLength(0);
+    });
+
+    it('carries the diagnostics abort signal to the SDK pipeline without prompting for consent', async () => {
+        const controller = new AbortController();
+        const { subscription, context, getSessionWithScopes } = setup();
+        const { client, requests } = await createInterceptedClient(subscription, context, {
+            createIfNone: false,
+            abortSignal: controller.signal,
+        });
+
+        await client.queryResource(resourceId, 'CDBDataPlaneRequests | take 0', timespan, {
+            serverTimeoutInSeconds: 5,
+        });
+
+        expect(getSessionWithScopes).toHaveBeenCalledExactlyOnceWith(['https://api.loganalytics.io/.default'], {
+            createIfNone: false,
+        });
+        expect(requests[0].headers.get('prefer')).toBe('wait=5');
+        expect(requests[0].abortSignal).toBe(controller.signal);
     });
 
     it('propagates scoped authentication failures without sending a request', async () => {

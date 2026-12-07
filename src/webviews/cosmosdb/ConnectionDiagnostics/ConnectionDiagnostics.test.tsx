@@ -204,7 +204,7 @@ it('names the Azure operation that passed in each Overview check', async () => {
             { step: 'metrics', finding: 'overviewRead', status: 'passed' },
             { step: 'alerts', finding: 'overviewRead', status: 'passed' },
             { step: 'advisor', finding: 'overviewRead', status: 'passed' },
-            { step: 'requestLogs', finding: 'overviewRead', status: 'passed' },
+            { step: 'requestLogs', finding: 'overviewRead', status: 'passed', logTable: 'CDBDataPlaneRequests5M' },
             { step: 'queryLogs', finding: 'overviewRead', status: 'passed' },
         ],
     } satisfies DiagnosticsState);
@@ -216,7 +216,7 @@ it('names the Azure operation that passed in each Overview check', async () => {
     expect(rows[0]).toHaveTextContent('the TotalRequests metric for this account');
     expect(rows[1]).toHaveTextContent('list fired alerts for this account');
     expect(rows[2]).toHaveTextContent('list recommendations for this subscription');
-    expect(rows[3]).toHaveTextContent('CDBDataPlaneRequests table succeeded. It returned a count, not log entries.');
+    expect(rows[3]).toHaveTextContent('CDBDataPlaneRequests5M table succeeded. It returned a count, not log entries.');
     expect(rows[4]).toHaveTextContent(
         'CDBQueryRuntimeStatistics table succeeded. It returned a count, not log entries.',
     );

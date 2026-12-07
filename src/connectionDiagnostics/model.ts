@@ -78,6 +78,8 @@ export interface NetworkSummary {
     localAuthDisabled: boolean;
 }
 
+export type OverviewLogTable = 'CDBDataPlaneRequests' | 'CDBDataPlaneRequests5M' | 'CDBQueryRuntimeStatistics';
+
 export interface CheckResult {
     step: Step;
     finding: Finding;
@@ -86,6 +88,7 @@ export interface CheckResult {
     networkDiagnosis?: NetworkDiagnosis;
     auth?: 'key' | 'entra' | 'identity';
     failureStage?: FailureStage;
+    logTable?: OverviewLogTable;
     http?: { status: number; substatus?: number };
     /** Local display only; never included in copied reports. */
     observedClientIp?: string;

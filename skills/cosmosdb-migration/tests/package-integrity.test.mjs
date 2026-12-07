@@ -276,7 +276,8 @@ test('permits advisory code-migration concerns without relaxing execution checks
     const codeMigration = fs.readFileSync(path.join(skillRoot, 'references/phases/code-migration.md'), 'utf8');
     assert.match(codeMigration, /may remain non-empty in plan or migrate\s+mode/u);
     assert.match(codeMigration, /they do not veto completion/u);
-    assert.match(codeMigration, /Concrete correctness failures belong in `blockingSteps` and failed validation results/u);
+    assert.match(codeMigration, /Record failed checks in `validation`, not solely in advisory notes/u);
+    assert.match(codeMigration, /Reserve `blockingSteps` for unresolved prerequisites/u);
     assert.match(codeMigration, /Required execution checks, SDK compatibility, and output\s+evidence still determine acceptance/u);
 });
 

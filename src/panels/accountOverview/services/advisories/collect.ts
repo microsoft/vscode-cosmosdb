@@ -1316,7 +1316,7 @@ export async function collectTier2Logs(
     queryReport?: {
         now: number;
         queryHistorySince?: number;
-        verifiedSharedMembers: ReadonlyMap<string, string[]>;
+        verifiedSharedMembers: ReadonlyMap<string, readonly string[]>;
         inventoryTargetsKnown: boolean;
     },
 ): Promise<Tier2Logs> {

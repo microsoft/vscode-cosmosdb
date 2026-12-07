@@ -244,6 +244,8 @@ Extend the offline tests with a passing case and focused malformed-output cases 
 The document-checkpoint, document-conversion and source-evidence suites use
 [`source-migration-judge`](../evals/cosmosdb-migration/judge.mjs). Independent artifact and phase-boundary checks
 must pass before the complete final `app/` snapshot, agent answer and execution audit are packaged for grading.
+Artifact graders for explicitly autonomous migration scenarios compare the final notebook and `memory-models/`
+tree with the trusted initial fixture or captured handoff. Phase outputs may change; migration memory may not.
 Write scenarios declare the `app/` boundary as a top-level `diff-not-contains` grader; read-only scenarios declare
 `diff-empty`. These declarations tell Vally to capture the workspace diff before the artifact grader needs it.
 Text files are complete, JSON is compactly serialized, and the complete packet is limited to **384,000 UTF-8 bytes**.

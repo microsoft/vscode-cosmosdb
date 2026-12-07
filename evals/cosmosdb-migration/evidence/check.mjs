@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkPhaseCompletion } from '../../../skills/cosmosdb-migration/scripts/check-phase-completion.mjs';
 import { assertFreshInventory } from '../fresh-inventory.mjs';
-import { fileStamp, snapshot, temporaryWorkspace } from '../workspace.mjs';
+import { fileStamp, snapshot, snapshotMigrationMemory, temporaryWorkspace } from '../workspace.mjs';
 import { writeAcceptedCheckpoint } from './checkpoint.mjs';
 
 const here = fileURLToPath(new URL('./', import.meta.url));
@@ -85,9 +85,13 @@ function assertGustObservation(inventory, gust, raw) {
 function checkPreflight(workspace, after) {
     const raw = join(here, 'unfamiliar');
     const before = snapshot(raw);
+    assert.deepEqual(
+        snapshotMigrationMemory(workspace),
+        snapshotMigrationMemory(raw),
+        'Changed autonomous migration memory',
+    );
     const generated = new Set([
         projectFile,
-        `${migration}memory.md`,
         `${discovery}volumetrics/volumetrics.md`,
         `${discovery}access-patterns/access-patterns.md`,
         `${discovery}preflight-summary.md`,

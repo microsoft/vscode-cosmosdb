@@ -19,6 +19,7 @@ import {
 import { validateCodeMigrationPlan } from '../../../skills/cosmosdb-migration/scripts/validate-code-migration-plan.mjs';
 import { createSourceResolver } from '../../../skills/cosmosdb-migration/scripts/validate-source-evidence.mjs';
 import { assertFreshInventory } from '../../cosmosdb-migration/fresh-inventory.mjs';
+import { snapshotMigrationMemory } from '../../cosmosdb-migration/workspace.mjs';
 import { phaseOrder, prerequisiteStages, readCheckpoint, sha256 } from './checkpoints.mjs';
 import { captureHandoffBaseline, checkHandoffBoundary } from './handoff.mjs';
 import { createAdventureWorksJudge } from './judge.mjs';
@@ -54,10 +55,11 @@ const phaseOutputs = {
     'code-migration': /^code-migration-(?:plan\.md|manifest\.json)$/,
 };
 
-export function checkPhaseBoundary(workspace, phase, project) {
+export function checkPhaseBoundary(workspace, phase, project, initialMemory = new Map()) {
     const root = join(workspace, '.cosmosdb-migration');
     const checkpoints = prerequisiteStages(phase).map((stage) => readCheckpoint(stage));
-    const predecessorFiles = new Set();
+    const predecessorFiles = new Set(initialMemory.keys());
+    assert.deepEqual(snapshotMigrationMemory(workspace), initialMemory, 'Changed autonomous migration memory');
     for (const checkpoint of checkpoints) {
         for (const [path, hash] of Object.entries(checkpoint.files)) {
             assert.equal(sha256(readFileSync(join(root, path))), hash, `Changed predecessor artifact: ${path}`);
@@ -85,7 +87,6 @@ export function checkPhaseBoundary(workspace, phase, project) {
         assert.ok(
             [
                 'project.json',
-                'memory.md',
                 'phases/1-discovery/schema-ddl/AdventureworksLT.sql',
                 'phases/1-discovery/volumetrics/workload.json',
             ].includes(path) ||
@@ -191,8 +192,14 @@ export function checkAdventureWorks(workspace, scenario, sample, handoffBaseline
     for (const [field, value] of Object.entries(plannedTarget)) {
         assert.equal(project.phases.targetEnvironment?.[field], value, `Changed planned target ${field}`);
     }
-    if (isolated) checkPhaseBoundary(workspace, scenario, project);
     if (handoff) checkHandoffBoundary(workspace, handoffBaseline);
+    else if (isolated) checkPhaseBoundary(workspace, scenario, project, snapshotMigrationMemory(sample));
+    else
+        assert.deepEqual(
+            snapshotMigrationMemory(workspace),
+            snapshotMigrationMemory(sample),
+            'Changed autonomous migration memory',
+        );
     const inventory = json('phases/1-discovery/preflight-manifest.json').sourceInventory;
     if (scenario === 'preflight' || scenario === 'supplied-ddl') assertFreshInventory(inventory);
     checkAdventureWorksInventory(inventory, { source: scenario === 'inferred-ddl' ? 'inferred' : 'supplied' });

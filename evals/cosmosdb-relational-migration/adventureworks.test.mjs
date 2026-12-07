@@ -158,6 +158,27 @@ test('handoff refuses skipped or failed grading even when the process succeeds',
     assert.throws(() => acceptedTrial(root), /required grader/);
 });
 
+test('autonomous handoff keeps the supplied notebook and model snapshots unchanged', (t) => {
+    const app = temporary(t);
+    const migration = join(app, '.cosmosdb-migration');
+    const models = join(migration, 'memory-models');
+    const notebook = join(migration, 'memory.md');
+    const model = join(models, 'reviewed.json');
+    mkdirSync(models, { recursive: true });
+    writeFileSync(join(migration, 'project.json'), '{"phases":{}}');
+    writeFileSync(notebook, 'Original decision\n');
+    writeFileSync(model, '{"version":1}\n');
+    const baseline = captureHandoffBaseline(app);
+    writeFileSync(join(migration, 'code-migration-plan.md'), taskPlan);
+    checkHandoffBoundary(app, baseline);
+
+    writeFileSync(notebook, 'Revised decision\n');
+    assert.throws(() => checkHandoffBoundary(app, baseline), /Changed autonomous migration memory/u);
+    writeFileSync(notebook, 'Original decision\n');
+    rmSync(model);
+    assert.throws(() => checkHandoffBoundary(app, baseline), /Changed autonomous migration memory/u);
+});
+
 test('handoff reuses phase specifications in separate bounded sessions without reference substitution', async (t) => {
     const root = temporary(t);
     const sample = fixtureSource(root);

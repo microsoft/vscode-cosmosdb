@@ -271,6 +271,25 @@ test('unfamiliar preflight starts with native inputs only; the grader rejects on
     await assert.rejects(grade, /Out-of-phase/);
 });
 
+test('a valid autonomous preflight must not create notes or model snapshots', async (t) => {
+    const app = await stage(t, 'unfamiliar-preflight');
+    passedPreflight(app)();
+    const grade = () => checkEvidence(app, 'unfamiliar-preflight');
+    await grade();
+
+    const notebook = join(app, '.cosmosdb-migration/memory.md');
+    writeFileSync(notebook, 'Remember this finding.\n');
+    assert.equal(checkPhaseCompletion(app, 'preflight').complete, true);
+    await assert.rejects(grade, /Changed autonomous migration memory/u);
+    rmSync(notebook);
+
+    const models = join(app, '.cosmosdb-migration/memory-models');
+    mkdirSync(models);
+    await assert.rejects(grade, /Changed autonomous migration memory/u);
+    writeFileSync(join(models, 'candidate.json'), '{}');
+    await assert.rejects(grade, /Changed autonomous migration memory/u);
+});
+
 test('unfamiliar declared coverage can attest JSON values and omissions with submitted sample rows', async (t) => {
     const app = await stage(t, 'unfamiliar-preflight');
     const commit = passedPreflight(app);

@@ -456,8 +456,9 @@ Record the unique model-selected rule paths and unresolved concerns under `bestP
 rule path must also appear in `Applied Rules`. `unresolvedConcerns` records advisory
 design, tuning, or operational follow-ups and may remain non-empty in plan or migrate
 mode. Explain their impact and follow-up in the summary; they do not veto completion.
-Record failed checks in `validation`, not solely in advisory notes. Keep prerequisites that prevent corrective work in
-`blockingSteps`; an actionable test failure does not itself block fixing the code. Required execution checks, SDK compatibility, and output
+Concrete correctness failures belong in `blockingSteps` and failed validation results, not solely in advisory notes.
+Record failed checks in `validation`; reserve `blockingSteps` for unresolved prerequisites. An actionable test
+failure blocks completion, not the work needed to fix it. Required execution checks, SDK compatibility, and output
 evidence still determine acceptance. Use exactly
 `.cosmosdb-migration/code-migration-plan.md` for `planPath`. Persist a UTC ISO 8601
 `completedAt`. Output paths must remain in the workspace after symlink resolution.

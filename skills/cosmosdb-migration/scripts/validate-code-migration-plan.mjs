@@ -322,21 +322,30 @@ function validatePlan(markdown, manifest, { workspace, project, modelContent, sd
         if (manifest.blockingSteps?.length > 0) {
             addError(errors, '$.manifest.blockingSteps', 'must be empty in migrate mode');
         }
-        if (unfinished) return errors;
-
-        for (const check of ['build', 'behavior']) {
-            if (!accountedChecks.has(check)) {
-                addError(errors, '$.manifest.validation', `must account for ${check} checks with coverage and a passing result or a reason they do not apply`);
+        if (!unfinished) {
+            for (const check of ['build', 'behavior']) {
+                if (!accountedChecks.has(check)) {
+                    addError(errors, '$.manifest.validation', `must account for ${check} checks with coverage and a passing result or a reason they do not apply`);
+                }
             }
         }
-        const checkpointPathList = (codeMigration?.outputPaths ?? []).map((value) =>
-            path.normalize(value),
-        );
-        const checkpointPaths = new Set(checkpointPathList);
-        if (checkpointPaths.size !== checkpointPathList.length) {
+    }
+
+    if (manifest.mode === 'migrate' || unfinished) {
+        const outputPaths = codeMigration?.outputPaths ?? [];
+        const checkpointPaths = new Set(outputPaths.map(value => path.normalize(value)));
+        if (checkpointPaths.size !== outputPaths.length) {
             addError(errors, '$.project.phases.codeMigration.outputPaths', 'must not contain duplicate paths');
         }
-        if (checkpointPaths.size !== seenPaths.size || [...checkpointPaths].some((value) => !seenPaths.has(value))) {
+        if (unfinished) {
+            for (const [index, value] of outputPaths.entries()) {
+                const label = `$.project.phases.codeMigration.outputPaths[${index}]`;
+                const resolved = resolveOutputPath(workspace, value, label, errors, true);
+                if (resolved && !fs.statSync(resolved, { throwIfNoEntry: false })?.isFile()) {
+                    addError(errors, label, 'does not identify an existing file');
+                }
+            }
+        } else if (checkpointPaths.size !== seenPaths.size || [...checkpointPaths].some((value) => !seenPaths.has(value))) {
             addError(errors, '$.manifest.outputFiles', 'must match project codeMigration.outputPaths');
         }
     }

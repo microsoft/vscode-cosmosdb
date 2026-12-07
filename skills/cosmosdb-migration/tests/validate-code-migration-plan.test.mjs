@@ -208,6 +208,31 @@ test('pre-execution still rejects invalid SDK evidence, unsupported languages an
     assert.deepEqual(validateCodeMigrationPlan(markdown(savedPlan), savedPlan, perlContext).map(error => error.path), ['$.sdkReport.codeMigrationAllowed']);
 });
 
+test('pre-execution accepts a partial checkpoint output list but checks the files it claims', t => {
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'code-resume-outputs-'));
+    t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(workspace, 'orders.ts'), 'export {};\n');
+    const migrationProject = project('start');
+    const phase = migrationProject.phases.codeMigration;
+    const context = { ...options(workspace, migrationProject), beforeExecution: true };
+    const record = manifest('migrate');
+    phase.status = 'in-progress';
+    const check = () => validateCodeMigrationPlan(markdown(record), record, context);
+
+    phase.outputPaths = ['orders.ts'];
+    assert.deepEqual(check(), []);
+    phase.outputPaths.push('./orders.ts');
+    assert.deepEqual(check().map(error => error.message), ['must not contain duplicate paths']);
+    for (const [output, message] of [
+        ['../orders.ts', 'must remain inside the workspace'],
+        ['.cosmosdb-migration/project.json', 'must not target migration checkpoint artifacts'],
+        ['missing.ts', 'does not identify an existing file'],
+    ]) {
+        phase.outputPaths = [output];
+        assert.deepEqual(check(), [{ path: '$.project.phases.codeMigration.outputPaths[0]', message }]);
+    }
+});
+
 test('accepts advisory best-practice concerns without bypassing execution checks', () => {
     const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'code-advisory-'));
     try {

@@ -106,6 +106,9 @@ export function classifyAccessError(
         if (typeof code !== 'string') continue;
         if (dnsErrors.has(code)) return { finding: 'dnsFailure' };
         if (tlsErrors.has(code) || /^(ERR_TLS_|ERR_SSL_)/.test(code)) return { finding: 'tlsFailure' };
+        if (code === 'EPROTO' && typeof current.message === 'string' && /\b(?:SSL|TLS)\b/i.test(current.message)) {
+            return { finding: 'tlsFailure' };
+        }
         if (code === 'ECONNREFUSED') return { finding: 'connectionRefused' };
         if (code === 'ECONNRESET') return { finding: 'connectionReset' };
         if (code === 'ETIMEDOUT') return { finding: 'connectionTimedOut' };

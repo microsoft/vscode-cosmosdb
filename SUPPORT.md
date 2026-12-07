@@ -14,8 +14,8 @@ remove credentials and other sensitive information.
 ## Diagnose a connection
 
 Right-click a Cosmos DB account, saved connection, or local emulator and choose **Diagnose Connection**. You can also run
-**Cosmos DB: Diagnose Connection** from the Command Palette or use the diagnosis action when an account cannot load its
-databases in the tree.
+**Cosmos DB: Diagnose Connection** from the Command Palette without opening the Workspace tree first, or use the
+diagnosis action when an account cannot load its databases in the tree.
 
 In the NoSQL Query Editor, use **Diagnose Connection** in the toolbar to check the selected container with the editor's
 connection. It runs the same base checks, including Azure settings when the account is known, and makes a read-only query
@@ -43,7 +43,9 @@ Diagnostics does not change network settings.
 
 Failed SDK checks show the stage and any available HTTP status and Cosmos DB substatus. For emulators, the results
 distinguish connection refusals, timeouts, resets, and TLS failures on the configured endpoint; they do not infer the
-emulator variant or port mappings. The checks and Markdown report link to relevant troubleshooting documentation.
+emulator variant or port mappings. If an HTTPS connection to the emulator reports a TLS failure, check that the
+configured port serves HTTPS rather than plain HTTP. The checks and Markdown report link to relevant troubleshooting
+documentation.
 
 On an Azure VM, managed identity requires an identity assigned to the VM and direct access to
 [Azure Instance Metadata Service](https://learn.microsoft.com/azure/virtual-machines/instance-metadata-service) without a

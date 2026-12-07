@@ -7,20 +7,33 @@ import { type IActionContext } from '@microsoft/vscode-azext-utils';
 import { AzExtResourceType } from '@microsoft/vscode-azureresources-api';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
+import { API } from '../AzureDBExperiences';
+import { ext } from '../extensionVariables';
+import { CosmosDBWorkspaceItem } from '../tree/workspace-view/cosmosdb/CosmosDBWorkspaceItem';
 import { diagnoseConnection } from './diagnoseConnection';
 
-const mocks = vi.hoisted(() => ({ render: vi.fn(), pickAppResource: vi.fn(), getChildren: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+    render: vi.fn(),
+    pickAppResource: vi.fn(),
+    getChildren: vi.fn(),
+    getItems: vi.fn(),
+}));
 vi.mock('vscode', () => ({ window: { showQuickPick: vi.fn(), showInformationMessage: vi.fn() } }));
 vi.mock('@microsoft/vscode-azureresources-api', () => ({
     AzExtResourceType: { AzureCosmosDb: 'AzureCosmosDb' },
 }));
 vi.mock('../panels/ConnectionDiagnosticsTab', () => ({ ConnectionDiagnosticsTab: { render: mocks.render } }));
 vi.mock('../utils/pickItem/pickAppResource', () => ({ pickAppResource: mocks.pickAppResource }));
-vi.mock('../extensionVariables', () => ({
-    ext: { cosmosDBWorkspaceBranchDataResource: { getChildren: mocks.getChildren } },
+vi.mock('../extensionVariables', () => ({ ext: {} }));
+vi.mock('../services/StorageService', () => ({
+    StorageNames: { Workspace: 'workspace' },
+    StorageService: { get: () => ({ getItems: mocks.getItems }) },
 }));
+vi.mock('../tree/nosql/NoSqlAccountAttachedResourceItem', () => ({ NoSqlAccountAttachedResourceItem: vi.fn() }));
 vi.mock('../tree/workspace-view/cosmosdb/LocalEmulators/LocalCoreEmulatorsItem', () => ({
-    LocalCoreEmulatorsItem: { groupContextValue: 'treeItem.localEmulators' },
+    LocalCoreEmulatorsItem: class {
+        static readonly groupContextValue = 'treeItem.localEmulators';
+    },
 }));
 
 const azureAccount = {
@@ -54,6 +67,7 @@ function actionContext(): IActionContext {
 describe('Diagnose Connection target selection', () => {
     beforeEach(() => {
         vi.resetAllMocks();
+        ext.cosmosDBWorkspaceBranchDataResource = undefined;
     });
 
     it('accepts a plain NoSQL tree element by its context, without a class instance', async () => {
@@ -90,6 +104,9 @@ describe('Diagnose Connection target selection', () => {
 
     it('lists a saved non-NoSQL connection and a local emulator by context value', async () => {
         const emulator = { ...attachedAccount, name: 'Emulator', isEmulator: true };
+        const workspace = new CosmosDBWorkspaceItem();
+        vi.spyOn(workspace, 'getChildren').mockImplementation(mocks.getChildren);
+        ext.cosmosDBWorkspaceBranchDataResource = workspace;
         mocks.getChildren.mockResolvedValueOnce([
             attachedNode,
             {
@@ -111,5 +128,28 @@ describe('Diagnose Connection target selection', () => {
         );
         expect(mocks.render).toHaveBeenCalledWith({ kind: 'attached', probe: 'network', account: attachedAccount });
         expect(context.valuesToMask).toContain(attachedAccount.connectionString);
+    });
+
+    it('lists saved connections from storage before the workspace tree loads', async () => {
+        mocks.getItems.mockResolvedValueOnce([
+            {
+                id: attachedAccount.storageId,
+                name: attachedAccount.name,
+                properties: { api: API.Table, isEmulator: false },
+                secrets: [attachedAccount.connectionString],
+            },
+        ]);
+        const picker = vi.mocked(vscode.window.showQuickPick);
+        picker.mockImplementationOnce((items) => Promise.resolve(Array.isArray(items) ? items[1] : undefined));
+        picker.mockImplementationOnce((items) => Promise.resolve(Array.isArray(items) ? items[0] : undefined));
+
+        await diagnoseConnection(actionContext());
+
+        expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
+        expect(mocks.render).toHaveBeenCalledWith({
+            kind: 'attached',
+            probe: 'network',
+            account: expect.objectContaining({ storageId: attachedAccount.storageId }),
+        });
     });
 });

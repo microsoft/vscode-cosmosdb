@@ -13,6 +13,7 @@ import { ConnectionDiagnosticsTab } from '../panels/ConnectionDiagnosticsTab';
 import { getConnectionDiagnosticsTarget } from '../tree/cosmosdb/connectionDiagnosticsTarget';
 import { type TreeElement } from '../tree/TreeElement';
 import { isTreeElementWithContextValue } from '../tree/TreeElementWithContextValue';
+import { CosmosDBWorkspaceItem } from '../tree/workspace-view/cosmosdb/CosmosDBWorkspaceItem';
 import { LocalCoreEmulatorsItem } from '../tree/workspace-view/cosmosdb/LocalEmulators/LocalCoreEmulatorsItem';
 import { pickAppResource } from '../utils/pickItem/pickAppResource';
 
@@ -32,7 +33,8 @@ async function selectConnection(context: IActionContext): Promise<AccountDiagnos
     }
     if (source?.source !== 'saved') return undefined;
 
-    const children = (await ext.cosmosDBWorkspaceBranchDataResource?.getChildren()) ?? [];
+    const workspace = ext.cosmosDBWorkspaceBranchDataResource ?? new CosmosDBWorkspaceItem();
+    const children = await workspace.getChildren();
     const emulatorGroup = children.find(
         (item) =>
             isTreeElementWithContextValue(item) &&

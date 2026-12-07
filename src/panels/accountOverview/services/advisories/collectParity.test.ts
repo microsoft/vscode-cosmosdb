@@ -174,126 +174,137 @@ function params(overrides: Partial<Parameters<typeof collectDerivedAdvisories>[0
 }
 
 describe('collectDerivedAdvisories parity wiring', () => {
-    it.each(['present', 'empty', 'denied', 'incompleteElsewhere', 'incompleteMember', 'singletonDenied'] as const)(
-        'classifies a verified one-member pool when request logs are %s',
-        async (state) => {
-            const engine = await vi.importActual<typeof EngineModule>('./engine');
-            vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
-            const mixed = state === 'singletonDenied';
-            const incompleteElsewhere = state === 'incompleteElsewhere';
-            const incompleteMember = state === 'incompleteMember';
-            const hasData = state !== 'empty' && state !== 'denied' && !incompleteMember;
-            const pool = inventoryRow({
-                throughputMode: 'shared',
-                offerLevel: 'database',
-                offerThroughputMode: 'manual',
-                indexingMode: 'none',
-            });
-            const offers = ['private-db', ...(mixed ? ['other'] : [])].map((databaseId) => ({
-                databaseId,
-                throughputMode: 'shared' as const,
-                offerLevel: 'database' as const,
-                offerThroughputMode: 'manual' as const,
-                throughputRU: 1000,
-                resourceCreatedAt: '2020-01-01T00:00:00.000Z',
-            }));
-            vi.mocked(getSqlInventoryDetails).mockResolvedValue({
-                rows: [
-                    pool,
-                    ...(mixed
-                        ? [
-                              { ...pool, databaseId: 'other', containerId: 'one' },
-                              { ...pool, databaseId: 'other', containerId: 'two' },
-                          ]
-                        : []),
-                    ...(incompleteElsewhere
-                        ? [inventoryRow({ databaseId: 'other', throughputRU: undefined, indexingMode: 'none' })]
-                        : []),
-                    ...(incompleteMember
-                        ? [inventoryRow({ containerId: 'unverified', throughputRU: undefined, indexingMode: 'none' })]
-                        : []),
-                ],
-                offers,
-                databases: [],
-                throughputInventoryComplete: !incompleteElsewhere && !incompleteMember,
-            });
-            vi.mocked(selectDataPlaneSource).mockImplementation(async (_client, _resource, _window, report) => {
-                if (state === 'denied') {
+    it.each([
+        'present',
+        'empty',
+        'denied',
+        'incompleteElsewhere',
+        'incompleteMember',
+        'singletonDenied',
+        'applicablePoolDenied',
+    ] as const)('classifies a verified one-member pool when request logs are %s', async (state) => {
+        const engine = await vi.importActual<typeof EngineModule>('./engine');
+        vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
+        const singletonDenied = state === 'singletonDenied';
+        const applicablePoolDenied = state === 'applicablePoolDenied';
+        const mixed = singletonDenied || applicablePoolDenied;
+        const incompleteElsewhere = state === 'incompleteElsewhere';
+        const incompleteMember = state === 'incompleteMember';
+        const probeDenied = state === 'denied' || applicablePoolDenied;
+        const hasData = state !== 'empty' && !probeDenied && !incompleteMember;
+        const pool = inventoryRow({
+            throughputMode: 'shared',
+            offerLevel: 'database',
+            offerThroughputMode: 'manual',
+            indexingMode: 'none',
+        });
+        const offers = ['private-db', ...(mixed ? ['other'] : [])].map((databaseId) => ({
+            databaseId,
+            throughputMode: 'shared' as const,
+            offerLevel: 'database' as const,
+            offerThroughputMode: 'manual' as const,
+            throughputRU: 1000,
+            resourceCreatedAt: '2020-01-01T00:00:00.000Z',
+        }));
+        vi.mocked(getSqlInventoryDetails).mockResolvedValue({
+            rows: [
+                pool,
+                ...(mixed
+                    ? [
+                          { ...pool, databaseId: 'other', containerId: 'one' },
+                          { ...pool, databaseId: 'other', containerId: 'two' },
+                      ]
+                    : []),
+                ...(incompleteElsewhere
+                    ? [inventoryRow({ databaseId: 'other', throughputRU: undefined, indexingMode: 'none' })]
+                    : []),
+                ...(incompleteMember
+                    ? [inventoryRow({ containerId: 'unverified', throughputRU: undefined, indexingMode: 'none' })]
+                    : []),
+            ],
+            offers,
+            databases: [],
+            throughputInventoryComplete: !incompleteElsewhere && !incompleteMember,
+        });
+        vi.mocked(selectDataPlaneSource).mockImplementation(async (_client, _resource, _window, report) => {
+            if (probeDenied) {
+                report?.({
+                    operation: 'probeDataPlane5M',
+                    kind: 'accessDenied',
+                    reason: 'rbac',
+                    codes: [],
+                    messages: [],
+                });
+                return undefined;
+            }
+            return { source: 'CDBDataPlaneRequests', hasData };
+        });
+        vi.mocked(probeCdbLogs).mockResolvedValue({ available: true, hasData: false });
+        vi.mocked(fetchSharedTrafficIntervals).mockImplementation(
+            async (_client, _resource, databaseId, sharedRu, _window, report) => {
+                if (singletonDenied && databaseId === pool.databaseId) {
                     report?.({
-                        operation: 'probeDataPlane5M',
+                        operation: 'sharedThroughput',
                         kind: 'accessDenied',
                         reason: 'rbac',
                         codes: [],
                         messages: [],
                     });
-                    return undefined;
+                    throw new Error('Simulated log access denial');
                 }
-                return { source: 'CDBDataPlaneRequests', hasData };
-            });
-            vi.mocked(probeCdbLogs).mockResolvedValue({ available: true, hasData: false });
-            vi.mocked(fetchSharedTrafficIntervals).mockImplementation(
-                async (_client, _resource, databaseId, sharedRu, _window, report) => {
-                    if (mixed && databaseId === pool.databaseId) {
-                        report?.({
-                            operation: 'sharedThroughput',
-                            kind: 'accessDenied',
-                            reason: 'rbac',
-                            codes: [],
-                            messages: [],
-                        });
-                        throw new Error('Simulated log access denial');
-                    }
-                    return {
-                        databaseId,
-                        sharedRu,
-                        collections: [],
-                        trafficIntervals: [
-                            {
-                                start: Date.UTC(2026, 0, 1),
-                                complete: true,
-                                collections: (mixed ? ['one', 'two'] : ['private-container']).map((containerId) => ({
-                                    containerId,
-                                    requests: 200,
-                                    throttledRequests: 4,
-                                    ruConsumed: 100,
-                                })),
-                            },
-                        ],
-                    };
-                },
-            );
+                return {
+                    databaseId,
+                    sharedRu,
+                    collections: [],
+                    trafficIntervals: [
+                        {
+                            start: Date.UTC(2026, 0, 1),
+                            complete: true,
+                            collections: (mixed ? ['one', 'two'] : ['private-container']).map((containerId) => ({
+                                containerId,
+                                requests: 200,
+                                throttledRequests: 4,
+                                ruConsumed: 100,
+                            })),
+                        },
+                    ],
+                };
+            },
+        );
 
-            const onLogsDiagnostic = vi.fn();
-            const result = await collectDerivedAdvisories(params({ onLogsDiagnostic }));
+        const onLogsDiagnostic = vi.fn();
+        const result = await collectDerivedAdvisories(params({ onLogsDiagnostic }));
 
-            expect(result.detectorCoverage.find(({ rule }) => rule === 'SharedThroughputStarvation')).toMatchObject({
-                status: mixed
-                    ? 'evaluated'
-                    : incompleteElsewhere
-                      ? 'partial'
-                      : incompleteMember
-                        ? 'insufficientData'
-                        : 'notApplicable',
-                evaluatedCount: Number(mixed),
-                notApplicableCount: Number(!incompleteMember),
-                unavailableReasons: [],
-            });
-            const observation = result.observations?.find(
-                ({ rule, scope }) => rule === 'SharedThroughputStarvation' && scope === pool.databaseId,
+        expect(result.detectorCoverage.find(({ rule }) => rule === 'SharedThroughputStarvation')).toMatchObject({
+            status: singletonDenied
+                ? 'evaluated'
+                : incompleteElsewhere || applicablePoolDenied
+                  ? 'partial'
+                  : incompleteMember
+                    ? 'insufficientData'
+                    : 'notApplicable',
+            evaluatedCount: Number(singletonDenied),
+            notApplicableCount: Number(!incompleteMember),
+            unavailableReasons: applicablePoolDenied ? ['rbac'] : [],
+        });
+        const observation = result.observations?.find(
+            ({ rule, scope }) => rule === 'SharedThroughputStarvation' && scope === pool.databaseId,
+        );
+        if (hasData && !mixed) {
+            expect(observation?.description).toContain('4 observed HTTP 429 responses');
+        } else {
+            expect(observation).toBeUndefined();
+        }
+        expect(result.logSource.available).toBe(!applicablePoolDenied);
+        if (probeDenied || singletonDenied) {
+            expect(onLogsDiagnostic).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    operation: singletonDenied ? 'sharedThroughput' : 'probeDataPlane5M',
+                    reason: 'rbac',
+                }),
             );
-            if (hasData && !mixed) {
-                expect(observation?.description).toContain('4 observed HTTP 429 responses');
-            } else {
-                expect(observation).toBeUndefined();
-            }
-            expect(result.logSource.available).toBe(state !== 'denied');
-            if (mixed) {
-                expect(onLogsDiagnostic).toHaveBeenCalledWith(
-                    expect.objectContaining({ operation: 'sharedThroughput', reason: 'rbac' }),
-                );
-            }
-        },
-    );
+        }
+    });
 
     it.each([
         [1, false],

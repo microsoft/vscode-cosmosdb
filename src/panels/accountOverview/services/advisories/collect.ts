@@ -1122,7 +1122,12 @@ export async function collectDerivedAdvisories(
         effectiveAccountConfig !== undefined &&
             expensiveConsistencyDetector.evaluate(effectiveAccountConfig) !== undefined,
         params.logsClientFailure,
-        { now, queryHistorySince: logExportResult?.value?.queryHistorySince, verifiedSharedMembers },
+        {
+            now,
+            queryHistorySince: logExportResult?.value?.queryHistorySince,
+            verifiedSharedMembers,
+            inventoryTargetsKnown,
+        },
     );
 
     const observedDatabases = new Set(logs.sharedThroughput.map(({ databaseId }) => databaseId));
@@ -1308,7 +1313,12 @@ export async function collectTier2Logs(
     sharedMembers: readonly { databaseId: string; containerId: string }[] = [],
     includeConsistencyReadRu = false,
     clientFailure?: Pick<LogsDiagnostic, 'kind' | 'reason'>,
-    queryReport?: { now: number; queryHistorySince?: number; verifiedSharedMembers: ReadonlyMap<string, string[]> },
+    queryReport?: {
+        now: number;
+        queryHistorySince?: number;
+        verifiedSharedMembers: ReadonlyMap<string, string[]>;
+        inventoryTargetsKnown: boolean;
+    },
 ): Promise<Tier2Logs> {
     const empty = { crossPartition: [], ingestion: [], sharedThroughput: [] };
     type Failure = NonNullable<LogsSourceStatus['failures']>[number];
@@ -1353,10 +1363,30 @@ export async function collectTier2Logs(
         return { ...empty, logSource: coverage() };
     }
 
+    const sharedDatabases = new Map<string, number>();
+    for (const row of rows) {
+        const isDatabaseOffer = row.offerLevel === 'database';
+        if (isDatabaseOffer && row.throughputRU !== undefined) {
+            sharedDatabases.set(row.databaseId, row.throughputRU);
+        } else if (!row.offerLevel && row.throughputMode === 'shared' && !sharedDatabases.has(row.databaseId)) {
+            sharedDatabases.set(row.databaseId, row.throughputRU ?? 0);
+        }
+    }
+
     const now = queryReport?.now ?? Date.now();
     const timespan = logWindow(now);
+    const requestLogsOptional =
+        queryReport?.inventoryTargetsKnown === true &&
+        sharedDatabases.size > 0 &&
+        ingestionTargets.length === 0 &&
+        !includeConsistencyReadRu &&
+        [...sharedDatabases.keys()].every(
+            (databaseId) => queryReport.verifiedSharedMembers.get(databaseId)?.length === 1,
+        );
     const [dataPlane, queryRuntime] = await Promise.all([
-        selectDataPlaneSource(logsClient, accountId, timespan, report),
+        selectDataPlaneSource(logsClient, accountId, timespan, (diagnostic) =>
+            report(diagnostic, !requestLogsOptional),
+        ),
         probeCdbLogs(logsClient, accountId, timespan, { onDiagnostic: report, table: 'CDBQueryRuntimeStatistics' }),
     ]);
     const dataPlaneSource = dataPlane?.source;
@@ -1372,16 +1402,6 @@ export async function collectTier2Logs(
                   readRu: 0,
               }
             : undefined;
-
-    const sharedDatabases = new Map<string, number>();
-    for (const row of rows) {
-        const isDatabaseOffer = row.offerLevel === 'database';
-        if (isDatabaseOffer && row.throughputRU !== undefined) {
-            sharedDatabases.set(row.databaseId, row.throughputRU);
-        } else if (!row.offerLevel && row.throughputMode === 'shared' && !sharedDatabases.has(row.databaseId)) {
-            sharedDatabases.set(row.databaseId, row.throughputRU ?? 0);
-        }
-    }
 
     const [crossPartitionResults, ingestionResults, sharedResults, consistencyReadRu] = await Promise.all([
         mapInBatches(hasQueryData ? scanTargets : [], async (row) => {

@@ -151,6 +151,30 @@ test('planning implementation evidence fits without escaping a JSON artifact twi
     assert.ok(Buffer.byteLength(JSON.stringify(packet)) > MAX_EVIDENCE_BYTES);
 });
 
+test('planning judge receives exact JSON number tokens and counts them against the packet limit', (t) => {
+    const { write, trajectory } = fixture(t);
+    const model = `${migration}phases/3-schema-conversion/model.json`;
+    const content = '{"key":9007199254740993,"limits":[1e400,1e-500,-0,0.10000000000000001],"observations":[]}';
+    const build = () => buildJudgeEvidence(trajectory, stimulus('code-migration'), validation, 'implementation');
+    write(model, content);
+    const { packet, text, bytes } = build();
+    const request = createPacketJudgeRequest({
+        config,
+        workingDirectory: trajectory.workDir,
+        request: 'Review the model.',
+        rubric,
+        packet,
+    });
+    assert.ok(request.userMessage.includes(`"content":${content}`));
+    assert.equal(bytes, Buffer.byteLength(text));
+
+    write(model, `{"limit":1e${'9'.repeat(MAX_EVIDENCE_BYTES)}}`);
+    assert.throws(
+        build,
+        (error) => error.category === 'evidence-too-large' && /No content was truncated/.test(error.message),
+    );
+});
+
 test('inference judge receives code and inventory without requiring synthesized DDL', (t) => {
     const { root, trajectory } = fixture(t);
     rmSync(join(root, 'app', migration, 'phases/1-discovery/schema-ddl'), { recursive: true });

@@ -11,6 +11,7 @@ import {
     auditJudgeEvents as auditEvents,
     confinedJudgeFile as confinedFile,
     JudgeEvidenceError,
+    parseJudgeJson,
     readJudgeText as readText,
 } from '../../packet-judge.mjs';
 
@@ -135,7 +136,7 @@ export function buildJudgeEvidence(trajectory, stimulus, structuralValidation, s
             representation =
                 'plan section projection; complete retained sections in original order, without the preamble';
         } else if (path.endsWith('.json')) {
-            let value = JSON.parse(text);
+            let value = parseJudgeJson(text);
             representation = 'complete JSON value';
             if (project) {
                 const keys = ['version', 'name', 'sourceCode', 'customMetadata', 'phases', 'migrationInstructions'];

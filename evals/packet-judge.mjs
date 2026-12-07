@@ -52,6 +52,12 @@ export function readJudgeText(root, path) {
     return { bytes, text };
 }
 
+export function parseJudgeJson(text) {
+    return JSON.parse(text, (_key, value, context) =>
+        typeof value === 'number' && String(value) !== context.source ? JSON.rawJSON(context.source) : value,
+    );
+}
+
 export function auditJudgeEvents(events) {
     return events.flatMap((event, index) => {
         const { type, data } = event;

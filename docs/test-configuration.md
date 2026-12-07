@@ -248,7 +248,8 @@ Artifact graders for explicitly autonomous migration scenarios compare the final
 tree with the trusted initial fixture or captured handoff. Phase outputs may change; migration memory may not.
 Write scenarios declare the `app/` boundary as a top-level `diff-not-contains` grader; read-only scenarios declare
 `diff-empty`. These declarations tell Vally to capture the workspace diff before the artifact grader needs it.
-Text files are complete, JSON is compactly serialized, and the complete packet is limited to **384,000 UTF-8 bytes**.
+Text files are complete, JSON is compactly serialized without changing numeric tokens, and the complete packet
+is limited to **384,000 UTF-8 bytes**.
 Missing, unsafe or oversized evidence fails before model invocation; it is never clipped to obtain a verdict.
 The judge receives inline evidence in an empty temporary workspace, with no file browsing.
 
@@ -295,7 +296,8 @@ verify that the agent did not synthesize DDL or advance beyond discovery. Shared
 where necessary, not shortened.
 Selected text files other than the dependency plan projection are complete. That projection lists omitted sections;
 the project-state projection lists omitted freshness/activity/history fields. In version 2 of the AdventureWorks
-packet, JSON files are embedded as JSON values rather than escaped strings. The byte limit applies to the serialized packet.
+packet, JSON files are embedded as JSON values rather than escaped strings. Numeric tokens retain their source spelling
+even when JavaScript would round them or serialize them as `null`. The byte limit applies to the serialized packet.
 Every selected file carries its path, role, original byte count and SHA-256. The packet also includes the
 independent structural-validation result, final agent answer,
 assistant messages, full command arguments and tool-result success flags. Repeated skill bodies and migration

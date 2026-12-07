@@ -122,6 +122,16 @@ test('source judges deliver complete bounded artifacts and audit inline without 
     assert.deepEqual(data.counts(), { checks: 1, clients: 1, shutdowns: 1, calls: 1 });
 });
 
+test('source judge receives compact JSON text without rounding its numeric evidence', async (t) => {
+    const data = await fixture(t);
+    const content = '[9007199254740993,1e400,"9007199254740993",null,[]]';
+    writeFileSync(join(data.app, 'evidence/numbers.json'), content);
+    const result = await data.grade();
+    assert.equal(result.passed, true, result.evidence);
+    const { evidence } = JSON.parse(data.requests[0].userMessage);
+    assert.equal(evidence.files.find(({ path }) => path === 'app/evidence/numbers.json').content, content);
+});
+
 test('transient errors regrade frozen evidence once without rerunning artifacts or the agent', async (t) => {
     for (const score of [0, 1]) {
         await t.test(`recovered verdict ${score}`, async (t) => {
@@ -134,6 +144,7 @@ test('transient errors regrade frozen evidence once without rerunning artifacts 
                     return response(request, score);
                 },
             });
+
             t.mock.timers.enable({ apis: ['setTimeout'] });
             const pending = data.grade();
             await new Promise(setImmediate);

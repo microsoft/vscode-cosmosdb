@@ -16,6 +16,6 @@ export const getTestId = (id: string): string =>
 /** Fluent slot types omit data attributes; keep the native attributes typed rather than casting the slot. */
 export const testIdProps = (
     testId: string,
-): Omit<React.HTMLAttributes<HTMLElement>, 'children'> & { 'data-testid': string } => ({
+): Omit<React.HTMLAttributes<HTMLElement>, 'children' | 'popover'> & { 'data-testid': string } => ({
     'data-testid': testId,
 });

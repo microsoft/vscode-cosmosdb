@@ -169,7 +169,7 @@ export const PartitionKeyAdvisorPane: React.FunctionComponent<PartitionKeyAdviso
     const classes = useSlotClassNames('partitionKeyAdvisorPane', useStyles(), styles);
     const local = useLocalStyles();
     const composerRef = React.useRef<HTMLTextAreaElement>(null);
-    const request = React.useRef<AbortController>();
+    const request = React.useRef<AbortController | undefined>(undefined);
     const [status, setStatus] = React.useState<'idle' | 'loading' | 'error'>('idle');
     const resultHeadingId = useId('advisor-result');
     const blockedReason = recommendation && getApplyBlockedReason?.(recommendation);

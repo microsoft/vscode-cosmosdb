@@ -75,6 +75,51 @@ function expandNotice(title: string) {
     return notice;
 }
 
+it('does not mount thousands of hourly observations while the list is collapsed', () => {
+    const count = 3360;
+    const observations: NonNullable<DerivedAdvisoriesResult['observations']> = Array.from(
+        { length: count },
+        (_, i) => ({
+            rule: 'ServerlessThrottling',
+            scope: `db/container-${Math.floor(i / 168)}`,
+            intervalStart: Date.UTC(2026, 11, 1) + (i % 168) * 3_600_000,
+            description: 'Some responses were throttled in this hour.',
+        }),
+    );
+
+    showCoverage(undefined, { observations });
+
+    const summary = screen.getByText('Telemetry observations (3360)');
+
+    expect(summary).toHaveAccessibleName('Telemetry observations (3360)');
+    expect(screen.queryByText(/Some responses were throttled/)).not.toBeInTheDocument();
+});
+
+it('mounts observations in report order on expansion and removes them on collapse without moving focus', async () => {
+    const user = userEvent.setup();
+
+    showCoverage(undefined, {
+        observations: [
+            { rule: 'ThrottlingByOperation', intervalStart: 0, description: '500 observed responses' },
+            { rule: 'ThrottlingByOperation', intervalStart: 3_600_000, description: '1 observed response' },
+        ],
+    });
+
+    const summary = screen.getByText('Telemetry observations (2)');
+
+    await user.tab();
+    expect(summary).toHaveFocus();
+    await user.click(summary);
+
+    const rows = await screen.findAllByRole('listitem');
+
+    expect(rows.map((row) => row.textContent)).toEqual(['500 observed responses', '1 observed response']);
+    expect(summary).toHaveFocus();
+    await user.click(summary);
+    await waitFor(() => expect(rows[0]).not.toBeInTheDocument());
+    expect(summary).toHaveFocus();
+});
+
 it('shows measured zero usage without a retirement recommendation when 30 days are not verified', async () => {
     const result = analyzeDerivedAdvisories(
         {
@@ -100,7 +145,7 @@ it('shows measured zero usage without a retirement recommendation when 30 days a
     showCoverage(undefined, result);
 
     await userEvent.setup().click(screen.getByText('Telemetry observations (1)'));
-    expect(screen.getByText(/no RU consumption was measured/i)).toBeVisible();
+    expect(await screen.findByText(/no RU consumption was measured/i)).toBeVisible();
     expect(screen.getByText(/30 consecutive days/i)).toBeVisible();
     expect(screen.queryByRole('button', { name: /provisioned offer looks idle/i })).not.toBeInTheDocument();
     expect(screen.getByText('No advisories from your telemetry right now.')).toBeVisible();
@@ -155,7 +200,7 @@ it('shows HTTP 429s by observed hour without creating an operation advisory', as
     const summary = screen.getByText('Telemetry observations (1)');
     expect(summary).toHaveAccessibleName('Telemetry observations (1)');
     await userEvent.setup().click(summary);
-    const status = screen.getByText(/5 of 2000 attempts returned HTTP 429 \(0\.25%\)/);
+    const status = await screen.findByText(/5 of 2000 attempts returned HTTP 429 \(0\.25%\)/);
     expect(status).toBeVisible();
     expect(status).toHaveTextContent('Operation attribution is unavailable for this hour.');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -243,8 +288,9 @@ it('shows resource-level throttling details without a capacity recommendation', 
     });
     const summary = screen.getByText('Observed throttling by resource (1)');
     expect(summary).toHaveAccessibleName('Observed throttling by resource (1)');
+    expect(screen.queryByText(/500 of 10,000 requests/)).not.toBeInTheDocument();
     await user.click(summary);
-    expect(screen.getByText(/db\/items: 500 of 10,000 requests returned HTTP 429/)).toHaveTextContent(
+    expect(await screen.findByText(/db\/items: 500 of 10,000 requests returned HTTP 429/)).toHaveTextContent(
         'Partition evidence is incomplete.',
     );
     expect(screen.queryByRole('button', { name: /sustained throttling/i })).not.toBeInTheDocument();
@@ -754,7 +800,7 @@ describe('metric coverage and actionable findings', () => {
             },
         );
         await user.click(screen.getByText('Telemetry observations (1)'));
-        const detail = screen.getByText('Review continuous backup retention.').closest('li');
+        const detail = (await screen.findByText('Review continuous backup retention.')).closest('li');
         expect(detail).toBeVisible();
         expect(detail).toHaveTextContent('Estimated backup storage at retail prices: Less than 0.01 USD per month');
         expect(detail).toHaveTextContent('not customer-bill savings');

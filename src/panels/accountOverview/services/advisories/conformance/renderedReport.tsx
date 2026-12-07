@@ -17,7 +17,7 @@ import { analyzeDerivedAdvisories } from '../engine';
 import { type World } from './shared';
 
 /** Project the same report payload through the advisory panel and the Account Overview tab's accessible count. */
-export function verifyRenderedReport(world: Readonly<World>, steps: readonly { text: string }[]): void {
+export async function verifyRenderedReport(world: Readonly<World>, steps: readonly { text: string }[]): Promise<void> {
     const report: DerivedAdvisoriesResult = {
         available: true,
         generatedAt: 0,
@@ -104,8 +104,8 @@ export function verifyRenderedReport(world: Readonly<World>, steps: readonly { t
             if (!(details instanceof HTMLDetailsElement)) {
                 throw new Error('Expected the telemetry observations to have expandable details.');
             }
-            details.open = true;
-            const rows = within(details).getAllByRole('listitem');
+            fireEvent.click(summary);
+            const rows = await within(details).findAllByRole('listitem');
             expect(rows).toHaveLength(observations.length);
             for (const [index, { scope, description }] of observations.entries()) {
                 expect(rows[index]).toBeVisible();
@@ -173,9 +173,11 @@ export function verifyRenderedReport(world: Readonly<World>, steps: readonly { t
                     expect(card).not.toBeInTheDocument();
                     const summary = panel.getByText(/^Observed throttling by resource/);
                     expect(summary).toHaveAccessibleName(summary.textContent);
-                    summary.closest('details')!.open = true;
+                    fireEvent.click(summary);
                     expect(
-                        panel.getByText(/fixture-db\/fixture-container: [\d,]+ of [\d,]+ requests returned HTTP 429/),
+                        await panel.findByText(
+                            /fixture-db\/fixture-container: [\d,]+ of [\d,]+ requests returned HTTP 429/,
+                        ),
                     ).toBeVisible();
                 }
             } else {

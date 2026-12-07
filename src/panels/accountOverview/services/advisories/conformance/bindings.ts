@@ -380,7 +380,7 @@ export function validateBindings(testCase: FeatureCase): void {
 
 export async function executeCase(
     testCase: FeatureCase,
-    verifyReport?: (world: Readonly<World>) => void,
+    verifyReport?: (world: Readonly<World>) => Promise<void> | void,
 ): Promise<number> {
     validateBindings(testCase);
     const world: World = {
@@ -410,7 +410,7 @@ export async function executeCase(
         const match = binding.pattern.exec(step.text);
         assert.ok(match);
         if (binding.type === 'Outcome' && verifyReport && !reportVerified && evaluated()) {
-            verifyReport(world);
+            await verifyReport(world);
             reportVerified = true;
         }
         await binding.execute(world, match, testCase.detector);
@@ -423,7 +423,7 @@ export async function executeCase(
         'Every scenario must evaluate production code and assert at least one outcome.',
     );
     if (!reportVerified) {
-        verifyReport?.(world);
+        await verifyReport?.(world);
     }
     return world.checks;
 }

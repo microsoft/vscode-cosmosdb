@@ -1479,6 +1479,29 @@ describe('detector dependency coverage', () => {
         ]);
     });
 
+    it('retains a request-log denial if a shared pool still needs evaluation', () => {
+        const result = completeDetectorCoverage(
+            [entry('SharedThroughputStarvation', { status: 'notApplicable', notApplicableCount: 1 })],
+            {
+                metricSource: { available: true, failures: [] },
+                logSource: {
+                    available: false,
+                    reason: 'rbac',
+                    failures: [{ operation: 'probeDataPlane5M', reason: 'rbac', kind: 'accessDenied' }],
+                },
+                targetCounts: { SharedThroughputStarvation: 2 },
+            },
+        );
+
+        expect(result).toEqual([
+            entry('SharedThroughputStarvation', {
+                status: 'partial',
+                notApplicableCount: 1,
+                unavailableReasons: ['rbac'],
+            }),
+        ]);
+    });
+
     it.each([
         [
             'client',

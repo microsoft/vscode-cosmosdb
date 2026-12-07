@@ -236,7 +236,7 @@ Validate workload requirements, current Azure limits and migration constraints b
 **Partial coverage** means successful findings are still useful but some checks could not run.
 No findings does not prove that every resource was checked or that no problem exists.
 
-**Telemetry observations** show measured conditions that do not yet justify a recommendation. They do not add
+Expand **Telemetry observations** to see measured conditions that do not yet justify a recommendation. They do not add
 to the Advisories tab's High- or Medium-severity count. For example, zero RU in a short or incomplete history
 does not justify retiring an offer. Retirement guidance requires exactly zero RU in every completed five-minute
 interval for 30 consecutive days, with evidence that the offer existed throughout that period. Missing readings
@@ -252,6 +252,7 @@ not additive savings. A recommendation to retire the offer takes precedence over
 For compatible accounts, serverless evaluation compares measured consumption against daily billed throughput
 and matching regional rates over 30 complete UTC days. A favorable result prompts evaluation, not migration.
 Incomplete history or unavailable pricing leaves the economic check incomplete without hiding observed consumption.
+If access to the account or throughput inventory blocks eligibility verification, the report retains the access failure.
 Both Serverless pricing queries share a 20-second deadline, including retry waits, so a pricing timeout does not
 block the rest of the report.
 Reservation coverage is also an ungraded observation: configured RU/s is not a measured billing baseline.
@@ -278,7 +279,8 @@ Capacity advice requires material throttling and verified saturation in every co
 completed hours. Skew evidence follows the same physical partition across two consecutive hours in its own region.
 When creation time is known, the partition metrics query starts no earlier than creation. A first, partial hour
 can show skew, but cannot count as a completed hour for severity or capacity advice.
-Shared-throughput contention requires the same pair of members in consecutive five-minute intervals. Raw-log fallback
+Shared-throughput contention does not apply to a pool with one verified member, even without request logs.
+For larger pools, contention requires the same pair of members in consecutive five-minute intervals. Raw-log fallback
 excludes the partial first bucket but can show the current open bucket as an observation. Missing RU measurements
 do not hide known response counts, but the affected intervals cannot establish contention. Write-heavy
 activity is assessed against throttling within each operation group in the same interval; separate intervals are not

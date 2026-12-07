@@ -459,12 +459,16 @@ export async function collectDerivedAdvisories(
             ? capture(() => getAdvisoryLogExports(monitorClient, accountId, now))
             : undefined;
     const rowsByScope = new Map(rows.map((row) => [scopeOf(row), row]));
+    const sharedMembersByDatabase = new Map<string, Set<string>>();
+    for (const row of rows) {
+        if (row.offerLevel === 'database') {
+            const members = sharedMembersByDatabase.get(row.databaseId) ?? new Set<string>();
+            members.add(row.containerId);
+            sharedMembersByDatabase.set(row.databaseId, members);
+        }
+    }
     const sharedContainerIds = (offer: InventoryThroughputOffer): string[] | undefined =>
-        offer.offerLevel === 'database'
-            ? rows
-                  .filter((row) => row.databaseId === offer.databaseId && row.offerLevel === 'database')
-                  .map((row) => row.containerId)
-            : undefined;
+        offer.offerLevel === 'database' ? [...(sharedMembersByDatabase.get(offer.databaseId) ?? [])] : undefined;
     const offerAgeDays = (offer: InventoryThroughputOffer): number | undefined =>
         getKnownResourceAgeDays(
             rowsByScope.get(scopeOf(offer))?.resourceCreatedAt ?? offer.resourceCreatedAt,
@@ -1013,6 +1017,13 @@ export async function collectDerivedAdvisories(
     let serverlessEconomics: ServerlessEconomics;
     let serverlessCostFailure: ReturnType<typeof classifyCostFailure> | undefined;
     if (compatibility !== 'compatible') {
+        if (compatibility === 'eligibility_unverified') {
+            for (const read of [accountCreation, inventory]) {
+                if (read.reason) {
+                    recordMetricFailure('ServerlessCandidate', read);
+                }
+            }
+        }
         serverlessEconomics = { state: compatibility };
     } else {
         const read = await capture(() => readServerlessConsumption(monitorClient, accountId, now));
@@ -1077,6 +1088,23 @@ export async function collectDerivedAdvisories(
         params.logsClientFailure,
         { now, queryHistorySince: logExportResult?.value?.queryHistorySince, inventoryTargetsKnown },
     );
+
+    if (inventoryTargetsKnown) {
+        const observedDatabases = new Set(logs.sharedThroughput.map(({ databaseId }) => databaseId));
+        for (const offer of offerTargets) {
+            const members = sharedMembersByDatabase.get(offer.databaseId);
+            if (offer.offerLevel === 'database' && members?.size === 1 && !observedDatabases.has(offer.databaseId)) {
+                // Verified membership alone rules out contention; logs only add observations in this case.
+                logs.sharedThroughput.push({
+                    databaseId: offer.databaseId,
+                    sharedRu: offer.throughputRU,
+                    sharedContainerIds: [...members],
+                    collections: [],
+                    trafficIntervals: [],
+                });
+            }
+        }
+    }
 
     const { advisories, detectorCoverage, capacityThrottling, observations } = analyzeDerivedAdvisories(
         {

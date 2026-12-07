@@ -838,8 +838,14 @@ export const DerivedAdvisories = ({
     const capacityCount = capacityThrottling?.length ?? 0;
     const observationLabel = l10n.t('Telemetry observations ({count})', { count: observationCount });
     const capacityLabel = l10n.t('Observed throttling by resource ({count})', { count: capacityCount });
-    const observationSignature = observationCount ? JSON.stringify(observations) : '';
-    const capacitySignature = capacityCount ? JSON.stringify(capacityThrottling) : '';
+    const observationSignature = useMemo(
+        () => (observations?.length ? JSON.stringify(observations) : ''),
+        [observations],
+    );
+    const capacitySignature = useMemo(
+        () => (capacityThrottling?.length ? JSON.stringify(capacityThrottling) : ''),
+        [capacityThrottling],
+    );
     const previousObservations = useRef(observationSignature);
     const previousCapacity = useRef(capacitySignature);
 
@@ -909,10 +915,9 @@ export const DerivedAdvisories = ({
                     <CostCoverageNotice source={result.costSource} />
                 )}
                 {!!capacityThrottling?.length && (
-                    <details>
-                        <summary>{capacityLabel}</summary>
-                        <ul>
-                            {capacityThrottling.map((item) => (
+                    <TelemetryDetails label={capacityLabel}>
+                        {() =>
+                            capacityThrottling.map((item) => (
                                 <li key={item.scope}>
                                     {l10n.t('{scope}: {throttled} of {total} requests returned HTTP 429 ({rate}).', {
                                         scope: item.scope,
@@ -922,15 +927,14 @@ export const DerivedAdvisories = ({
                                     })}
                                     {item.explanation && ` ${item.explanation}`}
                                 </li>
-                            ))}
-                        </ul>
-                    </details>
+                            ))
+                        }
+                    </TelemetryDetails>
                 )}
                 {!!observations?.length && (
-                    <details>
-                        <summary>{observationLabel}</summary>
-                        <ul>
-                            {observations.map(({ rule, scope, intervalStart, description, backupStorageEstimate }) => (
+                    <TelemetryDetails label={observationLabel}>
+                        {() =>
+                            observations.map(({ rule, scope, intervalStart, description, backupStorageEstimate }) => (
                                 <li key={JSON.stringify([rule, scope, intervalStart])}>
                                     {scope ? `${scope}: ${description}` : description}
                                     {backupStorageEstimate && (
@@ -939,9 +943,9 @@ export const DerivedAdvisories = ({
                                         </div>
                                     )}
                                 </li>
-                            ))}
-                        </ul>
-                    </details>
+                            ))
+                        }
+                    </TelemetryDetails>
                 )}
                 {body}
             </div>
@@ -957,6 +961,17 @@ export const DerivedAdvisories = ({
                 onDismiss={handleDismiss}
             />
         </div>
+    );
+};
+
+const TelemetryDetails = ({ label, children }: { label: string; children: () => ReactNode }) => {
+    const [open, setOpen] = useState(false);
+
+    return (
+        <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+            <summary>{label}</summary>
+            {open && <ul>{children()}</ul>}
+        </details>
     );
 };
 

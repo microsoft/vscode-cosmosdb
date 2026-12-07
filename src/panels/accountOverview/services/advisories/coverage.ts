@@ -36,22 +36,27 @@ export function completeDetectorCoverage(
         const inputCount = entry.evaluatedCount + entry.notApplicableCount + entry.insufficientDataCount;
         const targetCount = targetCounts?.[entry.rule];
         const operations = REQUIRED_LOG_OPERATIONS[entry.rule];
-        const needsRequestLogs = entry.rule === 'UncontrolledIngestion' || entry.rule === 'SharedThroughputStarvation';
+        const sharedPoolRule = entry.rule === 'SharedThroughputStarvation';
+        const allPoolsInapplicable =
+            sharedPoolRule && entry.status === 'notApplicable' && targetCount === entry.notApplicableCount;
+        const missingRequestInputs =
+            (entry.rule === 'UncontrolledIngestion' || sharedPoolRule) &&
+            (inputCount === 0 || (sharedPoolRule && targetCount !== undefined && targetCount > inputCount));
         const metricReasons = metricSource.failures
             .filter((failure) => failure.rule === entry.rule && !CONFIGURATION_ONLY_RULES.includes(entry.rule))
             .map((failure) => failure.reason);
-        const logReasons = operations
-            ? (logSource.failures
-                  ?.filter(
-                      (failure) =>
-                          operations.includes(failure.operation) ||
-                          (needsRequestLogs &&
-                              inputCount === 0 &&
-                              (failure.operation === 'probeDataPlane' || failure.operation === 'probeDataPlane5M')),
-                  )
-                  .map((failure) => failure.reason) ??
-              (!logSource.available && logSource.reason ? [logSource.reason] : []))
-            : [];
+        const logReasons =
+            operations && !allPoolsInapplicable
+                ? (logSource.failures
+                      ?.filter(
+                          (failure) =>
+                              operations.includes(failure.operation) ||
+                              (missingRequestInputs &&
+                                  (failure.operation === 'probeDataPlane' || failure.operation === 'probeDataPlane5M')),
+                      )
+                      .map((failure) => failure.reason) ??
+                  (!logSource.available && logSource.reason ? [logSource.reason] : []))
+                : [];
         const unavailableReasons = [...new Set([...entry.unavailableReasons, ...metricReasons, ...logReasons])].sort();
 
         if (inputCount === 0 && targetCount === 0) {

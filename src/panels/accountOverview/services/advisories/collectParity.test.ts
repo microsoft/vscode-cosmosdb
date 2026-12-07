@@ -174,6 +174,133 @@ function params(overrides: Partial<Parameters<typeof collectDerivedAdvisories>[0
 }
 
 describe('collectDerivedAdvisories parity wiring', () => {
+    it.each(['present', 'empty', 'denied'] as const)(
+        'classifies a verified one-member pool when request logs are %s',
+        async (state) => {
+            const engine = await vi.importActual<typeof EngineModule>('./engine');
+            vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
+            vi.mocked(getSqlInventoryDetails).mockResolvedValue({
+                rows: [
+                    inventoryRow({
+                        throughputMode: 'shared',
+                        offerLevel: 'database',
+                        offerThroughputMode: 'manual',
+                        indexingMode: 'none',
+                    }),
+                ],
+                offers: [
+                    {
+                        databaseId: 'private-db',
+                        throughputMode: 'shared',
+                        offerLevel: 'database',
+                        offerThroughputMode: 'manual',
+                        throughputRU: 1000,
+                        resourceCreatedAt: '2020-01-01T00:00:00.000Z',
+                    },
+                ],
+                databases: [],
+                throughputInventoryComplete: true,
+            });
+            vi.mocked(selectDataPlaneSource).mockImplementation(async (_client, _resource, _window, report) => {
+                if (state === 'denied') {
+                    report?.({
+                        operation: 'probeDataPlane5M',
+                        kind: 'accessDenied',
+                        reason: 'rbac',
+                        codes: [],
+                        messages: [],
+                    });
+                    return undefined;
+                }
+                return { source: 'CDBDataPlaneRequests', hasData: state === 'present' };
+            });
+            vi.mocked(probeCdbLogs).mockResolvedValue({ available: true, hasData: false });
+            vi.mocked(fetchSharedTrafficIntervals).mockResolvedValue({
+                databaseId: 'private-db',
+                sharedRu: 1000,
+                collections: [],
+                trafficIntervals: [
+                    {
+                        start: Date.UTC(2026, 0, 1),
+                        complete: true,
+                        collections: [
+                            { containerId: 'private-container', requests: 100, throttledRequests: 4, ruConsumed: 100 },
+                        ],
+                    },
+                ],
+            });
+
+            const result = await collectDerivedAdvisories(params());
+
+            expect(fetchSharedTrafficIntervals).toHaveBeenCalledTimes(Number(state === 'present'));
+            expect(result.detectorCoverage.find(({ rule }) => rule === 'SharedThroughputStarvation')).toMatchObject({
+                status: 'notApplicable',
+                notApplicableCount: 1,
+                unavailableReasons: [],
+            });
+            expect(result.observations?.some(({ rule }) => rule === 'SharedThroughputStarvation') ?? false).toBe(
+                state === 'present',
+            );
+            expect(result.logSource.available).toBe(state !== 'denied');
+        },
+    );
+
+    it.each([1, 2])(
+        'retains account read denial only if it blocks Serverless eligibility (%i regions)',
+        async (regionCount) => {
+            const engine = await vi.importActual<typeof EngineModule>('./engine');
+            vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
+            const row = inventoryRow({ indexingMode: 'none' });
+            vi.mocked(getSqlInventoryDetails).mockResolvedValue({
+                rows: [row],
+                offers: [
+                    {
+                        databaseId: row.databaseId,
+                        containerId: row.containerId,
+                        throughputMode: 'dedicated',
+                        offerLevel: 'container',
+                        offerThroughputMode: 'manual',
+                        throughputRU: 1000,
+                        resourceCreatedAt: row.resourceCreatedAt,
+                    },
+                ],
+                databases: [],
+                throughputInventoryComplete: true,
+            });
+            const defaults = params();
+            vi.mocked(defaults.cosmosClient.databaseAccounts.get).mockRejectedValue({ statusCode: 403 });
+
+            const result = await collectDerivedAdvisories({
+                ...defaults,
+                accountConfig: { ...defaults.accountConfig, regionCount },
+            });
+
+            expect(result.detectorCoverage.find(({ rule }) => rule === 'ServerlessCandidate')).toMatchObject({
+                status: regionCount === 1 ? 'unavailable' : 'notApplicable',
+                evaluatedCount: 0,
+                unavailableReasons: regionCount === 1 ? ['rbac'] : [],
+            });
+        },
+    );
+
+    it('retains inventory denial when it blocks Serverless eligibility', async () => {
+        const engine = await vi.importActual<typeof EngineModule>('./engine');
+        vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
+        vi.mocked(getSqlInventoryDetails).mockRejectedValue({ statusCode: 403 });
+        const defaults = params();
+
+        const result = await collectDerivedAdvisories({
+            ...defaults,
+            accountConfig: { ...defaults.accountConfig, regionCount: 1 },
+        });
+
+        expect(result.detectorCoverage.find(({ rule }) => rule === 'ServerlessCandidate')).toMatchObject({
+            status: 'unavailable',
+            evaluatedCount: 0,
+            unavailableReasons: ['rbac'],
+        });
+    });
+
     it('keeps known offer checks partial when throughput inventory contains an unknown row', async () => {
         const engine = await vi.importActual<typeof EngineModule>('./engine');
         const known = inventoryRow();

@@ -81,8 +81,8 @@ describe('pinned CODA features against the Account Overview advisory report', ()
                 throw error;
             }
             try {
-                result.checks = await executeCase(testCase, (world) => {
-                    verifyRenderedReport(world, testCase.pickle.steps);
+                result.checks = await executeCase(testCase, async (world) => {
+                    await verifyRenderedReport(world, testCase.pickle.steps);
                     result.rendered = true;
                 });
                 expect(result.checks).toBeGreaterThan(0);

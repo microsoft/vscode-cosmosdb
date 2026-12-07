@@ -174,14 +174,15 @@ function params(overrides: Partial<Parameters<typeof collectDerivedAdvisories>[0
 }
 
 describe('collectDerivedAdvisories parity wiring', () => {
-    it.each(['present', 'empty', 'denied', 'incompleteElsewhere', 'singletonDenied'] as const)(
+    it.each(['present', 'empty', 'denied', 'incompleteElsewhere', 'incompleteMember', 'singletonDenied'] as const)(
         'classifies a verified one-member pool when request logs are %s',
         async (state) => {
             const engine = await vi.importActual<typeof EngineModule>('./engine');
             vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
             const mixed = state === 'singletonDenied';
             const incompleteElsewhere = state === 'incompleteElsewhere';
-            const hasData = state !== 'empty' && state !== 'denied';
+            const incompleteMember = state === 'incompleteMember';
+            const hasData = state !== 'empty' && state !== 'denied' && !incompleteMember;
             const pool = inventoryRow({
                 throughputMode: 'shared',
                 offerLevel: 'database',
@@ -208,10 +209,13 @@ describe('collectDerivedAdvisories parity wiring', () => {
                     ...(incompleteElsewhere
                         ? [inventoryRow({ databaseId: 'other', throughputRU: undefined, indexingMode: 'none' })]
                         : []),
+                    ...(incompleteMember
+                        ? [inventoryRow({ containerId: 'unverified', throughputRU: undefined, indexingMode: 'none' })]
+                        : []),
                 ],
                 offers,
                 databases: [],
-                throughputInventoryComplete: !incompleteElsewhere,
+                throughputInventoryComplete: !incompleteElsewhere && !incompleteMember,
             });
             vi.mocked(selectDataPlaneSource).mockImplementation(async (_client, _resource, _window, report) => {
                 if (state === 'denied') {
@@ -259,12 +263,19 @@ describe('collectDerivedAdvisories parity wiring', () => {
                 },
             );
 
-            const result = await collectDerivedAdvisories(params());
+            const onLogsDiagnostic = vi.fn();
+            const result = await collectDerivedAdvisories(params({ onLogsDiagnostic }));
 
             expect(result.detectorCoverage.find(({ rule }) => rule === 'SharedThroughputStarvation')).toMatchObject({
-                status: mixed ? 'evaluated' : incompleteElsewhere ? 'partial' : 'notApplicable',
+                status: mixed
+                    ? 'evaluated'
+                    : incompleteElsewhere
+                      ? 'partial'
+                      : incompleteMember
+                        ? 'insufficientData'
+                        : 'notApplicable',
                 evaluatedCount: Number(mixed),
-                notApplicableCount: 1,
+                notApplicableCount: Number(!incompleteMember),
                 unavailableReasons: [],
             });
             const observation = result.observations?.find(
@@ -275,7 +286,12 @@ describe('collectDerivedAdvisories parity wiring', () => {
             } else {
                 expect(observation).toBeUndefined();
             }
-            expect(result.logSource.available).toBe(state !== 'denied' && !mixed);
+            expect(result.logSource.available).toBe(state !== 'denied');
+            if (mixed) {
+                expect(onLogsDiagnostic).toHaveBeenCalledWith(
+                    expect.objectContaining({ operation: 'sharedThroughput', reason: 'rbac' }),
+                );
+            }
         },
     );
 

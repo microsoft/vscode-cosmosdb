@@ -180,7 +180,6 @@ interface Tier2Logs {
     sharedThroughput: SharedThroughputInput[];
     consistencyReadRu?: ConsistencyReadRuInput;
     logSource: LogsSourceStatus;
-    requiredLogSource?: LogsSourceStatus;
 }
 
 function addMetricFailure(
@@ -466,7 +465,12 @@ export async function collectDerivedAdvisories(
     const uncertainSharedDatabases = new Set<string>();
 
     for (const row of rows) {
-        if (!row.containerId || row.offerLevel === undefined || row.offerLevel === 'none') {
+        if (
+            !row.containerId ||
+            row.offerLevel === undefined ||
+            row.offerLevel === 'none' ||
+            (row.offerLevel === 'container' && !uniqueOffers.has(scopeOf(row)))
+        ) {
             uncertainSharedDatabases.add(row.databaseId);
         }
         if (row.offerLevel === 'database') {
@@ -1263,7 +1267,7 @@ export async function collectDerivedAdvisories(
         metricSource,
         detectorCoverage: completeDetectorCoverage(detectorCoverage, {
             metricSource: { available: metricCoverageFailures.length === 0, failures: metricCoverageFailures },
-            logSource: logs.requiredLogSource ?? logs.logSource,
+            logSource: logs.logSource,
             targetCounts,
             uncertainTargetRules: [
                 ...incompletePartitionCoverage,
@@ -1309,24 +1313,21 @@ export async function collectTier2Logs(
     const empty = { crossPartition: [], ingestion: [], sharedThroughput: [] };
     type Failure = NonNullable<LogsSourceStatus['failures']>[number];
     const failures: Failure[] = [];
-    const requiredFailures: Failure[] = [];
-    const addFailure = (list: Failure[], { operation, kind, reason }: Failure) => {
+    const report = (diagnostic: LogsDiagnostic, blocksCoverage = true) => {
+        const { operation, kind, reason } = diagnostic;
+
         if (
-            !list.some(
+            blocksCoverage &&
+            !failures.some(
                 (failure) => failure.operation === operation && failure.kind === kind && failure.reason === reason,
             )
         ) {
-            list.push({ operation, kind, reason });
+            failures.push({ operation, kind, reason });
         }
-    };
-    const report = (diagnostic: LogsDiagnostic, required = true) => {
-        addFailure(failures, diagnostic);
-        if (required) {
-            addFailure(requiredFailures, diagnostic);
-        }
+
         onDiagnostic?.(diagnostic);
     };
-    const coverage = (failures: Failure[]): LogsSourceStatus => {
+    const coverage = (): LogsSourceStatus => {
         if (failures.length === 0) {
             return { available: true };
         }
@@ -1340,7 +1341,7 @@ export async function collectTier2Logs(
     if (!logsClient) {
         if (clientFailure) {
             failures.push({ operation: 'client', ...clientFailure });
-            return { ...empty, logSource: coverage(failures) };
+            return { ...empty, logSource: coverage() };
         }
         report({
             operation: 'client',
@@ -1349,7 +1350,7 @@ export async function collectTier2Logs(
             codes: [],
             messages: ['The Log Analytics query client could not be acquired.'],
         });
-        return { ...empty, logSource: coverage(failures) };
+        return { ...empty, logSource: coverage() };
     }
 
     const now = queryReport?.now ?? Date.now();
@@ -1452,7 +1453,6 @@ export async function collectTier2Logs(
                 observationEnd: now,
             })),
         consistencyReadRu,
-        logSource: coverage(failures),
-        requiredLogSource: coverage(requiredFailures),
+        logSource: coverage(),
     };
 }

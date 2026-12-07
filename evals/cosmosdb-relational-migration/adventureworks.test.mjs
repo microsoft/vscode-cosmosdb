@@ -1209,6 +1209,16 @@ test('computed behavior evidence must bind a nonblank expression to its native t
         assert.throws(() => check({ ...behavior, ...change }), error);
     }
 
+    const description = { kind: 'computed-column', definition: 'Computed by EF mapping', semantic: 'order-totals' };
+    check(behavior, { ...description, column: line.name });
+    assert.throws(
+        () => check(behavior, { ...description, column: 'OrderQty' }),
+        /OrderQty: unexpected computed column/,
+    );
+    assert.throws(
+        () => check(behavior, { ...description, table: 'SalesLT.SalesOrderHeader' }),
+        /computed behavior table mismatch/,
+    );
     assert.throws(() => check(behavior, { ...behavior, expression: '0' }), /contradictory computed expressions/);
     line.computedSql = ` ${behavior.expression} `;
     check(behavior);

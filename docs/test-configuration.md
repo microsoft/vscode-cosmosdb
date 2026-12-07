@@ -444,7 +444,8 @@ Source mode is selected by the evaluation scenario, not by an agent-controlled `
   `computed.expression`, `computedExpression`, or `computedSql` string. The existing `computed`
   marker/expression and computed type label are also accepted. A table-local `behaviors` entry with
   `kind: "computed-column"`, the exact native `column`, and a nonblank `expression` is equivalent evidence;
-  no column-local copy is required. A prose `definition` alone is not a binding. Repeated expressions must
+  no column-local copy is required. A prose `definition` alone is not a binding. Even without an expression,
+  an explicitly named table must match the owner and an explicitly named column must be computed. Repeated expressions must
   agree after trimming surrounding whitespace, and an explicit `computed: false` contradicts a computed column.
   Recognizing an expression does not bypass type/nullability checks or independently validate its SQL semantics.
 

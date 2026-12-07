@@ -113,13 +113,16 @@ function normalizeType(value, column, label) {
 function computedBehaviorExpressions(table, expected, resolve) {
     const expressions = new Map();
     for (const { kind, column, expression, table: owner } of table.behaviors ?? []) {
-        if (kind !== 'computed-column' || column === undefined || expression === undefined) continue;
+        if (kind !== 'computed-column') continue;
+        if (owner !== undefined)
+            assert.equal(resolve(owner), table, `${identity(table)}: computed behavior table mismatch`);
+        if (column === undefined) continue;
         const label = `${identity(table)}.${column}`;
-        if (owner !== undefined) assert.equal(resolve(owner), table, `${label}: computed behavior table mismatch`);
         assert.ok(
             expected.columns.some((entry) => entry.name === column && entry.computed),
             `${label}: unexpected computed column`,
         );
+        if (expression === undefined) continue;
         assert.ok(
             typeof expression === 'string' && expression.trim(),
             `${label}: computed behavior requires an expression`,

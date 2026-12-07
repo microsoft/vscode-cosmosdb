@@ -503,7 +503,9 @@ Keep historical completion separate from readiness to start a new migration iter
 
 ### Checkpoint Writes
 
-`resolveDdlParsingChoice(project, { mode, requestedMethod, rememberedMethod })` does not read the notebook.
+`resolveDdlParsingChoice(project, { mode, requestedMethod, rememberedMethod, reopen })` neither reads the notebook nor
+changes the checkpoint. Pass `reopen: true` only when the engineer explicitly reopens the choice: the current request
+still wins, otherwise use the normal memory, confirmation and default rules instead of reusing the saved method.
 Pass `rememberedMethod` only after matching an engineer's answer to the current decision. If confirmation is needed,
 the result has `needsConfirmation: true` and may include `rememberedMethod` as context, not a selected method.
 

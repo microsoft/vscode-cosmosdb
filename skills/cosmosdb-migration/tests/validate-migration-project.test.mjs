@@ -311,6 +311,31 @@ test('an engineer-chosen parser from memory is not an unattended installation fa
         /Remembered DDL parsing method/u);
 });
 
+test('reopening a settled parser choice resolves the open question without changing the checkpoint', () => {
+    const project = compatibleProject();
+    project.phases.discovery.ddlParsing = { method: 'sqlglot', decisionSource: 'interactive' };
+    const before = structuredClone(project);
+    const options = { reopen: true, rememberedMethod: 'model' };
+    assert.deepEqual(resolveDdlParsingChoice(project, options), { needsConfirmation: true, rememberedMethod: 'model' });
+    assert.deepEqual(resolveDdlParsingChoice(project, { ...options, mode: 'autonomous' }),
+        { method: 'model', decisionSource: 'explicit' });
+    assert.deepEqual(resolveDdlParsingChoice(project, { ...options, requestedMethod: 'sqlglot' }),
+        { method: 'sqlglot', decisionSource: 'explicit' });
+    assert.deepEqual(project, before);
+    assert.deepEqual(resolveDdlParsingChoice(project, { rememberedMethod: 'model' }), before.phases.discovery.ddlParsing);
+});
+
+test('reopening a parser fallback without memory uses the normal mode default', () => {
+    const project = compatibleProject();
+    const saved = { method: 'model', decisionSource: 'unattended-default', fallbackFrom: 'sqlglot', fallbackReason: 'unavailable' };
+    project.phases.discovery.ddlParsing = saved;
+    assert.deepEqual(resolveDdlParsingChoice(project, { reopen: true }), { needsConfirmation: true });
+    assert.deepEqual(resolveDdlParsingChoice(project, { reopen: true, mode: 'autonomous' }),
+        { method: 'sqlglot', decisionSource: 'unattended-default' });
+    assert.deepEqual(resolveDdlParsingChoice(project), saved);
+    assert.throws(() => resolveDdlParsingChoice(project, { reopen: 'false' }), /reopen must be a boolean/u);
+});
+
 test('falls back for unsupported dialects while keeping explicit SQLGlot availability strict', () => {
     const unattended = { method: 'sqlglot', decisionSource: 'unattended-default' };
     const unavailable = resolveDdlParsingFallback(unattended, { reason: 'unavailable' });

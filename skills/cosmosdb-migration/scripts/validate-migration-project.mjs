@@ -29,8 +29,9 @@ function ddlParsingChoiceError(choice) {
     }
 }
 
-export function resolveDdlParsingChoice(project, { mode = 'interactive', requestedMethod, rememberedMethod } = {}) {
+export function resolveDdlParsingChoice(project, { mode = 'interactive', requestedMethod, rememberedMethod, reopen = false } = {}) {
     if (!['interactive', 'autonomous'].includes(mode)) throw new Error('Unknown execution mode');
+    if (typeof reopen !== 'boolean') throw new Error('reopen must be a boolean');
     if (requestedMethod !== undefined) {
         if (!DDL_METHODS.has(requestedMethod)) throw new Error('DDL parsing method must be sqlglot or model');
         return { method: requestedMethod, decisionSource: 'explicit' };
@@ -39,8 +40,10 @@ export function resolveDdlParsingChoice(project, { mode = 'interactive', request
     if (saved !== undefined) {
         const error = ddlParsingChoiceError(saved);
         if (error) throw new Error(error);
-        if (saved.decisionSource !== 'unattended-default' || saved.method === 'model') return { ...saved };
-        if (mode === 'autonomous' && rememberedMethod === undefined) return { ...saved };
+        if (!reopen) {
+            if (saved.decisionSource !== 'unattended-default' || saved.method === 'model') return { ...saved };
+            if (mode === 'autonomous' && rememberedMethod === undefined) return { ...saved };
+        }
     }
     if (rememberedMethod !== undefined) {
         if (!DDL_METHODS.has(rememberedMethod)) throw new Error('Remembered DDL parsing method must be sqlglot or model');

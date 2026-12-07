@@ -201,7 +201,7 @@ async function readLogs(
     }
     if (failure?.statusCode === 401) return 'overviewAuthentication';
     if (failure?.reason === 'rbac') return 'overviewDenied';
-    if (failure?.reason === 'logAnalyticsDisabled') return 'overviewLogsMissing';
+    if (failure?.kind === 'missingTable') return 'overviewLogsMissing';
     return 'overviewUnavailable';
 }
 

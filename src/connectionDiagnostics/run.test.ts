@@ -950,6 +950,27 @@ describe('diagnosing a NoSQL connection', () => {
         );
     });
 
+    it('does not report an unresolved table inside a partial log result as missing', async () => {
+        io.get.mockResolvedValue({ documentEndpoint: 'https://example.test/', disableLocalAuth: true });
+        io.queryResource.mockResolvedValue({
+            status: 'PartialFailure',
+            partialError: {
+                code: 'PartialError',
+                details: [{ code: 'SemanticError', message: 'Failed to resolve table CDBDataPlaneRequests5M' }],
+            },
+            partialTables: [{ columnDescriptors: [{ name: 'n', type: 'long' }], rows: [[1]] }],
+        });
+
+        const state = (await diagnose(cloud)).at(-1)!;
+
+        expect(state.checks.find(({ step }) => step === 'requestLogs')).toMatchObject({
+            finding: 'overviewUnavailable',
+        });
+        expect(io.queryResource.mock.calls.some(([, query]) => String(query).startsWith('CDBDataPlaneRequests '))).toBe(
+            false,
+        );
+    });
+
     it('reports the duration of each Overview read, even when a different read times out', async () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
         try {

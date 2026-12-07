@@ -280,6 +280,7 @@ function validatePlan(markdown, manifest, { workspace, project, modelContent, sd
 
     const validation = Array.isArray(manifest.validation) ? manifest.validation : [];
     const accountedChecks = new Set();
+    const resumingMigration = unfinished && manifest.mode === 'migrate';
     for (const [index, result] of validation.entries()) {
         const resultPath = `$.manifest.validation[${index}]`;
         const errorCount = errors.length;
@@ -294,10 +295,13 @@ function validatePlan(markdown, manifest, { workspace, project, modelContent, sd
         if (!nonEmptyString(result.coverage)) {
             addError(errors, `${resultPath}.coverage`, 'must describe the validation scope and coverage');
         }
-        if (result.status === 'passed') {
+        if (result.status === 'passed' || (resumingMigration && result.status === 'failed')) {
             if (!nonEmptyString(result.command)) addError(errors, `${resultPath}.command`, 'must be a non-empty string');
-            if (result.exitCode !== 0) addError(errors, `${resultPath}.exitCode`, 'must equal 0 when status is passed');
-            if (result.reason !== undefined) addError(errors, `${resultPath}.reason`, 'must be omitted when status is passed');
+            if (result.status === 'passed' && result.exitCode !== 0) addError(errors, `${resultPath}.exitCode`, 'must equal 0 when status is passed');
+            if (result.status === 'failed' && (!Number.isSafeInteger(result.exitCode) || result.exitCode === 0)) {
+                addError(errors, `${resultPath}.exitCode`, 'must be a nonzero integer when status is failed');
+            }
+            if (result.reason !== undefined) addError(errors, `${resultPath}.reason`, `must be omitted when status is ${result.status}`);
         } else if (result.status === 'not-applicable') {
             if (result.command !== undefined) addError(errors, `${resultPath}.command`, 'must be omitted when no check applies');
             if (!nonEmptyString(result.reason)) {
@@ -307,9 +311,9 @@ function validatePlan(markdown, manifest, { workspace, project, modelContent, sd
                 addError(errors, `${resultPath}.exitCode`, 'must be omitted when status is not-applicable');
             }
         } else {
-            addError(errors, `${resultPath}.status`, 'must be passed or not-applicable');
+            addError(errors, `${resultPath}.status`, resumingMigration ? 'must be passed, failed or not-applicable' : 'must be passed or not-applicable');
         }
-        if (errors.length === errorCount) {
+        if (errors.length === errorCount && result.status !== 'failed') {
             for (const check of result.checks) accountedChecks.add(check);
         }
     }
@@ -368,6 +372,7 @@ Paths resolve from the current working directory, not from --workspace.
     <summary.md>       Required plan Markdown, positional (not --summary).
 
 Outputs JSON {valid, errors}. Exit: 0 when valid; 1 for invalid or missing evidence/arguments.
+On a valid resume, outstandingChecks lists manifest paths to failed checks requiring correction and rerun, if any.
 Checks declared coverage and result consistency, not command names, execution, or test quality.
 `)) return 0;
     try {
@@ -406,8 +411,12 @@ Checks declared coverage and result consistency, not command names, execution, o
             sdkReport,
             sdkReportContent,
         });
-        process.stdout.write(`${JSON.stringify({ valid: errors.length === 0, errors }, null, 2)}\n`);
-        return errors.length === 0 ? 0 : 1;
+        const valid = errors.length === 0;
+        const outstandingChecks = beforeExecution && valid
+            ? manifest.validation.flatMap((result, index) => result.status === 'failed' ? [`$.manifest.validation[${index}]`] : [])
+            : [];
+        process.stdout.write(`${JSON.stringify({ valid, errors, ...(outstandingChecks.length ? { outstandingChecks } : {}) }, null, 2)}\n`);
+        return valid ? 0 : 1;
     } catch (error) {
         process.stderr.write(`${error.message}\n`);
         return 1;

@@ -178,18 +178,48 @@ test('pre-execution can resume an unfinished iteration without accepting it as c
             '--sdk-report', 'discovery.json', '--manifest', 'code-migration-manifest.json', 'code-migration-plan.md', ...flags],
         { cwd: root, encoding: 'utf8' });
         assert.equal(run.stderr, '');
-        const { valid, errors } = JSON.parse(run.stdout);
-        assert.equal(run.status, valid ? 0 : 1, run.stderr);
-        return errors.map(error => error.path);
+        const report = JSON.parse(run.stdout);
+        assert.equal(run.status, report.valid ? 0 : 1, run.stderr);
+        return report;
     }
 
-    assert.deepEqual(check('--before-execution'), []);
-    const completionErrors = check();
+    assert.deepEqual(check('--before-execution'), { valid: true, errors: [] });
+    record.validation.push(passedCheck('./build', { checks: ['build'] }),
+        passedCheck('./test-orders', { checks: ['behavior'], status: 'failed', exitCode: 1 }));
+    fs.writeFileSync(path.join(root, 'code-migration-manifest.json'), JSON.stringify(record));
+    assert.deepEqual(check('--before-execution'), { valid: true, errors: [], outstandingChecks: ['$.manifest.validation[1]'] });
+    const completionErrors = check().errors.map(error => error.path);
+    assert(completionErrors.includes('$.manifest.validation[1].status'));
     for (const field of ['$.project.phases.codeMigration.completedAt', '$.manifest.outputFiles', '$.manifest.validation']) {
         assert(completionErrors.includes(field));
     }
     fs.writeFileSync(model, `${MODEL_CONTENT}\n`);
-    assert.deepEqual(check('--before-execution'), ['$.manifest.modelSha256']);
+    assert.deepEqual(check('--before-execution').errors.map(error => error.path), ['$.manifest.modelSha256']);
+});
+
+test('only an in-progress migration can resume after a well-formed failed command', () => {
+    const record = manifest('migrate');
+    const migrationProject = project('start');
+    const context = { ...options(process.cwd(), migrationProject), beforeExecution: true };
+    const failed = passedCheck('./test-orders', { status: 'failed', exitCode: 2 });
+    const check = () => validateCodeMigrationPlan(markdown(record), record, context);
+
+    record.validation = [failed];
+    assert(check().some(error => error.path === '$.manifest.validation[0].status'));
+    migrationProject.phases.codeMigration.status = 'in-progress';
+    assert.deepEqual(check(), []);
+    assert(validateCodeMigrationRecord(markdown(record), record, context).some(error => error.path === '$.manifest.validation[0].status'));
+    record.mode = 'plan';
+    assert(check().some(error => error.path === '$.manifest.validation[0].status'));
+    record.mode = 'migrate';
+    record.blockingSteps = ['SDK-001: Obtain test-environment approval.'];
+    assert(check().some(error => error.path === '$.manifest.blockingSteps'));
+    record.blockingSteps = [];
+    for (const [field, value] of [['command', ''], ['exitCode', 0], ['exitCode', undefined], ['exitCode', '1'],
+        ['exitCode', 1.5], ['checks', []], ['coverage', ''], ['reason', 'not applicable']]) {
+        record.validation = [{ ...failed, [field]: value }];
+        assert.deepEqual(check().map(error => error.path), [`$.manifest.validation[0].${field}`]);
+    }
 });
 
 test('pre-execution still rejects invalid SDK evidence, unsupported languages and recorded migration blockers', () => {

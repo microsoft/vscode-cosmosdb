@@ -186,6 +186,7 @@ type LogFailure = NonNullable<LogsSourceStatus['failures']>[number];
 interface LogicalStorageRead {
     forScope: (databaseId: string, containerId: string) => LogicalStorageEvidence;
     failure?: LogFailure;
+    blockedByClient?: true;
 }
 
 function addMetricFailure(
@@ -233,7 +234,6 @@ async function collectLogicalStorage(
     now: number,
     logs: LogsQueryExecutor | undefined,
     onDiagnostic?: LogsDiagnosticReporter,
-    clientFailure?: Pick<LogFailure, 'kind' | 'reason'>,
 ): Promise<LogicalStorageRead> {
     if (enabled === undefined) {
         return { forScope: () => ({ state: 'unknown' }) };
@@ -244,10 +244,7 @@ async function collectLogicalStorage(
     if (!logs) {
         return {
             forScope: () => ({ state: 'unavailable' }),
-            failure: {
-                operation: 'logicalStorage',
-                ...(clientFailure ?? { kind: 'clientUnavailable', reason: 'noData' }),
-            },
+            blockedByClient: true,
         };
     }
     try {
@@ -798,14 +795,7 @@ export async function collectDerivedAdvisories(
         );
     const logicalStorage = dedicatedTargets.length
         ? logExports?.then(({ value }) =>
-              collectLogicalStorage(
-                  value?.logicalStorage,
-                  accountId,
-                  now,
-                  logsClient,
-                  params.onLogsDiagnostic,
-                  params.logsClientFailure,
-              ),
+              collectLogicalStorage(value?.logicalStorage, accountId, now, logsClient, params.onLogsDiagnostic),
           )
         : undefined;
     const partitionSignals = await mapInBatches(offerTargets, async (row) => {
@@ -1300,6 +1290,7 @@ export async function collectDerivedAdvisories(
         detectorCoverage: completeDetectorCoverage(detectorCoverage, {
             metricSource: { available: metricCoverageFailures.length === 0, failures: metricCoverageFailures },
             logSource: logs.logSource,
+            logicalStorageBlockedByClient: logical?.blockedByClient,
             targetCounts,
             uncertainTargetRules: [
                 ...incompletePartitionCoverage,

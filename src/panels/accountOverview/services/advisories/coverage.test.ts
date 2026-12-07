@@ -1184,11 +1184,14 @@ describe('detector dependency coverage', () => {
                 expect(onLogsDiagnostic.mock.calls.map(([failure]) => failure.reason)).toEqual(
                     state === 'clientDenied' ? [] : reasons,
                 );
+                const failures = result.logSource.failures ?? [];
+
+                expect(failures.filter(({ operation }) => operation === 'client').map(({ reason }) => reason)).toEqual(
+                    state === 'clientDenied' ? reasons : [],
+                );
                 expect(
-                    result.logSource.failures
-                        ?.filter(({ operation }) => operation === 'logicalStorage')
-                        .map(({ reason }) => reason) ?? [],
-                ).toEqual(reasons);
+                    failures.filter(({ operation }) => operation === 'logicalStorage').map(({ reason }) => reason),
+                ).toEqual(state === 'clientDenied' ? [] : reasons);
                 expect(result.observations?.find(({ rule }) => rule === 'StorageSkewRisk')?.description ?? '').toMatch(
                     reasons.length ? /unavailable/i : state === 'empty' ? /No usable logical-key samples/i : /^$/,
                 );

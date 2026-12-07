@@ -30,6 +30,7 @@ import { storageSkewRiskDetector } from '../detectors/StorageSkewRiskDetector';
 import { throttlingByOperationDetector } from '../detectors/ThrottlingByOperationDetector';
 import { uncontrolledIngestionDetector } from '../detectors/UncontrolledIngestionDetector';
 import { underProvisioningDetector } from '../detectors/UnderProvisioningDetector';
+import { fanoutSuccess } from '../fetchers/fanoutLogFixture';
 import {
     fetchCrossPartitionShapes,
     fetchSharedThroughputTraffic,
@@ -82,16 +83,21 @@ async function evaluateLogs(world: World, detector: string): Promise<void> {
             if (world.logFailure) {
                 throw Object.assign(new Error('Synthetic log acquisition failure.'), { statusCode: 403 });
             }
+            if (detector === 'DX-002' || detector === 'DX-007') {
+                const shapes = world.emptyLogs ? [] : (world.queries?.shapes ?? []);
+
+                return fanoutSuccess(
+                    shapes.map(({ text, executions, avgFanout, maxFanout }) => [
+                        text,
+                        executions,
+                        avgFanout,
+                        maxFanout,
+                    ]),
+                );
+            }
             let rows: Record<string, number | string>[] = [];
             if (!world.emptyLogs) {
-                if (detector === 'DX-002' || detector === 'DX-007') {
-                    rows = (world.queries?.shapes ?? []).map((shape) => ({
-                        QueryText: shape.text,
-                        executions: shape.executions,
-                        avgFanout: shape.avgFanout,
-                        maxFanout: shape.maxFanout,
-                    }));
-                } else if (detector === 'DX-003') {
+                if (detector === 'DX-003') {
                     rows = (world.shared?.collections ?? []).map((collection) => ({
                         CollectionName: collection.containerId,
                         requests: collection.requests,
@@ -110,10 +116,7 @@ async function evaluateLogs(world: World, detector: string): Promise<void> {
                     ];
                 }
             }
-            const columns =
-                detector === 'DX-002' || detector === 'DX-007'
-                    ? ['QueryText', 'executions', 'avgFanout', 'maxFanout']
-                    : Object.keys(rows[0] ?? {});
+            const columns = Object.keys(rows[0] ?? {});
             return {
                 status: LogsQueryResultStatus.Success,
                 tables: [

@@ -23,6 +23,8 @@ const REQUIRED_LOG_OPERATIONS: Partial<Record<DerivedAdvisoryRule, readonly Logs
 interface DetectorAvailability {
     metricSource: MetricSourceStatus;
     logSource: LogsSourceStatus;
+    /** A verified logical-storage export could not be queried because no Logs client was acquired. */
+    logicalStorageBlockedByClient?: true;
     /** Absent when inventory failed; zero is meaningful only when the target set is known. */
     targetCounts?: Partial<Record<DerivedAdvisoryRule, number>>;
     uncertainTargetRules?: readonly DerivedAdvisoryRule[];
@@ -31,12 +33,21 @@ interface DetectorAvailability {
 /** Combines actual evaluations with unavailable dependencies without inferring counts of missing resources. Pure. */
 export function completeDetectorCoverage(
     coverage: readonly DetectorCoverage[],
-    { metricSource, logSource, targetCounts, uncertainTargetRules }: DetectorAvailability,
+    {
+        metricSource,
+        logSource,
+        logicalStorageBlockedByClient,
+        targetCounts,
+        uncertainTargetRules,
+    }: DetectorAvailability,
 ): DetectorCoverage[] {
     return coverage.map((entry): DetectorCoverage => {
         const inputCount = entry.evaluatedCount + entry.notApplicableCount + entry.insufficientDataCount;
         const targetCount = targetCounts?.[entry.rule];
-        const operations = REQUIRED_LOG_OPERATIONS[entry.rule];
+        const operations: readonly LogsOperation[] | undefined =
+            entry.rule === 'StorageSkewRisk' && logicalStorageBlockedByClient
+                ? ['logicalStorage', 'client']
+                : REQUIRED_LOG_OPERATIONS[entry.rule];
         const sharedPoolRule = entry.rule === 'SharedThroughputStarvation';
         const allPoolsInapplicable =
             sharedPoolRule && entry.status === 'notApplicable' && targetCount === entry.notApplicableCount;

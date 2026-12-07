@@ -7,6 +7,7 @@ import { LogsQueryResultStatus, type LogsQueryResult, type LogsTable } from '@az
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ADVISORY_THRESHOLDS } from '../core/thresholds';
 import { sharedThroughputStarvationDetector } from '../detectors/SharedThroughputStarvationDetector';
+import { fanoutSuccess } from './fanoutLogFixture';
 import {
     fetchConsistencyReadRu,
     fetchCrossPartitionShapes,
@@ -498,10 +499,7 @@ describe('optional logical-query RU enrichment', () => {
         return {
             queryResource: vi.fn<LogsQueryExecutor['queryResource']>(async (_id, query) => {
                 if (!query.includes('totalQueryRu')) {
-                    return success(
-                        ['QueryText', 'executions', 'avgFanout', 'maxFanout'],
-                        [['{"query":"SELECT  p1"}', 100, 4, 4]],
-                    );
+                    return fanoutSuccess([['{"query":"SELECT  p1"}', 100, 4, 4]]);
                 }
                 if (chargeResult instanceof Error) {
                     throw chargeResult;
@@ -570,10 +568,7 @@ describe('optional logical-query RU enrichment', () => {
                           ['incomplete', 100, 99, 1234],
                       ],
                   )
-                : success(
-                      ['QueryText', 'executions', 'avgFanout', 'maxFanout'],
-                      ['complete', 'incomplete', 'missing'].map((text) => [text, 100, 4, 4]),
-                  ),
+                : fanoutSuccess(['complete', 'incomplete', 'missing'].map((text) => [text, 100, 4, 4])),
         );
         const result = await fetchCrossPartitionShapes({ queryResource }, RESOURCE, 'db', 'items', SPAN, report, true);
         expect(result.shapes).toEqual([
@@ -591,9 +586,7 @@ describe('optional logical-query RU enrichment', () => {
         'does not report missing charges without observed executions (enrichment=%s)',
         async (include) => {
             const report = vi.fn();
-            const queryResource = vi
-                .fn<LogsQueryExecutor['queryResource']>()
-                .mockResolvedValue(success(['QueryText', 'executions', 'avgFanout', 'maxFanout']));
+            const queryResource = vi.fn<LogsQueryExecutor['queryResource']>().mockResolvedValue(fanoutSuccess([]));
             const result = await fetchCrossPartitionShapes(
                 { queryResource },
                 RESOURCE,
@@ -634,7 +627,7 @@ describe('optional logical-query RU enrichment', () => {
             ];
             const queryResource = vi.fn<LogsQueryExecutor['queryResource']>(async (_resourceId, query) => {
                 if (!query.includes('totalQueryRu')) {
-                    return success(['QueryText', 'executions', 'avgFanout', 'maxFanout'], [['SELECT p1', 1, 4, 4]]);
+                    return fanoutSuccess([['SELECT p1', 1, 4, 4]]);
                 }
                 const left = query.split('| join kind=leftouter')[0];
                 const retained = left.includes('isnotempty(ActivityId)')

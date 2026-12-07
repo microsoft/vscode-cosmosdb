@@ -269,8 +269,9 @@ When physical partition count is available but container storage is not, Account
 judging merge benefit or eligibility. Continuous backup blocks partition merge and cannot be reverted to periodic backup.
 Uneven physical-partition sizes are reported without a severity or a re-key recommendation. If resource-specific
 PartitionKeyStatistics export is configured, a recent logical key sample of at least 18 GiB merits High-priority review
-against the default 20 GiB limit. If that query fails, the report still shows available physical-partition evidence and
-reports the failed logical-key check as incomplete. The report never displays key values or enables logging.
+against the default 20 GiB limit. If the query fails or the Log Analytics client cannot be acquired, the report still shows
+available physical-partition evidence and reports the logical-key check as incomplete. The report never displays key values
+or enables logging.
 Non-throttling errors are shown by status within each completed UTC hour. Only HTTP 5xx responses contribute to
 the severity, and traffic in another hour cannot raise or lower it. If the total number of attempts is not verified,
 the report shows the measured counts without percentages or a severity. These are server responses, not failed user requests.

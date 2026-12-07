@@ -472,13 +472,23 @@ export async function fetchCrossPartitionShapes(
                         !validNumber(row.avgFanout) ||
                         !validNumber(row.maxFanout, true) ||
                         row.avgFanout > row.maxFanout ||
-                        (row.invalidVisits !== undefined && row.invalidVisits !== 0),
+                        row.invalidVisits !== 0,
                 )
             ) {
                 throw new Error('Query fan-out read returned invalid execution evidence.');
             }
         },
-        ['QueryText', 'executions', 'avgFanout', 'maxFanout'],
+        [
+            'QueryText',
+            'executions',
+            'avgFanout',
+            'maxFanout',
+            'fanoutExecutions',
+            'firstFanoutStart',
+            'lastFanoutStart',
+            'fanoutStartHours',
+            'invalidVisits',
+        ],
     );
     const shapes: QueryShapeInput[] = rows
         .filter((r) => str(r.QueryText).length > 0)

@@ -13,14 +13,14 @@
  * - `createDataPlaneTransport` over a host-owned Cosmos DB client (keyspace create, deletes and reads on non-ARM
  *   sessions). Add Table uses the host's `CassandraProxyTransport` when supplied, ARM otherwise.
  */
-export * from "./core/index.js";
-export * from "./hooks/index.js";
-export * from "./ui/index.js";
-export { createDataPlaneTransport } from "../shared/data-plane/index.js";
+export * from './core/index.js';
+export * from './hooks/index.js';
+export * from './ui/index.js';
+export { createDataPlaneTransport } from '../shared/data-plane/index.js';
 export type {
-  CosmosClientLike,
-  CosmosQueryIteratorLike,
-  CosmosRequestOptionsLike,
-  CosmosResourceLike,
-  DataPlaneTransportSource,
-} from "../shared/data-plane/index.js";
+    CosmosClientLike,
+    CosmosQueryIteratorLike,
+    CosmosRequestOptionsLike,
+    CosmosResourceLike,
+    DataPlaneTransportSource,
+} from '../shared/data-plane/index.js';

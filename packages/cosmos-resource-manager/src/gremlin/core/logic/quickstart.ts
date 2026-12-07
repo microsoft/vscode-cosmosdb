@@ -9,8 +9,8 @@
  * check rather than renamed.
  */
 export const QuickstartDefaults = {
-  databaseId: "SampleDB",
-  graphId: "Persons",
-  partitionKey: "/name",
-  manualThroughput: 400,
+    databaseId: 'SampleDB',
+    graphId: 'Persons',
+    partitionKey: '/name',
+    manualThroughput: 400,
 } as const;

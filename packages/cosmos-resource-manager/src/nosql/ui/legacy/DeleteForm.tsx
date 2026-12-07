@@ -3,13 +3,13 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import * as React from "react";
-import { DELETE_CONTAINER_FORM_IDS, DELETE_DATABASE_FORM_IDS } from "../../../shared/ui/forms/DeleteForm.js";
+import * as React from 'react';
+import { DELETE_CONTAINER_FORM_IDS, DELETE_DATABASE_FORM_IDS } from '../../../shared/ui/forms/DeleteForm.js';
 import {
-  LegacyDeleteFormBase,
-  type LegacyDeleteContainerFormProps,
-  type LegacyDeleteDatabaseFormProps,
-} from "../../../shared/ui/legacy/DeleteForm.js";
+    LegacyDeleteFormBase,
+    type LegacyDeleteContainerFormProps,
+    type LegacyDeleteDatabaseFormProps,
+} from '../../../shared/ui/legacy/DeleteForm.js';
 
 export type { LegacyDeleteContainerFormProps, LegacyDeleteDatabaseFormProps };
 
@@ -19,17 +19,17 @@ export type { LegacyDeleteContainerFormProps, LegacyDeleteDatabaseFormProps };
  * database picker is shown first.
  */
 export const LegacyDeleteDatabaseForm: React.FunctionComponent<LegacyDeleteDatabaseFormProps> = ({
-  controller,
-  onCancel,
-  styles,
+    controller,
+    onCancel,
+    styles,
 }: LegacyDeleteDatabaseFormProps) => (
-  <LegacyDeleteFormBase
-    controller={controller}
-    onCancel={onCancel}
-    styles={styles}
-    component="legacyDeleteDatabaseForm"
-    ids={DELETE_DATABASE_FORM_IDS}
-  />
+    <LegacyDeleteFormBase
+        controller={controller}
+        onCancel={onCancel}
+        styles={styles}
+        component="legacyDeleteDatabaseForm"
+        ids={DELETE_DATABASE_FORM_IDS}
+    />
 );
 
 /**
@@ -37,15 +37,15 @@ export const LegacyDeleteDatabaseForm: React.FunctionComponent<LegacyDeleteDatab
  * `useDeleteContainer`.
  */
 export const LegacyDeleteContainerForm: React.FunctionComponent<LegacyDeleteContainerFormProps> = ({
-  controller,
-  onCancel,
-  styles,
+    controller,
+    onCancel,
+    styles,
 }: LegacyDeleteContainerFormProps) => (
-  <LegacyDeleteFormBase
-    controller={controller}
-    onCancel={onCancel}
-    styles={styles}
-    component="legacyDeleteContainerForm"
-    ids={DELETE_CONTAINER_FORM_IDS}
-  />
+    <LegacyDeleteFormBase
+        controller={controller}
+        onCancel={onCancel}
+        styles={styles}
+        component="legacyDeleteContainerForm"
+        ids={DELETE_CONTAINER_FORM_IDS}
+    />
 );

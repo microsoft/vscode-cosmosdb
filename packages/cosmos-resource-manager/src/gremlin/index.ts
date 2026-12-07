@@ -13,14 +13,14 @@
  * - `createDataPlaneTransport` over a host-owned Cosmos DB client (every operation on non-ARM sessions). There is no
  *   proxy, and the package never opens the Gremlin websocket.
  */
-export * from "./core/index.js";
-export * from "./hooks/index.js";
-export * from "./ui/index.js";
-export { createDataPlaneTransport } from "../shared/data-plane/index.js";
+export * from './core/index.js';
+export * from './hooks/index.js';
+export * from './ui/index.js';
+export { createDataPlaneTransport } from '../shared/data-plane/index.js';
 export type {
-  CosmosClientLike,
-  CosmosQueryIteratorLike,
-  CosmosRequestOptionsLike,
-  CosmosResourceLike,
-  DataPlaneTransportSource,
-} from "../shared/data-plane/index.js";
+    CosmosClientLike,
+    CosmosQueryIteratorLike,
+    CosmosRequestOptionsLike,
+    CosmosResourceLike,
+    DataPlaneTransportSource,
+} from '../shared/data-plane/index.js';

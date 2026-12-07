@@ -41,7 +41,7 @@ export function completeDetectorCoverage(
             sharedPoolRule && entry.status === 'notApplicable' && targetCount === entry.notApplicableCount;
         const missingRequestInputs =
             (entry.rule === 'UncontrolledIngestion' || sharedPoolRule) &&
-            (inputCount === 0 || (sharedPoolRule && targetCount !== undefined && targetCount > inputCount));
+            (inputCount === 0 || (sharedPoolRule && inputCount === entry.notApplicableCount));
         const metricReasons = metricSource.failures
             .filter((failure) => failure.rule === entry.rule && !CONFIGURATION_ONLY_RULES.includes(entry.rule))
             .map((failure) => failure.reason);

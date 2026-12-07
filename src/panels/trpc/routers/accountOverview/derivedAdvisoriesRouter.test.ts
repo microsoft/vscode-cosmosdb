@@ -132,6 +132,21 @@ describe('account advisory acquisition', () => {
         expect(ext.outputChannel.warn).not.toHaveBeenCalled();
     });
 
+    it('passes the previously read Free Tier setting to advisory collection', async () => {
+        vi.mocked(collectDerivedAdvisories).mockResolvedValueOnce({
+            advisories: [],
+            logSource: { available: true },
+            detectorCoverage: [],
+            metricSource: { available: true, failures: [] },
+        });
+
+        await getDerivedAdvisoriesForAccount(metadata({ enableFreeTier: true }));
+
+        expect(collectDerivedAdvisories).toHaveBeenCalledWith(
+            expect.objectContaining({ accountSnapshot: expect.objectContaining({ enableFreeTier: true }) }),
+        );
+    });
+
     it.each([
         [true, { type: 'Periodic' }, 'blocked'],
         [false, { type: 'Periodic' }, 'requiresValidation'],

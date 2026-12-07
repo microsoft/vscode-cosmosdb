@@ -174,32 +174,44 @@ function params(overrides: Partial<Parameters<typeof collectDerivedAdvisories>[0
 }
 
 describe('collectDerivedAdvisories parity wiring', () => {
-    it.each(['present', 'empty', 'denied'] as const)(
+    it.each(['present', 'empty', 'denied', 'incompleteElsewhere', 'singletonDenied'] as const)(
         'classifies a verified one-member pool when request logs are %s',
         async (state) => {
             const engine = await vi.importActual<typeof EngineModule>('./engine');
             vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
+            const mixed = state === 'singletonDenied';
+            const incompleteElsewhere = state === 'incompleteElsewhere';
+            const hasData = state !== 'empty' && state !== 'denied';
+            const pool = inventoryRow({
+                throughputMode: 'shared',
+                offerLevel: 'database',
+                offerThroughputMode: 'manual',
+                indexingMode: 'none',
+            });
+            const offers = ['private-db', ...(mixed ? ['other'] : [])].map((databaseId) => ({
+                databaseId,
+                throughputMode: 'shared' as const,
+                offerLevel: 'database' as const,
+                offerThroughputMode: 'manual' as const,
+                throughputRU: 1000,
+                resourceCreatedAt: '2020-01-01T00:00:00.000Z',
+            }));
             vi.mocked(getSqlInventoryDetails).mockResolvedValue({
                 rows: [
-                    inventoryRow({
-                        throughputMode: 'shared',
-                        offerLevel: 'database',
-                        offerThroughputMode: 'manual',
-                        indexingMode: 'none',
-                    }),
+                    pool,
+                    ...(mixed
+                        ? [
+                              { ...pool, databaseId: 'other', containerId: 'one' },
+                              { ...pool, databaseId: 'other', containerId: 'two' },
+                          ]
+                        : []),
+                    ...(incompleteElsewhere
+                        ? [inventoryRow({ databaseId: 'other', throughputRU: undefined, indexingMode: 'none' })]
+                        : []),
                 ],
-                offers: [
-                    {
-                        databaseId: 'private-db',
-                        throughputMode: 'shared',
-                        offerLevel: 'database',
-                        offerThroughputMode: 'manual',
-                        throughputRU: 1000,
-                        resourceCreatedAt: '2020-01-01T00:00:00.000Z',
-                    },
-                ],
+                offers,
                 databases: [],
-                throughputInventoryComplete: true,
+                throughputInventoryComplete: !incompleteElsewhere,
             });
             vi.mocked(selectDataPlaneSource).mockImplementation(async (_client, _resource, _window, report) => {
                 if (state === 'denied') {
@@ -212,42 +224,68 @@ describe('collectDerivedAdvisories parity wiring', () => {
                     });
                     return undefined;
                 }
-                return { source: 'CDBDataPlaneRequests', hasData: state === 'present' };
+                return { source: 'CDBDataPlaneRequests', hasData };
             });
             vi.mocked(probeCdbLogs).mockResolvedValue({ available: true, hasData: false });
-            vi.mocked(fetchSharedTrafficIntervals).mockResolvedValue({
-                databaseId: 'private-db',
-                sharedRu: 1000,
-                collections: [],
-                trafficIntervals: [
-                    {
-                        start: Date.UTC(2026, 0, 1),
-                        complete: true,
-                        collections: [
-                            { containerId: 'private-container', requests: 100, throttledRequests: 4, ruConsumed: 100 },
+            vi.mocked(fetchSharedTrafficIntervals).mockImplementation(
+                async (_client, _resource, databaseId, sharedRu, _window, report) => {
+                    if (mixed && databaseId === pool.databaseId) {
+                        report?.({
+                            operation: 'sharedThroughput',
+                            kind: 'accessDenied',
+                            reason: 'rbac',
+                            codes: [],
+                            messages: [],
+                        });
+                        throw new Error('Simulated log access denial');
+                    }
+                    return {
+                        databaseId,
+                        sharedRu,
+                        collections: [],
+                        trafficIntervals: [
+                            {
+                                start: Date.UTC(2026, 0, 1),
+                                complete: true,
+                                collections: (mixed ? ['one', 'two'] : ['private-container']).map((containerId) => ({
+                                    containerId,
+                                    requests: 200,
+                                    throttledRequests: 4,
+                                    ruConsumed: 100,
+                                })),
+                            },
                         ],
-                    },
-                ],
-            });
+                    };
+                },
+            );
 
             const result = await collectDerivedAdvisories(params());
 
-            expect(fetchSharedTrafficIntervals).toHaveBeenCalledTimes(Number(state === 'present'));
             expect(result.detectorCoverage.find(({ rule }) => rule === 'SharedThroughputStarvation')).toMatchObject({
-                status: 'notApplicable',
+                status: mixed ? 'evaluated' : incompleteElsewhere ? 'partial' : 'notApplicable',
+                evaluatedCount: Number(mixed),
                 notApplicableCount: 1,
                 unavailableReasons: [],
             });
-            expect(result.observations?.some(({ rule }) => rule === 'SharedThroughputStarvation') ?? false).toBe(
-                state === 'present',
+            const observation = result.observations?.find(
+                ({ rule, scope }) => rule === 'SharedThroughputStarvation' && scope === pool.databaseId,
             );
-            expect(result.logSource.available).toBe(state !== 'denied');
+            if (hasData && !mixed) {
+                expect(observation?.description).toContain('4 observed HTTP 429 responses');
+            } else {
+                expect(observation).toBeUndefined();
+            }
+            expect(result.logSource.available).toBe(state !== 'denied' && !mixed);
         },
     );
 
-    it.each([1, 2])(
-        'retains account read denial only if it blocks Serverless eligibility (%i regions)',
-        async (regionCount) => {
+    it.each([
+        [1, false],
+        [2, false],
+        [1, true],
+    ] as const)(
+        'retains account read denial only if it blocks Serverless eligibility (%i regions, Free Tier: %s)',
+        async (regionCount, freeTier) => {
             const engine = await vi.importActual<typeof EngineModule>('./engine');
             vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
             const row = inventoryRow({ indexingMode: 'none' });
@@ -273,12 +311,14 @@ describe('collectDerivedAdvisories parity wiring', () => {
             const result = await collectDerivedAdvisories({
                 ...defaults,
                 accountConfig: { ...defaults.accountConfig, regionCount },
+                accountSnapshot: { enableFreeTier: freeTier },
             });
 
+            const unavailable = regionCount === 1 && !freeTier;
             expect(result.detectorCoverage.find(({ rule }) => rule === 'ServerlessCandidate')).toMatchObject({
-                status: regionCount === 1 ? 'unavailable' : 'notApplicable',
+                status: unavailable ? 'unavailable' : 'notApplicable',
                 evaluatedCount: 0,
-                unavailableReasons: regionCount === 1 ? ['rbac'] : [],
+                unavailableReasons: unavailable ? ['rbac'] : [],
             });
         },
     );

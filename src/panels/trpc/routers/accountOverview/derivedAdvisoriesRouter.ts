@@ -210,6 +210,7 @@ async function collectForAccount(metadata: AdvisoryAccountMetadata): Promise<Der
             accountName: metadata.accountName,
             isServerless: metadata.isServerless,
             advisoryThresholds,
+            accountSnapshot: account,
             accountConfig,
             costContext: {
                 multiRegionWritesEnabled: account.enableMultipleWriteLocations,

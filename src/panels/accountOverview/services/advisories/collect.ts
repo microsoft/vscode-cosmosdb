@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { type CosmosDBManagementClient } from '@azure/arm-cosmosdb';
+import { type CosmosDBManagementClient, type DatabaseAccountGetResults } from '@azure/arm-cosmosdb';
 import { type MonitorClient } from '@azure/arm-monitor';
 import {
     getSqlInventoryDetails,
@@ -144,6 +144,8 @@ export interface CollectDerivedAdvisoriesParams {
     accountName: string;
     isServerless: boolean;
     advisoryThresholds: DerivedAdvisoryThresholds;
+    /** Previously read account state can rule out Serverless, but cannot establish eligibility after a failed refresh. */
+    accountSnapshot?: DatabaseAccountGetResults;
     /** Account-level ARM configuration for the config-only advisories (DX-016 / DX-008). */
     accountConfig?: AccountConfigInput;
     /**
@@ -178,6 +180,7 @@ interface Tier2Logs {
     sharedThroughput: SharedThroughputInput[];
     consistencyReadRu?: ConsistencyReadRuInput;
     logSource: LogsSourceStatus;
+    requiredLogSource?: LogsSourceStatus;
 }
 
 function addMetricFailure(
@@ -460,13 +463,28 @@ export async function collectDerivedAdvisories(
             : undefined;
     const rowsByScope = new Map(rows.map((row) => [scopeOf(row), row]));
     const sharedMembersByDatabase = new Map<string, Set<string>>();
+    const uncertainSharedDatabases = new Set<string>();
+
     for (const row of rows) {
+        if (!row.containerId || row.offerLevel === undefined || row.offerLevel === 'none') {
+            uncertainSharedDatabases.add(row.databaseId);
+        }
         if (row.offerLevel === 'database') {
             const members = sharedMembersByDatabase.get(row.databaseId) ?? new Set<string>();
             members.add(row.containerId);
             sharedMembersByDatabase.set(row.databaseId, members);
         }
     }
+    const verifiedSharedMembers = new Map(
+        offerTargets
+            .filter(
+                (offer) =>
+                    offer.offerLevel === 'database' &&
+                    offer.databaseId &&
+                    !uncertainSharedDatabases.has(offer.databaseId),
+            )
+            .map(({ databaseId }) => [databaseId, [...(sharedMembersByDatabase.get(databaseId) ?? [])]] as const),
+    );
     const sharedContainerIds = (offer: InventoryThroughputOffer): string[] | undefined =>
         offer.offerLevel === 'database' ? [...(sharedMembersByDatabase.get(offer.databaseId) ?? [])] : undefined;
     const offerAgeDays = (offer: InventoryThroughputOffer): number | undefined =>
@@ -1007,13 +1025,27 @@ export async function collectDerivedAdvisories(
             : [];
     });
 
-    const compatibility = serverlessEligibility(
+    let compatibility = serverlessEligibility(
         accountCreation.value,
         accountConfig,
         isServerless,
         offers,
         inventoryTargetsKnown,
     );
+    if (
+        compatibility === 'eligibility_unverified' &&
+        !accountCreation.value &&
+        params.accountSnapshot &&
+        serverlessEligibility(
+            params.accountSnapshot,
+            effectiveAccountConfig,
+            isServerless,
+            offers,
+            inventoryTargetsKnown,
+        ) === 'not_applicable'
+    ) {
+        compatibility = 'not_applicable';
+    }
     let serverlessEconomics: ServerlessEconomics;
     let serverlessCostFailure: ReturnType<typeof classifyCostFailure> | undefined;
     if (compatibility !== 'compatible') {
@@ -1086,23 +1118,22 @@ export async function collectDerivedAdvisories(
         effectiveAccountConfig !== undefined &&
             expensiveConsistencyDetector.evaluate(effectiveAccountConfig) !== undefined,
         params.logsClientFailure,
-        { now, queryHistorySince: logExportResult?.value?.queryHistorySince, inventoryTargetsKnown },
+        { now, queryHistorySince: logExportResult?.value?.queryHistorySince, verifiedSharedMembers },
     );
 
-    if (inventoryTargetsKnown) {
-        const observedDatabases = new Set(logs.sharedThroughput.map(({ databaseId }) => databaseId));
-        for (const offer of offerTargets) {
-            const members = sharedMembersByDatabase.get(offer.databaseId);
-            if (offer.offerLevel === 'database' && members?.size === 1 && !observedDatabases.has(offer.databaseId)) {
-                // Verified membership alone rules out contention; logs only add observations in this case.
-                logs.sharedThroughput.push({
-                    databaseId: offer.databaseId,
-                    sharedRu: offer.throughputRU,
-                    sharedContainerIds: [...members],
-                    collections: [],
-                    trafficIntervals: [],
-                });
-            }
+    const observedDatabases = new Set(logs.sharedThroughput.map(({ databaseId }) => databaseId));
+
+    for (const offer of offerTargets) {
+        const members = verifiedSharedMembers.get(offer.databaseId);
+
+        if (offer.offerLevel === 'database' && members?.length === 1 && !observedDatabases.has(offer.databaseId)) {
+            logs.sharedThroughput.push({
+                databaseId: offer.databaseId,
+                sharedRu: offer.throughputRU,
+                sharedContainerIds: members,
+                collections: [],
+                trafficIntervals: [],
+            });
         }
     }
 
@@ -1232,7 +1263,7 @@ export async function collectDerivedAdvisories(
         metricSource,
         detectorCoverage: completeDetectorCoverage(detectorCoverage, {
             metricSource: { available: metricCoverageFailures.length === 0, failures: metricCoverageFailures },
-            logSource: logs.logSource,
+            logSource: logs.requiredLogSource ?? logs.logSource,
             targetCounts,
             uncertainTargetRules: [
                 ...incompletePartitionCoverage,
@@ -1273,24 +1304,29 @@ export async function collectTier2Logs(
     sharedMembers: readonly { databaseId: string; containerId: string }[] = [],
     includeConsistencyReadRu = false,
     clientFailure?: Pick<LogsDiagnostic, 'kind' | 'reason'>,
-    queryReport?: { now: number; queryHistorySince?: number; inventoryTargetsKnown?: boolean },
+    queryReport?: { now: number; queryHistorySince?: number; verifiedSharedMembers: ReadonlyMap<string, string[]> },
 ): Promise<Tier2Logs> {
     const empty = { crossPartition: [], ingestion: [], sharedThroughput: [] };
-    const failures: NonNullable<LogsSourceStatus['failures']> = [];
-    const report: LogsDiagnosticReporter = (diagnostic: LogsDiagnostic) => {
+    type Failure = NonNullable<LogsSourceStatus['failures']>[number];
+    const failures: Failure[] = [];
+    const requiredFailures: Failure[] = [];
+    const addFailure = (list: Failure[], { operation, kind, reason }: Failure) => {
         if (
-            !failures.some(
-                (failure) =>
-                    failure.operation === diagnostic.operation &&
-                    failure.kind === diagnostic.kind &&
-                    failure.reason === diagnostic.reason,
+            !list.some(
+                (failure) => failure.operation === operation && failure.kind === kind && failure.reason === reason,
             )
         ) {
-            failures.push({ operation: diagnostic.operation, kind: diagnostic.kind, reason: diagnostic.reason });
+            list.push({ operation, kind, reason });
+        }
+    };
+    const report = (diagnostic: LogsDiagnostic, required = true) => {
+        addFailure(failures, diagnostic);
+        if (required) {
+            addFailure(requiredFailures, diagnostic);
         }
         onDiagnostic?.(diagnostic);
     };
-    const coverage = (): LogsSourceStatus => {
+    const coverage = (failures: Failure[]): LogsSourceStatus => {
         if (failures.length === 0) {
             return { available: true };
         }
@@ -1304,7 +1340,7 @@ export async function collectTier2Logs(
     if (!logsClient) {
         if (clientFailure) {
             failures.push({ operation: 'client', ...clientFailure });
-            return { ...empty, logSource: coverage() };
+            return { ...empty, logSource: coverage(failures) };
         }
         report({
             operation: 'client',
@@ -1313,7 +1349,7 @@ export async function collectTier2Logs(
             codes: [],
             messages: ['The Log Analytics query client could not be acquired.'],
         });
-        return { ...empty, logSource: coverage() };
+        return { ...empty, logSource: coverage(failures) };
     }
 
     const now = queryReport?.now ?? Date.now();
@@ -1390,7 +1426,7 @@ export async function collectTier2Logs(
                 databaseId,
                 sharedRu,
                 dataPlaneTimespan,
-                report,
+                (diagnostic) => report(diagnostic, queryReport?.verifiedSharedMembers.get(databaseId)?.length !== 1),
                 dataPlaneSource!,
             ).catch(() => undefined),
         ),
@@ -1408,15 +1444,15 @@ export async function collectTier2Logs(
             .filter((result): result is SharedThroughputInput => result !== undefined)
             .map((result) => ({
                 ...result,
-                sharedContainerIds:
-                    queryReport?.inventoryTargetsKnown === false
-                        ? undefined
-                        : sharedMembers
-                              .filter((member) => member.databaseId === result.databaseId)
-                              .map((member) => member.containerId),
+                sharedContainerIds: queryReport
+                    ? queryReport.verifiedSharedMembers.get(result.databaseId)
+                    : sharedMembers
+                          .filter((member) => member.databaseId === result.databaseId)
+                          .map((member) => member.containerId),
                 observationEnd: now,
             })),
         consistencyReadRu,
-        logSource: coverage(),
+        logSource: coverage(failures),
+        requiredLogSource: coverage(requiredFailures),
     };
 }

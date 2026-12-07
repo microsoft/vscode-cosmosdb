@@ -90,14 +90,6 @@ function isWithinWorkspace(workspace, filePath) {
     return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative));
 }
 
-function isRealPathWithinWorkspace(workspace, filePath) {
-    try {
-        return isWithinWorkspace(fs.realpathSync(workspace), fs.realpathSync(filePath));
-    } catch {
-        return false;
-    }
-}
-
 function isUtcIsoDateTime(value) {
     if (!nonEmptyString(value) || !Number.isFinite(Date.parse(value))) return false;
     return new Date(value).toISOString() === value;
@@ -122,9 +114,18 @@ function resolveOutputPath(workspace, value, jsonPath, errors, checkCurrentFiles
         addError(errors, jsonPath, 'must not target migration checkpoint artifacts');
         return undefined;
     }
-    if (checkCurrentFiles && fs.existsSync(resolved) && !isRealPathWithinWorkspace(workspace, resolved)) {
-        addError(errors, jsonPath, 'must remain inside the workspace after resolving symlinks');
-        return undefined;
+    if (checkCurrentFiles && fs.existsSync(resolved)) {
+        const realWorkspace = fs.realpathSync(workspace);
+        const realOutput = fs.realpathSync(resolved);
+        const checkpoint = path.join(realWorkspace, '.cosmosdb-migration');
+        if (!isWithinWorkspace(realWorkspace, realOutput)) {
+            addError(errors, jsonPath, 'must remain inside the workspace after resolving symlinks');
+            return undefined;
+        }
+        if (fs.existsSync(checkpoint) && isWithinWorkspace(fs.realpathSync(checkpoint), realOutput)) {
+            addError(errors, jsonPath, 'must not target migration checkpoint artifacts after resolving symlinks');
+            return undefined;
+        }
     }
     return resolved;
 }

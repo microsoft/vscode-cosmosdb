@@ -659,6 +659,19 @@ test('rejects output symlinks that escape the workspace', (context) => {
             options(workspace, project('start', [relativePath])),
         );
         assert(errors.some((error) => error.message.includes('after resolving symlinks')));
+        const checkpoint = path.join(workspace, '.cosmosdb-migration');
+        fs.mkdirSync(checkpoint);
+        const evidence = path.join(checkpoint, 'report.txt');
+        fs.renameSync(outsidePath, evidence);
+        fs.unlinkSync(symlinkPath);
+        fs.symlinkSync(evidence, symlinkPath);
+        const current = options(workspace, project('start', [relativePath]));
+        current.project.phases.codeMigration.status = 'in-progress';
+        for (const beforeExecution of [false, true]) {
+            const result = validateCodeMigrationPlan(markdown(migrateManifest), migrateManifest, { ...current, beforeExecution });
+            assert(result.some(error => error.message.includes('checkpoint artifacts after resolving symlinks')));
+        }
+        assert.deepEqual(validateCodeMigrationRecord(markdown(migrateManifest), migrateManifest, current), []);
     } finally {
         fs.rmSync(root, { recursive: true });
     }

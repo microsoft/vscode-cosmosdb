@@ -114,27 +114,33 @@ class StorageImpl implements Storage {
 
         for (const key of keys) {
             const item = ext.context.globalState.get<StorageItem>(key);
-            if (item) {
-                // ensure that the real id is used, same as the one used in the storage
-                item.id = key.substring(storageKeyPrefix.length);
+            if (!item) continue;
 
-                // Read secrets associated with the item
-                const secretKey = `${key}/secrets`;
-                const secretsJson = await ext.secretStorage.get(secretKey);
+            const id = key.substring(storageKeyPrefix.length);
 
-                let secrets: string[] = [];
-                if (secretsJson) {
-                    try {
-                        secrets = JSON.parse(secretsJson) as string[];
-                    } catch {
-                        console.error(l10n.t('Could not parse saved connection secrets.'));
-                        secrets = [];
-                    }
-                }
-
-                item.secrets = secrets;
-                items.push(item);
+            // SecretStorage can trace lookup keys. A legacy emulator already has its connection string in its ID.
+            if (item.properties?.isEmulator === true && /(?:^|;)\s*AccountEndpoint\s*=/i.test(id)) {
+                items.push({ ...item, id, secrets: [id] });
+                continue;
             }
+
+            const secretsJson = await ext.secretStorage.get(`${key}/secrets`);
+            let secrets: string[] = [];
+
+            if (secretsJson) {
+                try {
+                    const parsed: unknown = JSON.parse(secretsJson);
+                    if (!Array.isArray(parsed) || !parsed.every((value) => typeof value === 'string')) {
+                        throw new Error('Invalid saved secrets format');
+                    }
+                    secrets = parsed;
+                } catch {
+                    console.error(l10n.t('Could not parse saved connection secrets.'));
+                }
+            }
+
+            // Memento can return a reference to persisted state; never attach secrets to that object.
+            items.push({ ...item, id, secrets });
         }
 
         return items;

@@ -72,8 +72,8 @@ describe('isCosmosDBRecord', () => {
     });
 
     it('returns false when a mandatory system field is missing', () => {
-        const { _etag, ...withoutEtag } = fullRecord();
-        void _etag;
+        const withoutEtag = fullRecord();
+        delete withoutEtag._etag;
         expect(isCosmosDBRecord(withoutEtag)).toBe(false);
     });
 

@@ -423,8 +423,9 @@ describe('optional financial enrichment', () => {
         expect(await enrich(findings)).toEqual({ available: true, failures: [] });
         expect(send).toHaveBeenCalledOnce();
         expect(
-            findings.map(({ costEstimate, ...original }) => {
-                void costEstimate;
+            findings.map((finding) => {
+                const original = { ...finding };
+                delete original.costEstimate;
                 return original;
             }),
         ).toEqual(before);

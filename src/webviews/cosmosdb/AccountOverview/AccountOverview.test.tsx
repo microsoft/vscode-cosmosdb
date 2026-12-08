@@ -3580,6 +3580,12 @@ describe('tabbed Account Overview', () => {
         initialTarget = 'advisories';
         render(<AccountOverview />, { wrapper: Wrapper });
         await screen.findByRole('tab', { name: 'Advisories' });
+        await waitFor(() =>
+            expect(queries.reportEvent).toHaveBeenCalledWith({
+                eventName: 'tabViewed',
+                properties: { tab: 'advisories', trigger: 'initial' },
+            }),
+        );
         navigate('overview', 1);
         navigate('overview', 2);
         navigate('advisories', 3);
@@ -3629,7 +3635,11 @@ describe('tabbed Account Overview', () => {
 
         render(<AccountOverview />, { wrapper: Wrapper });
         await screen.findByRole('tab', { name: 'Monitoring' });
-        expect(visits()).toHaveLength(1);
+        await waitFor(() =>
+            expect(visits()).toEqual([
+                { eventName: 'tabViewed', properties: { tab: 'monitoring', trigger: 'initial' } },
+            ]),
+        );
         visibility.mockReturnValue('hidden');
         fireEvent(document, new Event('visibilitychange'));
         navigate('advisories', 1);

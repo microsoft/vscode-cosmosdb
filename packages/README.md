@@ -25,11 +25,11 @@ historical-version test matrix; pre-1.0 dependencies such as Monaco can also cha
 
 ## Planned Packages
 
-| Package                          | Description                                                                    | Status  |
-| -------------------------------- | ------------------------------------------------------------------------------ | ------- |
+| Package                               | Description                                                                    | Status  |
+| ------------------------------------- | ------------------------------------------------------------------------------ | ------- |
 | `@azure/cosmosdb-resource-components` | Host-agnostic Cosmos DB resource creation forms, hooks, and headless workflows | Planned |
-| `@azure/cosmosdb-shared`         | Shared tRPC contracts, Zod schemas, and types                                  | Planned |
-| `@azure/cosmosdb-webviews`       | React/Fluent UI webview client                                                 | Planned |
+| `@azure/cosmosdb-shared`              | Shared tRPC contracts, Zod schemas, and types                                  | Planned |
+| `@azure/cosmosdb-webviews`            | React/Fluent UI webview client                                                 | Planned |
 
 ## Adding a New Package
 

@@ -10,8 +10,8 @@ containers, keyspaces, collections, graphs and tables.
 Each Cosmos DB API has its own entry point and its own guide. The guide explains the module, every reusable component
 with its props and sample code, how a host plugs in, and how to try it in the playground.
 
-| API              | Import path                                | Experience                                                         | Guide                                                |
-| ---------------- | ------------------------------------------ | ------------------------------------------------------------------ | ---------------------------------------------------- |
+| API              | Import path                                     | Experience                                                         | Guide                                                |
+| ---------------- | ----------------------------------------------- | ------------------------------------------------------------------ | ---------------------------------------------------- |
 | NoSQL            | `@azure/cosmosdb-resource-components/nosql`     | New Database / New Container, Delete Database / Delete Container   | [src/nosql/README.md](./src/nosql/README.md)         |
 | Apache Cassandra | `@azure/cosmosdb-resource-components/cassandra` | New Keyspace / Add Table, Delete Keyspace / Delete Table           | [src/cassandra/README.md](./src/cassandra/README.md) |
 | MongoDB (RU)     | `@azure/cosmosdb-resource-components/mongo`     | New Database / New Collection, Delete Database / Delete Collection | [src/mongo/README.md](./src/mongo/README.md)         |

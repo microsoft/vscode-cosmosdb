@@ -123,7 +123,7 @@ export abstract class BaseCachedBranchDataProvider<T extends AzureResource | Wor
                         if (isTreeElementWithContextValue(element)) {
                             context.telemetry.properties.parentContext = element.contextValue;
                         }
-                        if (isConnectionDiagnosticsEnabled() && getConnectionDiagnosticsTarget(element)) {
+                        if (getConnectionDiagnosticsTarget(element)) {
                             context.telemetry.maskEntireErrorMessage = true;
                         }
                         if (isTreeElementWithExperience(element)) {
@@ -159,9 +159,15 @@ export abstract class BaseCachedBranchDataProvider<T extends AzureResource | Wor
             );
         } catch (error) {
             if (getConnectionDiagnosticsTarget(element)) {
+                const id = `${element.id}/connection-error`;
+
+                if (!isConnectionDiagnosticsEnabled()) {
+                    return [this.createErrorElement(l10n.t('Could not load databases.'), id)];
+                }
+
                 return [
                     createGenericTreeElement({
-                        id: `${element.id}/connection-error`,
+                        id,
                         label: l10n.t('Could not load databases. Diagnose Connection…'),
                         commandId: 'cosmosDB.diagnoseConnection',
                         commandArgs: [element],

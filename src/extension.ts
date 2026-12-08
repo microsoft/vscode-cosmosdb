@@ -164,12 +164,16 @@ export async function activateInternal(
             'cosmosDB.onDidChangeConfiguration',
             vscode.workspace.onDidChangeConfiguration,
             async (actionContext: IActionContext, event: vscode.ConfigurationChangeEvent) => {
+                const diagnosticsChanged = event.affectsConfiguration(CONNECTION_DIAGNOSTICS_ENABLED_SETTING);
+
                 actionContext.telemetry.properties.isActivationEvent = 'true';
                 actionContext.errorHandling.suppressDisplay = true;
-                if (
-                    event.affectsConfiguration(ext.settingsKeys.documentLabelFields) ||
-                    event.affectsConfiguration(CONNECTION_DIAGNOSTICS_ENABLED_SETTING)
-                ) {
+
+                if (diagnosticsChanged) {
+                    ext.cosmosDBWorkspaceBranchDataProvider.refresh();
+                }
+
+                if (diagnosticsChanged || event.affectsConfiguration(ext.settingsKeys.documentLabelFields)) {
                     await vscode.commands.executeCommand('azureDatabases.refresh');
                 }
 

@@ -581,6 +581,7 @@
   "Could not find Azure extension API for extension \"{0}\".": "Could not find Azure extension API for extension \"{0}\".",
   "Could not find unique name for new file.": "Could not find unique name for new file.",
   "Could not generate deployment code. {error}": "Could not generate deployment code. {error}",
+  "Could not load databases.": "Could not load databases.",
   "Could not load databases. Diagnose Connection…": "Could not load databases. Diagnose Connection…",
   "Could not load deployment databases. {error}": "Could not load deployment databases. {error}",
   "Could not load the saved data model. Changes to this temporary model will not be saved. Retry loading to restore the saved model and discard temporary changes.": "Could not load the saved data model. Changes to this temporary model will not be saved. Retry loading to restore the saved model and discard temporary changes.",

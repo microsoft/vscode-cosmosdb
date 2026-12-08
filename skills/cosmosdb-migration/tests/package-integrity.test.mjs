@@ -156,7 +156,9 @@ test('preserves repair authorization, prior decisions, and non-interactive hando
     assert.match(interaction, /deterministic repair\s+already authorized by the request/u);
     assert.match(interaction, /obtain explicit scope approval before\s+editing it/u);
     assert.match(interaction, /never silently patch installed validators, alter authoritative input, or weaken checks/u);
-    assert.match(interaction, /Reuse applicable prior answers; do not ask again unless the evidence or scope changed/u);
+    const beforeWait = interaction.split('## Blocker Resolution')[1].split('record `waiting-for-decision`')[0];
+    assert.match(beforeWait, /Keep applicable decisions already settled in this project/u);
+    assert.match(beforeWait, /open or reopened choices, follow \[Read and Apply\]\(\.\/memory\.md#read-and-apply\)/u);
     assert.match(interaction, /host that cannot receive\s+answers, report the same explanation and options without attempting an interactive\s+prompt/u);
     assert.match(interaction, /preserve valid partial artifacts and any completed\s+checkpoints/u);
     assert.match(interaction, /Do not mark an incomplete phase complete/u);

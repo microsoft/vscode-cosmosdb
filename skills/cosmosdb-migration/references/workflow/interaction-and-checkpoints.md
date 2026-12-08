@@ -242,10 +242,12 @@ because a tool failed or a repair needs permission.
   Explain why an apparent shortcut would lose data, weaken guarantees, or bypass
   validation when applicable. If no supported remedy is known, say what was investigated
   and what evidence or capability is still needed; do not invent an alternative.
-3. **Resolve authorized work or ask before stopping.** Perform a deterministic repair
-  already authorized by the request and rerun its focused check without asking for
-  permission again. Otherwise, when the host can receive an answer and a user decision
-  could unblock progress, record `waiting-for-decision`, present the options using the
+3. **Resolve authorized work or ask before stopping.** Keep applicable decisions already settled in this project.
+  For open or reopened choices, follow [Read and Apply](./memory.md#read-and-apply): use a matching engineer decision
+  autonomously; in interactive mode, present it for confirmation. Reusing a decision does not authorize the action.
+  Perform a deterministic repair already authorized by the request and rerun its focused check without asking again.
+  If a decision or permission is still needed and the host can receive an answer,
+  record `waiting-for-decision`, present the options using the
   host's question tool when available, and wait for the answer. Without a question tool,
   ask in conversation and pause for the answer. Do not save terminal `blocked` activity
   and append a permission question to the final reply instead. This also applies to
@@ -257,8 +259,6 @@ because a tool failed or a repair needs permission.
   project or installation and proposed change, and obtain explicit scope approval before
   editing it. Offer a separately managed tooling repair/update or deferral when suitable;
   never silently patch installed validators, alter authoritative input, or weaken checks.
-  Reuse applicable prior answers; do not ask again unless the evidence or scope changed. This applies to decisions
-  already settled in this project, not open questions with an answer only in memory.
 5. **End deliberately when resolution cannot proceed.** In a host that cannot receive
   answers, report the same explanation and options without attempting an interactive
   prompt. Preserve pending decisions in existing summaries, not new state fields or files.

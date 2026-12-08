@@ -201,6 +201,9 @@ For local setup instructions and connection details, see [Azure Cosmos DB Emulat
 
 ## Diagnose a connection
 
+Connection Diagnostics is in preview and off by default. To try it, set
+`cosmosDB.experimental.connectionDiagnostics.enabled` to `true` in VS Code settings.
+
 Use **Diagnose Connection** from a Cosmos DB account, saved connection, or local emulator's context menu, or from the NoSQL
 Query Editor toolbar. See [Support](./SUPPORT.md#diagnose-a-connection) for troubleshooting steps and how to share a redacted
 diagnostics report.

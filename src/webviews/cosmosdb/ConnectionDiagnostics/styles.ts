@@ -8,6 +8,7 @@ import { makeStyles, tokens } from '@fluentui/react-components';
 export const useDiagnosticsStyles = makeStyles({
     // Diagnostics is a single screen, so omit the shared layout's navigation row.
     body: { '& > div': { gridTemplateAreas: '"header" "main"' } },
+    header: { overflowWrap: 'anywhere' },
     endpoint: { display: 'block', overflowWrap: 'anywhere' },
     checks: {
         display: 'flex',

@@ -99,9 +99,11 @@ const OverflowMenu = () => {
                     <ToolbarOverflowMenuItem id="10">
                         <ConnectionButton type={'menuitem'} />
                     </ToolbarOverflowMenuItem>
-                    <ToolbarOverflowMenuItem id="12">
-                        <DiagnoseConnectionButton type="menuitem" />
-                    </ToolbarOverflowMenuItem>
+                    {state.isConnectionDiagnosticsEnabled && (
+                        <ToolbarOverflowMenuItem id="12">
+                            <DiagnoseConnectionButton type="menuitem" />
+                        </ToolbarOverflowMenuItem>
+                    )}
                 </MenuList>
             </MenuPopover>
         </Menu>
@@ -155,12 +157,14 @@ export const QueryToolbarOverflow = (props: Partial<ToolbarProps>) => {
                 <OverflowItem id={'10'} groupId={'3'}>
                     <ConnectionButton type={'button'} />
                 </OverflowItem>
-                <OverflowItem id="12">
-                    {/* Overflow measures the item width, including padding but not gap or margin. */}
-                    <div style={{ paddingInlineStart: tokens.spacingHorizontalS }}>
-                        <DiagnoseConnectionButton type="button" />
-                    </div>
-                </OverflowItem>
+                {state.isConnectionDiagnosticsEnabled && (
+                    <OverflowItem id="12">
+                        {/* Overflow measures the item width, including padding but not gap or margin. */}
+                        <div style={{ paddingInlineStart: tokens.spacingHorizontalS }}>
+                            <DiagnoseConnectionButton type="button" />
+                        </div>
+                    </OverflowItem>
+                )}
                 <OverflowMenu />
             </Toolbar>
         </Overflow>

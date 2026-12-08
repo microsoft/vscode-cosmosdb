@@ -48,6 +48,7 @@ import {
     MIGRATION_ENABLED_CONTEXT_KEY,
 } from './commands/migration/migrationFeatureFlag';
 import { registerCommands } from './commands/registerCommands';
+import { CONNECTION_DIAGNOSTICS_ENABLED_SETTING } from './connectionDiagnostics/featureFlag';
 import { azureResourcesExtensionId, type FabricArtifactType } from './constants';
 import { cleanupLLMInstructionsFiles } from './cosmosdb/commands/cleanupLLMInstructionsFiles';
 import { SCHEMA_STORAGE_KEY } from './cosmosdb/cosmosdb-shared-constants';
@@ -165,7 +166,10 @@ export async function activateInternal(
             async (actionContext: IActionContext, event: vscode.ConfigurationChangeEvent) => {
                 actionContext.telemetry.properties.isActivationEvent = 'true';
                 actionContext.errorHandling.suppressDisplay = true;
-                if (event.affectsConfiguration(ext.settingsKeys.documentLabelFields)) {
+                if (
+                    event.affectsConfiguration(ext.settingsKeys.documentLabelFields) ||
+                    event.affectsConfiguration(CONNECTION_DIAGNOSTICS_ENABLED_SETTING)
+                ) {
                     await vscode.commands.executeCommand('azureDatabases.refresh');
                 }
 

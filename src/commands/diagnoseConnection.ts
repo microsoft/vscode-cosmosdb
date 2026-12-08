@@ -8,6 +8,7 @@ import { AzExtResourceType } from '@microsoft/vscode-azureresources-api';
 import * as l10n from '@vscode/l10n';
 import * as vscode from 'vscode';
 import { API } from '../AzureDBExperiences';
+import { requireConnectionDiagnosticsEnabled } from '../connectionDiagnostics/featureFlag';
 import { type AccountDiagnosticsTarget } from '../connectionDiagnostics/target';
 import { isEmulatorSupported } from '../constants';
 import { ext } from '../extensionVariables';
@@ -95,6 +96,7 @@ function showUnsupportedTarget(): void {
 }
 
 export async function diagnoseConnection(context: IActionContext, node?: unknown): Promise<void> {
+    requireConnectionDiagnosticsEnabled();
     context.telemetry.maskEntireErrorMessage = true;
     const fromPalette = node === undefined || node === null;
     const target = fromPalette ? await selectConnection(context) : getConnectionDiagnosticsTarget(node);
@@ -105,6 +107,9 @@ export async function diagnoseConnection(context: IActionContext, node?: unknown
     context.valuesToMask.push(target.account.id, target.account.name);
     if (target.kind !== 'azure' && target.account.connectionString) {
         context.valuesToMask.push(target.account.connectionString);
+    }
+    if (fromPalette) {
+        requireConnectionDiagnosticsEnabled();
     }
     ConnectionDiagnosticsTab.render(target);
 }

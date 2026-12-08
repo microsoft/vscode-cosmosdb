@@ -41,6 +41,7 @@ import {
 } from '../../../connectionDiagnostics/model';
 import { phaseLabel, stepLabel } from '../../../connectionDiagnostics/presentation';
 import { type ConnectionDiagnosticsRouter } from '../../../panels/trpc/routers/connectionDiagnosticsRouter';
+import { PreviewBadge } from '../../components/PreviewBadge';
 import { DiagnosticsCheckRow } from './DiagnosticsCheckRow';
 import { useDiagnosticsStyles } from './styles';
 
@@ -345,9 +346,11 @@ export function ConnectionDiagnostics() {
                 contentMaxWidth="760px"
             >
                 <ContainerHeader
+                    className={styles.header}
                     media={<NetworkCheckRegular aria-hidden />}
                     title={title}
                     subtitle={l10n.t('Check a connection step by step and review the results.')}
+                    action={<PreviewBadge />}
                 />
                 <ContainerMain>
                     <ContainerSection

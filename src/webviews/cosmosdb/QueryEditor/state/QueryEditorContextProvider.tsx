@@ -488,6 +488,10 @@ export class QueryEditorContextProvider extends BaseContextProvider<QueryEditorA
             this.dispatch({ type: 'setIsSurveyCandidate', isSurveyCandidate: result.isSurveyCandidate });
             this.dispatch({ type: 'setAIFeaturesEnabled', isAIFeaturesEnabled: result.isAIFeaturesEnabled });
             this.dispatch({
+                type: 'setConnectionDiagnosticsEnabled',
+                isEnabled: result.isConnectionDiagnosticsEnabled,
+            });
+            this.dispatch({
                 type: 'setSchemaBasedOnQueries',
                 isSchemaBasedOnQueries: result.isSchemaBasedOnQueries,
             });
@@ -512,6 +516,9 @@ export class QueryEditorContextProvider extends BaseContextProvider<QueryEditorA
         switch (event.type) {
             case 'aiFeaturesEnabledChanged':
                 this.dispatch({ type: 'setAIFeaturesEnabled', isAIFeaturesEnabled: event.isEnabled });
+                break;
+            case 'connectionDiagnosticsEnabledChanged':
+                this.dispatch({ type: 'setConnectionDiagnosticsEnabled', isEnabled: event.isEnabled });
                 break;
             case 'queryTextPushed':
                 void this.insertText(event.query);

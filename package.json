@@ -831,7 +831,8 @@
       {
         "category": "Cosmos DB",
         "command": "cosmosDB.diagnoseConnection",
-        "title": "%cosmosdb.command.connection.diagnose%"
+        "title": "%cosmosdb.command.connection.diagnose%",
+        "enablement": "config.cosmosDB.experimental.connectionDiagnostics.enabled"
       },
       {
         "category": "Cosmos DB",
@@ -1237,7 +1238,7 @@
         },
         {
           "command": "cosmosDB.diagnoseConnection",
-          "when": "view =~ /^azure(ResourceGroups|FocusView|Workspace)$/ && viewItem =~ /(^|;)cosmosDBConnectionTarget(;|$)/",
+          "when": "config.cosmosDB.experimental.connectionDiagnostics.enabled && view =~ /^azure(ResourceGroups|FocusView|Workspace)$/ && viewItem =~ /(^|;)cosmosDBConnectionTarget(;|$)/",
           "group": "2@2"
         },
         {
@@ -1407,6 +1408,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "cosmosDB.diagnoseConnection",
+          "when": "config.cosmosDB.experimental.connectionDiagnostics.enabled"
+        },
         {
           "command": "cosmosDB.openInDatabaseHub",
           "when": "never"
@@ -1584,6 +1589,14 @@
             "type": "boolean",
             "default": true,
             "description": "%cosmosdb.configuration.quickStart.enabled%"
+          },
+          "cosmosDB.experimental.connectionDiagnostics.enabled": {
+            "type": "boolean",
+            "default": false,
+            "markdownDescription": "%cosmosdb.configuration.experimental.connectionDiagnostics.enabled%",
+            "tags": [
+              "experimental"
+            ]
           },
           "cosmosDB.experimental.dataModeler.enabled": {
             "type": "boolean",

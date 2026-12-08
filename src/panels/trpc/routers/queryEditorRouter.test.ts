@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
     pickConnection: vi.fn(),
     openDocument: vi.fn(),
     openDiagnostics: vi.fn(),
+    diagnosticsEnabled: vi.fn(),
     readSchema: vi.fn(),
 }));
 
@@ -26,6 +27,14 @@ vi.mock('../../../chat', () => ({}));
 vi.mock('../../../cosmosdb/CosmosDBCredential', () => ({ getCosmosDBKeyCredential: () => undefined }));
 vi.mock('../../../cosmosdb/getCosmosClient', () => ({}));
 vi.mock('../../../cosmosdb/controlPlane', () => ({}));
+vi.mock('../../../connectionDiagnostics/featureFlag', () => ({
+    isConnectionDiagnosticsEnabled: mocks.diagnosticsEnabled,
+    requireConnectionDiagnosticsEnabled: () => {
+        if (!mocks.diagnosticsEnabled()) {
+            throw new Error('Connection Diagnostics is disabled in settings.');
+        }
+    },
+}));
 vi.mock('../../../cosmosdb/NoSqlQueryConnection', () => ({ getNoSqlQueryConnection: mocks.pickConnection }));
 vi.mock('../../../cosmosdb/session/DocumentSession', () => ({
     deleteDocument: mocks.deleteDocument,
@@ -107,6 +116,7 @@ function addSession(ctx: QueryEditorRouterContext) {
 describe('query editor connection ownership', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.diagnosticsEnabled.mockReturnValue(true);
         mocks.confirm.mockResolvedValue(true);
         mocks.readContainer.mockResolvedValue({ resource: { partitionKey: { paths: ['/pk'] } } });
         mocks.readSchema.mockResolvedValue(null);
@@ -130,6 +140,16 @@ describe('query editor connection ownership', () => {
             probe: 'query',
             connection: connectionA,
         });
+    });
+
+    it('rejects a diagnostic request when the feature is disabled', async () => {
+        mocks.diagnosticsEnabled.mockReturnValue(false);
+        const caller = queryEditorRouterDef.createCaller(createContext());
+
+        await expect(caller.diagnoseConnection({ connectionVersion: 0 })).rejects.toThrow(
+            'Connection Diagnostics is disabled',
+        );
+        expect(mocks.openDiagnostics).not.toHaveBeenCalled();
     });
 
     it('opens the target picker after failed initialization even if the host retains the connection', async () => {

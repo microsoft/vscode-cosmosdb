@@ -18,8 +18,12 @@ const mocks = vi.hoisted(() => ({
     getItems: vi.fn(),
     push: vi.fn(),
     delete: vi.fn(),
+    getSetting: vi.fn(),
 }));
-vi.mock('vscode', () => ({ window: { showQuickPick: vi.fn(), showInformationMessage: vi.fn() } }));
+vi.mock('vscode', () => ({
+    window: { showQuickPick: vi.fn(), showInformationMessage: vi.fn() },
+    workspace: { getConfiguration: () => ({ get: mocks.getSetting }) },
+}));
 vi.mock('@microsoft/vscode-azureresources-api', () => ({
     AzExtResourceType: { AzureCosmosDb: 'AzureCosmosDb' },
 }));
@@ -66,6 +70,31 @@ function actionContext(): IActionContext {
 describe('Diagnose Connection target selection', () => {
     beforeEach(() => {
         vi.resetAllMocks();
+        mocks.getSetting.mockReturnValue(true);
+    });
+
+    it('does not open the picker or diagnostics when the setting is unset', async () => {
+        mocks.getSetting.mockReturnValue(undefined);
+
+        await expect(diagnoseConnection(actionContext())).rejects.toThrow('Connection Diagnostics is disabled');
+        await expect(diagnoseConnection(actionContext(), azureNode)).rejects.toThrow(
+            'Connection Diagnostics is disabled',
+        );
+        expect(vscode.window.showQuickPick).not.toHaveBeenCalled();
+        expect(mocks.render).not.toHaveBeenCalled();
+    });
+
+    it('does not open diagnostics if the setting was disabled while choosing an account', async () => {
+        vi.mocked(vscode.window.showQuickPick).mockImplementationOnce((items) =>
+            Promise.resolve(Array.isArray(items) ? items[0] : undefined),
+        );
+        mocks.pickAppResource.mockImplementationOnce(() => {
+            mocks.getSetting.mockReturnValue(false);
+            return azureNode;
+        });
+
+        await expect(diagnoseConnection(actionContext())).rejects.toThrow('Connection Diagnostics is disabled');
+        expect(mocks.render).not.toHaveBeenCalled();
     });
 
     it('accepts a plain NoSQL tree element by its context, without a class instance', async () => {

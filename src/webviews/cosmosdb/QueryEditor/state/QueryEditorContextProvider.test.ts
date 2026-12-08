@@ -20,7 +20,11 @@ function deferred<T>() {
     return { promise, resolve, reject };
 }
 
-async function setup({ initDelay, initConnected = true }: { initDelay?: Promise<void>; initConnected?: boolean } = {}) {
+async function setup({
+    initDelay,
+    initConnected = true,
+    diagnosticsEnabled = false,
+}: { initDelay?: Promise<void>; initConnected?: boolean; diagnosticsEnabled?: boolean } = {}) {
     let emitEvent: (event: QueryEditorEvent) => void = () => {
         throw new Error('Query Editor event subscription is not ready');
     };
@@ -36,6 +40,7 @@ async function setup({ initDelay, initConnected = true }: { initDelay?: Promise<
                     queryHistory: [],
                     isSurveyCandidate: false,
                     isAIFeaturesEnabled: false,
+                    isConnectionDiagnosticsEnabled: diagnosticsEnabled,
                     isSchemaBasedOnQueries: false,
                 };
             }),
@@ -124,6 +129,17 @@ describe('query execution origin', () => {
 });
 
 describe('query editor connection transitions', () => {
+    it('uses the initial diagnostics setting and responds to changes without reopening the editor', async () => {
+        const { provider, getState, emitEvent } = await setup({ diagnosticsEnabled: true });
+
+        expect(getState().isConnectionDiagnosticsEnabled).toBe(true);
+        emitEvent({ type: 'connectionDiagnosticsEnabledChanged', isEnabled: false });
+        expect(getState().isConnectionDiagnosticsEnabled).toBe(false);
+        emitEvent({ type: 'connectionDiagnosticsEnabledChanged', isEnabled: true });
+        expect(getState().isConnectionDiagnosticsEnabled).toBe(true);
+        provider.dispose();
+    });
+
     it('requests the connection picker during initialization and after a failed container read', async () => {
         const init = deferred<void>();
         const { provider, routes, getState, dispatchAction } = await setup({

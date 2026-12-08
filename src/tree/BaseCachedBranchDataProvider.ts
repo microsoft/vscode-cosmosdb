@@ -17,6 +17,7 @@ import {
 import * as l10n from '@vscode/l10n';
 import * as vscode from 'vscode';
 import { API } from '../AzureDBExperiences';
+import { isConnectionDiagnosticsEnabled } from '../connectionDiagnostics/featureFlag';
 import { ext } from '../extensionVariables';
 import { getConnectionDiagnosticsTarget } from './cosmosdb/connectionDiagnosticsTarget';
 import { createGenericTreeElement } from './createGenericTreeElement';
@@ -122,7 +123,7 @@ export abstract class BaseCachedBranchDataProvider<T extends AzureResource | Wor
                         if (isTreeElementWithContextValue(element)) {
                             context.telemetry.properties.parentContext = element.contextValue;
                         }
-                        if (getConnectionDiagnosticsTarget(element)) {
+                        if (isConnectionDiagnosticsEnabled() && getConnectionDiagnosticsTarget(element)) {
                             context.telemetry.maskEntireErrorMessage = true;
                         }
                         if (isTreeElementWithExperience(element)) {

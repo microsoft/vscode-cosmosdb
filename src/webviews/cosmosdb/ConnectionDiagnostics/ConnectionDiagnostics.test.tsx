@@ -117,13 +117,22 @@ it('does not autofocus the scroll region on webview mount but keeps it keyboard 
     );
     const heading = await screen.findByRole('heading', { name: 'Connection Diagnostics' });
     const scrollRegion = screen.getByRole('region', { name: heading.textContent ?? undefined });
+    const badge = within(scrollRegion).getByLabelText('Preview');
     expect(scrollRegion).toContainElement(heading);
+    expect(badge).toHaveTextContent('Preview');
+    expect(badge).toHaveAccessibleName('Preview');
     expect(document.body).toHaveFocus();
 
     const action = await screen.findByRole('button', { name: 'Configure the Cosmos DB IP firewall' });
     const user = userEvent.setup();
     await user.tab();
     expect(scrollRegion).toHaveFocus();
+    await user.tab();
+    expect(badge).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+        'Preview: features and behavior may change. Use with care.',
+    );
+    expect(badge).toHaveAccessibleDescription('Preview: features and behavior may change. Use with care.');
     await user.tab();
     expect(action).toHaveFocus();
 });

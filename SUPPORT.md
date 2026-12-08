@@ -13,6 +13,9 @@ remove credentials and other sensitive information.
 
 ## Diagnose a connection
 
+To enable Connection Diagnostics (Preview), set `cosmosDB.experimental.connectionDiagnostics.enabled` to `true` in
+VS Code settings. It is off by default.
+
 Right-click a Cosmos DB account, saved connection, or local emulator and choose **Diagnose Connection**. You can also run
 **Cosmos DB: Diagnose Connection** from the Command Palette without opening the Workspace tree first, or use the
 diagnosis action when an account cannot load its databases in the tree. The diagnostics picker reads saved connections

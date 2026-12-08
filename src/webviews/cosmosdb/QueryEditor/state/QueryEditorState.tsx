@@ -96,6 +96,10 @@ export type DispatchAction =
           isAIFeaturesEnabled: boolean;
       }
     | {
+          type: 'setConnectionDiagnosticsEnabled';
+          isEnabled: boolean;
+      }
+    | {
           type: 'setCurrentQueryBlock';
           currentQueryBlock: string;
       }
@@ -140,6 +144,7 @@ export type QueryEditorState = {
     containerSchema: JSONSchema | null; // Schema of the container documents for autocompletion
 
     isAIFeaturesEnabled: boolean; // Whether AI features (AI button, etc.) are enabled (Copilot available)
+    isConnectionDiagnosticsEnabled: boolean;
 };
 
 export const defaultState: QueryEditorState = {
@@ -176,6 +181,7 @@ export const defaultState: QueryEditorState = {
     containerSchema: null,
 
     isAIFeaturesEnabled: false, // Default to false, will be updated from extension when Copilot is available
+    isConnectionDiagnosticsEnabled: false,
 };
 
 const clearedConnectionResults = {
@@ -300,6 +306,8 @@ export function dispatch(state: QueryEditorState, action: DispatchAction): Query
             return { ...state, containerSchema: action.containerSchema };
         case 'setAIFeaturesEnabled':
             return { ...state, isAIFeaturesEnabled: action.isAIFeaturesEnabled };
+        case 'setConnectionDiagnosticsEnabled':
+            return { ...state, isConnectionDiagnosticsEnabled: action.isEnabled };
         case 'setPriorityLevel':
             return { ...state, priorityLevel: action.priorityLevel };
     }

@@ -19,6 +19,10 @@ import {
     USER_DATA_START,
     wrapUserDataForAgent,
 } from '../../../chat';
+import {
+    isConnectionDiagnosticsEnabled,
+    requireConnectionDiagnosticsEnabled,
+} from '../../../connectionDiagnostics/featureFlag';
 import { getControlPlaneForConnection } from '../../../cosmosdb/controlPlane';
 import { maskConnectionTelemetry } from '../../../cosmosdb/maskConnectionTelemetry';
 import { getNoSqlQueryConnection, type NoSqlQueryConnection } from '../../../cosmosdb/NoSqlQueryConnection';
@@ -111,6 +115,7 @@ export const queryEditorRouterDef = queryEditorRouter({
     diagnoseConnection: queryEditorProcedure
         .input(z.object({ connectionVersion: z.number().int().nonnegative().nullable() }))
         .mutation(async ({ ctx, input }) => {
+            requireConnectionDiagnosticsEnabled();
             if (ctx.actionContext) {
                 ctx.actionContext.telemetry.maskEntireErrorMessage = true;
             }
@@ -175,6 +180,7 @@ export const queryEditorRouterDef = queryEditorRouter({
             initialQuery: ctx.state.query,
             isSurveyCandidate: !getIsSurveyDisabledGlobally(),
             isAIFeaturesEnabled: ext.isAIFeaturesEnabled ?? false,
+            isConnectionDiagnosticsEnabled: isConnectionDiagnosticsEnabled(),
             isSchemaBasedOnQueries,
             containerSchema: containerSchema as Record<string, unknown> | null,
         };

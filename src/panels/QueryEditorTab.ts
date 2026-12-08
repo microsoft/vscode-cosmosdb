@@ -7,6 +7,10 @@ import { type JSONSchema } from '@azure/cosmosdb-schema-analyzer';
 import { TypedEventSink } from '@microsoft/vscode-ext-webview';
 import { attachTrpc } from '@microsoft/vscode-ext-webview/host';
 import * as vscode from 'vscode';
+import {
+    CONNECTION_DIAGNOSTICS_ENABLED_SETTING,
+    isConnectionDiagnosticsEnabled,
+} from '../connectionDiagnostics/featureFlag';
 import { getThemedIconPath } from '../constants';
 import { getCosmosDBKeyCredential } from '../cosmosdb/CosmosDBCredential';
 import { type NoSqlQueryConnection } from '../cosmosdb/NoSqlQueryConnection';
@@ -78,11 +82,16 @@ export class QueryEditorTab extends BaseTab {
         );
         this.disposables.push(disposable);
 
-        // Listen for schema setting changes
         this.disposables.push(
             vscode.workspace.onDidChangeConfiguration((e) => {
                 if (e.affectsConfiguration('cosmosDB.queryEditor.generateSchemaBasedOnQueries')) {
                     this.syncSchemaBasedOnQueriesSetting();
+                }
+                if (e.affectsConfiguration(CONNECTION_DIAGNOSTICS_ENABLED_SETTING)) {
+                    this.eventSink.emit({
+                        type: 'connectionDiagnosticsEnabledChanged',
+                        isEnabled: isConnectionDiagnosticsEnabled(),
+                    });
                 }
             }),
         );

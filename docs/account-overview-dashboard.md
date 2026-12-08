@@ -378,7 +378,8 @@ in **resource-specific** mode. Legacy AzureDiagnostics tables are not used by th
 Log collection and permission to query the logs are separate requirements.
 Creating/deleting resources requires the corresponding Azure write permissions.
 
-Run **Diagnose Connection** on an Azure account in the tree to check read access to the account's `TotalRequests`
+Enable [Connection Diagnostics (Preview)](../SUPPORT.md#diagnose-a-connection), then run **Diagnose Connection** on
+an Azure account in the tree to check read access to the account's `TotalRequests`
 metric and fired alerts, subscription-level Advisor recommendations, and the `CDBDataPlaneRequests5M` and
 `CDBQueryRuntimeStatistics` tables. If `CDBDataPlaneRequests5M` is missing, diagnostics checks `CDBDataPlaneRequests`
 instead. The read-access results are separate from the Cosmos DB

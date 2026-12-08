@@ -484,6 +484,7 @@
   "Connection checks": "Connection checks",
   "Connection Diagnostics": "Connection Diagnostics",
   "Connection diagnostics cancelled.": "Connection diagnostics cancelled.",
+  "Connection Diagnostics is disabled in settings.": "Connection Diagnostics is disabled in settings.",
   "Connection diagnostics running.": "Connection diagnostics running.",
   "Connection diagnostics: {0}": "Connection diagnostics: {0}",
   "Connection endpoint": "Connection endpoint",

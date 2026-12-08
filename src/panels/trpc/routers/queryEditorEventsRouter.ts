@@ -18,6 +18,10 @@ export const QueryEditorEventSchema = z.discriminatedUnion('type', [
         isEnabled: z.boolean(),
     }),
     z.object({
+        type: z.literal('connectionDiagnosticsEnabledChanged'),
+        isEnabled: z.boolean(),
+    }),
+    z.object({
         type: z.literal('queryTextPushed'),
         query: z.string(),
     }),

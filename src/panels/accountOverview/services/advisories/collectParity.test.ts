@@ -420,6 +420,7 @@ describe('collectDerivedAdvisories parity wiring', () => {
         'discoveredDate',
         'accountFallback',
         'sharedOfferDate',
+        'unverifiedSharedMembership',
         'unknown',
         'singleObservedHistory',
         'idleFailure',
@@ -427,7 +428,8 @@ describe('collectDerivedAdvisories parity wiring', () => {
         const engine = await vi.importActual<typeof EngineModule>('./engine');
         const cosmosClient = new CosmosDBManagementClient({ getToken: async () => null }, 'sub');
         const createdAt = '2020-01-01T00:00:00.000Z';
-        const shared = state === 'sharedOfferDate';
+        const unverifiedShared = state === 'unverifiedSharedMembership';
+        const shared = state === 'sharedOfferDate' || unverifiedShared;
         const row = inventoryRow({
             throughputMode: shared ? 'shared' : 'dedicated',
             offerLevel: shared ? 'database' : 'container',
@@ -439,7 +441,18 @@ describe('collectDerivedAdvisories parity wiring', () => {
 
         vi.mocked(analyzeDerivedAdvisories).mockImplementation(engine.analyzeDerivedAdvisories);
         vi.mocked(getSqlInventoryDetails).mockResolvedValue({
-            rows: [row],
+            rows: unverifiedShared
+                ? [
+                      row,
+                      {
+                          ...row,
+                          containerId: 'unclassified',
+                          offerLevel: 'container',
+                          throughputMode: 'dedicated',
+                          throughputRU: undefined,
+                      },
+                  ]
+                : [row],
             offers: [
                 {
                     databaseId: row.databaseId,
@@ -496,15 +509,18 @@ describe('collectDerivedAdvisories parity wiring', () => {
             status:
                 state === 'idleFailure' || ageReadFailed
                     ? 'unavailable'
-                    : ageUnknown
+                    : ageUnknown || unverifiedShared
                       ? 'insufficientData'
                       : 'evaluated',
-            evaluatedCount: ageUnknown || state === 'idleFailure' ? 0 : 1,
-            insufficientDataCount: ageUnknown ? 1 : 0,
+            evaluatedCount: ageUnknown || unverifiedShared || state === 'idleFailure' ? 0 : 1,
+            insufficientDataCount: ageUnknown || unverifiedShared ? 1 : 0,
             unavailableReasons: state === 'idleFailure' ? ['rbac'] : ageReadFailed ? ['noData'] : [],
         });
         expect(result.advisories.some(({ rule }) => rule === 'IdleContainer')).toBe(
-            !ageUnknown && state !== 'idleFailure',
+            !ageUnknown && !unverifiedShared && state !== 'idleFailure',
+        );
+        expect(result.observations?.some(({ rule }) => rule === 'IdleContainer') ?? false).toBe(
+            ageUnknown || unverifiedShared,
         );
         expect(result.detectorCoverage.find(({ rule }) => rule === 'StorageSkewRisk')).toMatchObject({
             status: shared || sampledSingle ? 'notApplicable' : 'evaluated',

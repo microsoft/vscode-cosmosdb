@@ -182,6 +182,58 @@ describe('weighted five-minute request logs', () => {
         ]);
     });
 
+    it.each(['dedicated', 'api'])(
+        'grades shared contention only if invalid traffic is outside the pool (%s)',
+        async (invalidContainer) => {
+            const intervals = [0, 300_000].map((offset) => new Date(SPAN.startTime.getTime() + offset).toISOString());
+            const queryResource = vi.fn<LogsQueryExecutor['queryResource']>().mockResolvedValue(
+                success(
+                    ['interval', 'CollectionName', 'requests', 'throttled', 'ru', 'invalidRows'],
+                    [
+                        ...intervals.flatMap((interval) => [
+                            [interval, 'batch', 100, 0, 900, 0],
+                            [
+                                interval,
+                                'api',
+                                100,
+                                20,
+                                100,
+                                Number(interval === intervals[1] && invalidContainer === 'api'),
+                            ],
+                        ]),
+                        [intervals[1], 'dedicated', 100, 0, 100, Number(invalidContainer === 'dedicated')],
+                    ],
+                ),
+            );
+            const members = ['batch', 'api'];
+            const input = await fetchSharedTrafficIntervals(
+                { queryResource },
+                RESOURCE,
+                'db',
+                4000,
+                SPAN,
+                vi.fn(),
+                'CDBDataPlaneRequests5M',
+                members,
+            );
+            const result = sharedThroughputStarvationDetector.analyze({
+                inputs: {
+                    weeklyRuPercents: [],
+                    hasManualThroughput: false,
+                    partitions: [],
+                    storage: [],
+                    indexing: [],
+                    sharedThroughput: [{ ...input, sharedContainerIds: members, observationEnd: NOW }],
+                },
+                thresholds: DEFAULT_ADVISORY_THRESHOLDS,
+            });
+
+            expect(result.advisories.map(({ severity }) => severity)).toEqual(
+                invalidContainer === 'dedicated' ? ['High'] : [],
+            );
+        },
+    );
+
     it.each([
         { reverse: false, otherThrottled: 50, observed: 30 },
         { reverse: true, otherThrottled: 50, observed: 30 },

@@ -762,7 +762,10 @@ export async function fetchSharedTrafficIntervals(
     timespan: LogsTimespan,
     onDiagnostic: LogsDiagnosticReporter,
     source: DataPlaneSource,
+    sharedContainerIds?: readonly string[],
 ): Promise<SharedThroughputInput> {
+    const members = sharedContainerIds && new Set(sharedContainerIds);
+
     // Keep the open raw interval observable, but never bin traffic from a partial leading interval.
     const window =
         source === 'CDBDataPlaneRequests'
@@ -790,8 +793,11 @@ export async function fetchSharedTrafficIntervals(
         onDiagnostic,
         (rows) => {
             for (const row of rows) {
+                const containerId = typeof row.CollectionName === 'string' ? row.CollectionName : undefined;
+                if (containerId && members && !members.has(containerId)) {
+                    continue;
+                }
                 const start = intervalStart(row.interval, window);
-                const containerId = str(row.CollectionName);
                 const interval = intervals.get(start) ?? { complete: true, collections: [] };
                 const { requests, throttled, ru } = row;
                 const ruConsumed = validNumber(ru) ? ru : undefined;

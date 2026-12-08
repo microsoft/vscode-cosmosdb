@@ -642,6 +642,9 @@ export async function collectDerivedAdvisories(
                 databaseId: row.databaseId,
                 containerId: row.containerId,
                 ...result.value,
+                completeZeroWindow:
+                    result.value?.completeZeroWindow === true &&
+                    (row.offerLevel !== 'database' || verifiedSharedMembers.has(row.databaseId)),
                 throughputMode: row.throughputMode,
                 provisionedRu: row.throughputRU,
                 resourceAgeDays,
@@ -1458,17 +1461,22 @@ export async function collectTier2Logs(
                 dataPlaneSource!,
             ).catch(() => undefined),
         ),
-        mapInBatches(hasRequestData ? [...sharedDatabases] : [], ([databaseId, sharedRu]) =>
-            (queryReport ? fetchSharedTrafficIntervals : fetchSharedThroughputTraffic)(
+        mapInBatches(hasRequestData ? [...sharedDatabases] : [], ([databaseId, sharedRu]) => {
+            const members = queryReport?.verifiedSharedMembers.get(databaseId);
+            const args = [
                 logsClient,
                 accountId,
                 databaseId,
                 sharedRu,
                 dataPlaneTimespan,
-                (diagnostic) => report(diagnostic, queryReport?.verifiedSharedMembers.get(databaseId)?.length !== 1),
+                (diagnostic: LogsDiagnostic) => report(diagnostic, members?.length !== 1),
                 dataPlaneSource!,
-            ).catch(() => undefined),
-        ),
+            ] as const;
+
+            return (
+                queryReport ? fetchSharedTrafficIntervals(...args, members) : fetchSharedThroughputTraffic(...args)
+            ).catch(() => undefined);
+        }),
         includeConsistencyReadRu && dataPlaneSource && hasRequestData
             ? fetchConsistencyReadRu(logsClient, accountId, dataPlaneTimespan, report, dataPlaneSource).catch(
                   () => undefined,

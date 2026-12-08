@@ -240,8 +240,8 @@ Expand **Telemetry observations** to see measured conditions that do not yet jus
 to the Advisories tab's High- or Medium-severity count. For example, zero RU in a short or incomplete history
 does not justify retiring an offer. Retirement guidance requires exactly zero RU in every completed five-minute
 interval for 30 consecutive days, with evidence that the offer existed throughout that period. Missing readings
-are not zeros, and for shared throughput the readings must cover every verified member of the offer. A response for
-a different metric or a different container, or one split by region, cannot establish offer-wide idleness.
+are not zeros. For shared throughput, membership must be verified and the readings must cover the entire pool.
+A response for a different metric or a different container, or one split by region, cannot establish offer-wide idleness.
 Manual and autoscale sizing show the utilization that was measured. A reduction requires 30 days of completed
 hourly evidence, and no reduction is suggested if the analytical target would leave capacity unchanged.
 An observed utilization band is not a completed sizing check when the required history is incomplete.
@@ -285,7 +285,8 @@ can show skew, but cannot count as a completed hour for severity or capacity adv
 Shared-throughput contention does not apply to a pool with one verified member, even without request logs.
 If the inventory read succeeds but some offer details are incomplete, observations for independently verified pools
 are still shown. A failed inventory read cannot establish shared-pool membership.
-For larger pools, contention requires the same pair of members in consecutive five-minute intervals. Raw-log fallback
+For larger pools, contention requires the same pair of members in consecutive five-minute intervals. Dedicated containers
+do not contribute to the evidence for a verified pool. Raw-log fallback
 excludes the partial first bucket but can show the current open bucket as an observation. Missing RU measurements
 do not hide known response counts, but the affected intervals cannot establish contention. Write-heavy
 activity is assessed against throttling within each operation group in the same interval; separate intervals are not

@@ -19,6 +19,7 @@
   "cosmosdb.command.account.overview.advisories": "アドバイザリ",
   "cosmosdb.command.connection.add": "新しい接続…",
   "cosmosdb.command.connection.copy": "接続文字列のコピー",
+  "cosmosdb.command.connection.diagnose": "Diagnose Connection",
   "cosmosdb.command.connection.emulator.add": "新しいエミュレーター接続…",
   "cosmosdb.command.connection.remove": "接続の削除…",
   "cosmosdb.command.container.create": "コンテナーの作成…",

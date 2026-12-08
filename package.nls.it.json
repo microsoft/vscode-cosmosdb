@@ -19,6 +19,7 @@
   "cosmosdb.command.account.overview.advisories": "Avvisi",
   "cosmosdb.command.connection.add": "Nuova connessione…",
   "cosmosdb.command.connection.copy": "Copia stringa di connessione",
+  "cosmosdb.command.connection.diagnose": "Diagnose Connection",
   "cosmosdb.command.connection.emulator.add": "Nuova connessione emulatore…",
   "cosmosdb.command.connection.remove": "Rimuovi connessione…",
   "cosmosdb.command.container.create": "Crea contenitore…",

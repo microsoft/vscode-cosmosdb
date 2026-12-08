@@ -830,6 +830,11 @@
       },
       {
         "category": "Cosmos DB",
+        "command": "cosmosDB.diagnoseConnection",
+        "title": "%cosmosdb.command.connection.diagnose%"
+      },
+      {
+        "category": "Cosmos DB",
         "command": "cosmosDB.deleteAccount",
         "title": "%cosmosdb.command.account.delete%"
       },
@@ -1231,6 +1236,11 @@
           "group": "2@1"
         },
         {
+          "command": "cosmosDB.diagnoseConnection",
+          "when": "view =~ /^azure(ResourceGroups|FocusView|Workspace)$/ && viewItem =~ /(^|;)cosmosDBConnectionTarget(;|$)/",
+          "group": "2@2"
+        },
+        {
           "//": "[Account] Refresh (workspace only)",
           "command": "azureDatabases.refresh",
           "when": "view =~ /azureWorkspace/ && viewItem =~ /treeitem[.]account(?![a-z.\\/])/i",
@@ -1551,6 +1561,7 @@
               "string",
               "null"
             ],
+            "scope": "machine",
             "description": "%cosmosdb.configuration.cosmosDB.shell.path%",
             "default": null
           },

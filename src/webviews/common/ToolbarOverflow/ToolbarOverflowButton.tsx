@@ -42,6 +42,7 @@ type ToolbarOverflowButtonProps = {
     ref?: React.Ref<HTMLButtonElement | HTMLAnchorElement>;
     showButtonText?: boolean;
     tooltip: string;
+    tooltipRelationship?: 'label' | 'description';
     type: 'button' | 'menuitem';
     menuItemProps?: MenuItemProps;
     toolbarButtonProps?: ToolbarButtonProps;
@@ -59,7 +60,7 @@ export const ToolbarOverflowButton = function ToolbarOverflowButton(props: Toolb
         return (
             <Tooltip
                 content={{ children: tooltip + `${hotkey ? ` (${hotkey})` : ''}`, className: classes.tooltip }}
-                relationship={showButtonText ? 'description' : 'label'}
+                relationship={props.tooltipRelationship ?? (showButtonText ? 'description' : 'label')}
                 appearance="inverted"
                 withArrow
             >

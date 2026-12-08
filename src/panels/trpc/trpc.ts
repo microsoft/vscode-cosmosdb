@@ -51,11 +51,12 @@ import {
 import { accountOverviewTelemetryMiddleware } from './middleware/accountOverviewTelemetryMiddleware';
 import { azextTelemetryRunner, type AzextTelemetryEnrichment } from './middleware/azextTelemetryRunner';
 import { outputChannelProcedureLogger } from './middleware/outputChannelLogger';
+import { type DiagnosticsRouterContext } from './routers/connectionDiagnosticsRouter';
 
 // ─── Shared observability wiring ────────────────────────────────────────────
 
 /** Project-wide telemetry event id format: `cosmosDB.rpc.${type}.${path}`. */
-function buildCosmosDbEventId({ type, path }: ProcedureInvocation): string {
+function buildCosmosDbEventId({ type, path }: Pick<ProcedureInvocation, 'type' | 'path'>): string {
     return `cosmosDB.rpc.${type}.${path}`;
 }
 
@@ -76,10 +77,16 @@ type AzextTelemetryMiddleware = TRPCMiddlewareFunction<object, object, object, A
 
 // The framework's structural telemetry body erases context overrides.
 // Keep the typed next({ ctx }) call here so tRPC carries the enrichment through each procedure chain.
-const sharedTelemetryBody: AzextTelemetryMiddleware = (invocation) =>
-    azextTelemetryRunner.run(buildCosmosDbEventId(invocation), invocation, (enrichment) =>
-        invocation.next({ ctx: enrichment }),
-    );
+function telemetryForRouter(namespace?: string): AzextTelemetryMiddleware {
+    return (invocation) => {
+        const { path, type } = invocation;
+        const eventId = buildCosmosDbEventId({ path: namespace ? `${namespace}.${path}` : path, type });
+
+        return azextTelemetryRunner.run(eventId, invocation, (enrichment) => invocation.next({ ctx: enrichment }));
+    };
+}
+
+const sharedTelemetryBody = telemetryForRouter();
 
 // ─── Query Editor tRPC Instance ─────────────────────────────────────────────
 
@@ -139,3 +146,27 @@ export const dataModelingProcedure = dataModelingT.publicProcedure
 export const dataModelingRouter = dataModelingT.router;
 export const dataModelingMergeRouters = dataModelingT.mergeRouters;
 export const dataModelingCallerFactory = dataModelingT.createCallerFactory;
+
+const diagnosticsT = initWebviewTrpc<DiagnosticsRouterContext>();
+
+/** Only explicit diagnostics actions use middleware; the progress poll uses the bare procedure. */
+export const diagnosticsAction = diagnosticsT.publicProcedure
+    .use((opts) =>
+        loggingMiddlewareBody(opts, {
+            onEnd: (result) =>
+                outputChannelProcedureLogger.onEnd?.({
+                    ...result,
+                    path: `connectionDiagnostics.${result.path}`,
+                    error: undefined,
+                }),
+        }),
+    )
+    .use(telemetryForRouter('connectionDiagnostics'))
+    .use(({ ctx, next }) => {
+        ctx.actionContext.telemetry.maskEntireErrorMessage = true;
+
+        return next();
+    });
+export const diagnosticsProgress = diagnosticsT.publicProcedure;
+export const diagnosticsRouter = diagnosticsT.router;
+export const diagnosticsCallerFactory = diagnosticsT.createCallerFactory;

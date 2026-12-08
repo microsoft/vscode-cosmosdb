@@ -57,7 +57,7 @@ async function getSessionForDatabaseAccount(
     return getSessionFromVSCode(scope, tenantId, { createIfNone: false });
 }
 
-export type AccessToken = { token: string; expiresOnTimestamp: number };
+export type AccessToken = { token: string; expiresOnTimestamp: number; accountLabel?: string };
 
 export async function getAccessTokenForVSCode(
     scopes: vscode.AuthenticationWWWAuthenticateRequest | string[] | string,
@@ -69,6 +69,7 @@ export async function getAccessTokenForVSCode(
     return session?.accessToken
         ? {
               token: session.accessToken,
+              accountLabel: session.account.label.trim() || undefined,
               // TODO: VS Code session tokens have no expiration time, should we limit this to 1h?
               expiresOnTimestamp: 0,
           }
@@ -79,7 +80,7 @@ export async function getAccessTokenForVSCode(
  * Extracts the `oid` (object ID) claim from a JWT access token.
  * This gives the user's principal ID in the tenant the token was issued for.
  */
-function getOidFromToken(accessToken: string): string | undefined {
+export function getOidFromToken(accessToken: string): string | undefined {
     try {
         const parts = accessToken.split('.');
         if (parts.length !== 3) return undefined;

@@ -141,6 +141,9 @@ export function getCosmosClient(
                     ? { scopes: normalizedAuthScopes, wwwAuthenticate }
                     : normalizedAuthScopes;
                 let useDefaultScope = false;
+                let primarySessionMissing = false;
+                const canUseDefaultScope =
+                    silentAuthentication && !wwwAuthenticate && !normalizedAuthScopes.includes(defaultCosmosScope);
 
                 async function getEntraToken(
                     tenantId: string | undefined,
@@ -150,13 +153,13 @@ export function getCosmosClient(
                     if (useDefaultScope) return getAccessTokenForVSCode([defaultCosmosScope], tenantId, authOptions);
 
                     try {
-                        return await getAccessTokenForVSCode(entraScopes, tenantId, authOptions);
+                        const token = await getAccessTokenForVSCode(entraScopes, tenantId, authOptions);
+                        if (mode === 'silent') primarySessionMissing = !token;
+                        return token;
                     } catch (error) {
                         // Silent diagnostics wrap auth errors before the SDK can handle its resource-not-found fallback.
                         if (
-                            !silentAuthentication ||
-                            wwwAuthenticate ||
-                            normalizedAuthScopes.includes(defaultCosmosScope) ||
+                            !canUseDefaultScope ||
                             !(error instanceof Error && error.message.includes('AADSTS500011'))
                         ) {
                             throw error;
@@ -260,6 +263,13 @@ export function getCosmosClient(
                 const entraCredential = nonKeyCredentials.find((cred) => cred.type === AuthenticationMethod.entraId);
                 if (silentAuthentication) {
                     if (entraCredential) {
+                        // An interactive retry may have established only a default-scope session.
+                        if (canUseDefaultScope && primarySessionMissing && !useDefaultScope) {
+                            useDefaultScope = true;
+                            const fallback = await tryCredential(entraCredential, false);
+                            if (fallback) return fallback;
+                            useDefaultScope = false;
+                        }
                         onInteractiveSignInAvailable?.(async () =>
                             Boolean(await getEntraToken(entraCredential.tenantId, 'interactive')),
                         );

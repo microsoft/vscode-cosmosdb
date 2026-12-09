@@ -214,7 +214,7 @@ describe('Cosmos client transport configuration', () => {
             .mockRejectedValueOnce(new Error('AADSTS500011: resource not found'))
             .mockResolvedValueOnce(null)
             .mockResolvedValueOnce(token)
-            .mockRejectedValueOnce(new Error('AADSTS500011: resource not found'))
+            .mockResolvedValueOnce(null)
             .mockResolvedValueOnce(token);
         getCosmosClient(
             { ...connection, credentials: [{ type: AuthenticationMethod.entraId, tenantId: 'test-tenant' }] },

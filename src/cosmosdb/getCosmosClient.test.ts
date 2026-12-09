@@ -205,6 +205,36 @@ describe('Cosmos client transport configuration', () => {
         });
     });
 
+    it('reuses the Cosmos fallback scope for explicit sign-in and the next silent check', async () => {
+        const primary = ['https://example.test/.default'];
+        const fallback = ['https://cosmos.azure.com/.default'];
+        const token = { token: 'synthetic-token', expiresOnTimestamp: 0 };
+        const offerSignIn = vi.fn<(retry: () => Promise<boolean>) => void>();
+        vi.mocked(getAccessTokenForVSCode)
+            .mockRejectedValueOnce(new Error('AADSTS500011: resource not found'))
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(token)
+            .mockRejectedValueOnce(new Error('AADSTS500011: resource not found'))
+            .mockResolvedValueOnce(token);
+        getCosmosClient(
+            { ...connection, credentials: [{ type: AuthenticationMethod.entraId, tenantId: 'test-tenant' }] },
+            { silentAuthentication: true, onInteractiveSignInAvailable: offerSignIn },
+        );
+
+        const credential = vi.mocked(CosmosClient).mock.calls[0][0].aadCredentials!;
+        await expect(credential.getToken(primary)).rejects.toBeInstanceOf(SilentCosmosAuthenticationError);
+        expect(getAccessTokenForVSCode).toHaveBeenCalledTimes(2);
+        await expect(offerSignIn.mock.calls[0][0]()).resolves.toBe(true);
+        await expect(credential.getToken(primary)).resolves.toBe(token);
+        expect(vi.mocked(getAccessTokenForVSCode).mock.calls).toEqual([
+            [primary, 'test-tenant', { silent: true }],
+            [fallback, 'test-tenant', { silent: true }],
+            [fallback, 'test-tenant', { createIfNone: true }],
+            [primary, 'test-tenant', { silent: true }],
+            [fallback, 'test-tenant', { silent: true }],
+        ]);
+    });
+
     it('reports the fallback method that acquired a token without prompting for Entra', async () => {
         const oid = 'f89e099d-3d03-46b0-b36d-d0ab4eaa81af';
         const accessToken = {

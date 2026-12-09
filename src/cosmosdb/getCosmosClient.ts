@@ -25,6 +25,8 @@ export type CosmosAuthentication = {
     principal?: { id: string; label?: string };
 };
 
+const defaultCosmosScope = 'https://cosmos.azure.com/.default';
+
 export type GetCosmosClientOptions = Partial<CosmosClientOptions> & {
     wwwAuthenticate?: string; // Optional challenge for EntraID authentication
     isLlmTool?: boolean;
@@ -138,6 +140,31 @@ export function getCosmosClient(
                 const entraScopes = wwwAuthenticate
                     ? { scopes: normalizedAuthScopes, wwwAuthenticate }
                     : normalizedAuthScopes;
+                let useDefaultScope = false;
+
+                async function getEntraToken(
+                    tenantId: string | undefined,
+                    mode: 'silent' | 'interactive' | 'existing',
+                ) {
+                    const authOptions = mode === 'silent' ? { silent: true } : { createIfNone: mode === 'interactive' };
+                    if (useDefaultScope) return getAccessTokenForVSCode([defaultCosmosScope], tenantId, authOptions);
+
+                    try {
+                        return await getAccessTokenForVSCode(entraScopes, tenantId, authOptions);
+                    } catch (error) {
+                        // Silent diagnostics wrap auth errors before the SDK can handle its resource-not-found fallback.
+                        if (
+                            !silentAuthentication ||
+                            wwwAuthenticate ||
+                            normalizedAuthScopes.includes(defaultCosmosScope) ||
+                            !(error instanceof Error && error.message.includes('AADSTS500011'))
+                        ) {
+                            throw error;
+                        }
+                        useDefaultScope = true;
+                        return getAccessTokenForVSCode([defaultCosmosScope], tenantId, authOptions);
+                    }
+                }
 
                 // Track errors for better diagnostics
                 const errors: string[] = [];
@@ -160,10 +187,9 @@ export function getCosmosClient(
                                 return null;
 
                             case AuthenticationMethod.entraId: {
-                                token = await getAccessTokenForVSCode(
-                                    entraScopes,
+                                token = await getEntraToken(
                                     credential.tenantId,
-                                    silentAuthentication ? { silent: true } : { createIfNone: forcePrompt },
+                                    silentAuthentication ? 'silent' : forcePrompt ? 'interactive' : 'existing',
                                 );
                                 break;
                             }
@@ -235,11 +261,7 @@ export function getCosmosClient(
                 if (silentAuthentication) {
                     if (entraCredential) {
                         onInteractiveSignInAvailable?.(async () =>
-                            Boolean(
-                                await getAccessTokenForVSCode(entraScopes, entraCredential.tenantId, {
-                                    createIfNone: true,
-                                }),
-                            ),
+                            Boolean(await getEntraToken(entraCredential.tenantId, 'interactive')),
                         );
                     }
                     throw new SilentCosmosAuthenticationError();
@@ -325,7 +347,7 @@ function normalizeCosmosScope(scope: string): string {
     }
     const prefix = scope.substring(0, scope.length - fabricSuffix.length);
     if (prefix.endsWith('dxt-sql') || prefix.endsWith('msit-sql') || prefix.endsWith('daily-sql')) {
-        return 'https://cosmos.azure.com/.default';
+        return defaultCosmosScope;
     }
 
     return scope;

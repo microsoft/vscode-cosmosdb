@@ -19,6 +19,7 @@ import {
     getConnectionDetails,
     getDiagnosticsAzureAccount,
 } from '../connectionDiagnostics/target';
+import { type CosmosInteractiveSignIn } from '../cosmosdb/getCosmosClient';
 import { maskConnectionTelemetry } from '../cosmosdb/maskConnectionTelemetry';
 import { type NoSqlQueryConnection } from '../cosmosdb/NoSqlQueryConnection';
 import { BaseTab } from './BaseTab';
@@ -54,7 +55,7 @@ export class ConnectionDiagnosticsTab extends BaseTab {
     private signInTarget?: {
         step: SignInStep;
         source: DiagnosticsTarget;
-        signIn: () => Promise<boolean>;
+        signIn: CosmosInteractiveSignIn;
     };
 
     private constructor(
@@ -194,7 +195,7 @@ export class ConnectionDiagnosticsTab extends BaseTab {
         if (this.signingIn || this.applyingRole) return;
         this.signingIn = true;
         try {
-            const signedIn = await target.signIn();
+            const signedIn = await target.signIn(isCurrent);
             if (!isCurrent()) return 'unavailable';
             if (!signedIn) return;
         } catch {

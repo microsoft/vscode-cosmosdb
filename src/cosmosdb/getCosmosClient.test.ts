@@ -13,7 +13,7 @@ import * as vscode from 'vscode';
 import { AuthenticationMethod } from './AuthenticationMethod';
 import { type CosmosDBCredential } from './CosmosDBCredential';
 import { createCosmosHttpClient } from './createCosmosHttpClient';
-import { getCosmosClient } from './getCosmosClient';
+import { getCosmosClient, type GetCosmosClientOptions } from './getCosmosClient';
 import { type NoSqlQueryConnection } from './NoSqlQueryConnection';
 import { SilentCosmosAuthenticationError } from './SilentCosmosAuthenticationError';
 import { getAccessTokenForVSCode } from './utils/azureSessionHelper';
@@ -177,7 +177,8 @@ describe('Cosmos client transport configuration', () => {
     it('does not prompt or log raw credential errors for diagnostic authentication', async () => {
         vi.mocked(getAccessTokenForVSCode).mockRejectedValueOnce(new Error('sensitive auth details'));
         const onAuthenticationMethod = vi.fn();
-        const onInteractiveSignInAvailable = vi.fn<(retry: () => Promise<boolean>) => void>();
+        const onInteractiveSignInAvailable =
+            vi.fn<NonNullable<GetCosmosClientOptions['onInteractiveSignInAvailable']>>();
         getCosmosClient(
             {
                 ...connection,
@@ -199,7 +200,7 @@ describe('Cosmos client transport configuration', () => {
         expect(onInteractiveSignInAvailable).toHaveBeenCalledOnce();
         vi.mocked(getAccessTokenForVSCode).mockResolvedValueOnce({ token: 'synthetic-token', expiresOnTimestamp: 0 });
         const [signIn] = onInteractiveSignInAvailable.mock.calls[0];
-        await expect(signIn()).resolves.toBe(true);
+        await expect(signIn(() => true)).resolves.toBe(true);
         expect(getAccessTokenForVSCode).toHaveBeenLastCalledWith(['https://cosmos.azure.com/.default'], 'test-tenant', {
             createIfNone: true,
         });
@@ -209,7 +210,7 @@ describe('Cosmos client transport configuration', () => {
         const primary = ['https://example.test/.default'];
         const fallback = ['https://cosmos.azure.com/.default'];
         const token = { token: 'synthetic-token', expiresOnTimestamp: 0 };
-        const offerSignIn = vi.fn<(retry: () => Promise<boolean>) => void>();
+        const offerSignIn = vi.fn<NonNullable<GetCosmosClientOptions['onInteractiveSignInAvailable']>>();
         vi.mocked(getAccessTokenForVSCode)
             .mockRejectedValueOnce(new Error('AADSTS500011: resource not found'))
             .mockResolvedValueOnce(null)
@@ -224,7 +225,7 @@ describe('Cosmos client transport configuration', () => {
         const credential = vi.mocked(CosmosClient).mock.calls[0][0].aadCredentials!;
         await expect(credential.getToken(primary)).rejects.toBeInstanceOf(SilentCosmosAuthenticationError);
         expect(getAccessTokenForVSCode).toHaveBeenCalledTimes(2);
-        await expect(offerSignIn.mock.calls[0][0]()).resolves.toBe(true);
+        await expect(offerSignIn.mock.calls[0][0](() => true)).resolves.toBe(true);
         await expect(credential.getToken(primary)).resolves.toBe(token);
         expect(vi.mocked(getAccessTokenForVSCode).mock.calls).toEqual([
             [primary, 'test-tenant', { silent: true }],
@@ -233,6 +234,30 @@ describe('Cosmos client transport configuration', () => {
             [primary, 'test-tenant', { silent: true }],
             [fallback, 'test-tenant', { silent: true }],
         ]);
+    });
+
+    it('does not open a fallback prompt after the original target is no longer current', async () => {
+        const primary = ['https://example.test/.default'];
+        const offerSignIn = vi.fn<NonNullable<GetCosmosClientOptions['onInteractiveSignInAvailable']>>();
+        const prompt = Promise.withResolvers<never>();
+        vi.mocked(getAccessTokenForVSCode)
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(null)
+            .mockReturnValueOnce(prompt.promise);
+        getCosmosClient(
+            { ...connection, credentials: [{ type: AuthenticationMethod.entraId, tenantId: 'test-tenant' }] },
+            { silentAuthentication: true, onInteractiveSignInAvailable: offerSignIn },
+        );
+        const credential = vi.mocked(CosmosClient).mock.calls[0][0].aadCredentials!;
+        await expect(credential.getToken(primary)).rejects.toBeInstanceOf(SilentCosmosAuthenticationError);
+
+        let current = true;
+        const signIn = offerSignIn.mock.calls[0][0](() => current);
+        current = false;
+        prompt.reject(new Error('AADSTS500011: resource not found'));
+        await expect(signIn).resolves.toBe(false);
+        expect(getAccessTokenForVSCode).toHaveBeenCalledTimes(3);
+        expect(getAccessTokenForVSCode).toHaveBeenLastCalledWith(primary, 'test-tenant', { createIfNone: true });
     });
 
     it('reports the fallback method that acquired a token without prompting for Entra', async () => {

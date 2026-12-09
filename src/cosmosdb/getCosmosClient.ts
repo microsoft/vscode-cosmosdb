@@ -27,11 +27,13 @@ export type CosmosAuthentication = {
 
 const defaultCosmosScope = 'https://cosmos.azure.com/.default';
 
+export type CosmosInteractiveSignIn = (isCurrent: () => boolean) => Promise<boolean>;
+
 export type GetCosmosClientOptions = Partial<CosmosClientOptions> & {
     wwwAuthenticate?: string; // Optional challenge for EntraID authentication
     isLlmTool?: boolean;
     silentAuthentication?: boolean;
-    onInteractiveSignInAvailable?: (signIn: () => Promise<boolean>) => void;
+    onInteractiveSignInAvailable?: (signIn: CosmosInteractiveSignIn) => void;
     onTokenAcquisition?: (pending: boolean) => void;
     onAuthenticationMethod?: (authentication: CosmosAuthentication) => void;
     onAuthenticationAttempt?: (
@@ -148,7 +150,9 @@ export function getCosmosClient(
                 async function getEntraToken(
                     tenantId: string | undefined,
                     mode: 'silent' | 'interactive' | 'existing',
+                    isCurrent?: () => boolean,
                 ) {
+                    if (isCurrent && !isCurrent()) return null;
                     const authOptions = mode === 'silent' ? { silent: true } : { createIfNone: mode === 'interactive' };
                     if (useDefaultScope) return getAccessTokenForVSCode([defaultCosmosScope], tenantId, authOptions);
 
@@ -165,6 +169,7 @@ export function getCosmosClient(
                             throw error;
                         }
                         useDefaultScope = true;
+                        if (isCurrent && !isCurrent()) return null;
                         return getAccessTokenForVSCode([defaultCosmosScope], tenantId, authOptions);
                     }
                 }
@@ -270,8 +275,8 @@ export function getCosmosClient(
                             if (fallback) return fallback;
                             useDefaultScope = false;
                         }
-                        onInteractiveSignInAvailable?.(async () =>
-                            Boolean(await getEntraToken(entraCredential.tenantId, 'interactive')),
+                        onInteractiveSignInAvailable?.(async (isCurrent) =>
+                            Boolean(await getEntraToken(entraCredential.tenantId, 'interactive', isCurrent)),
                         );
                     }
                     throw new SilentCosmosAuthenticationError();

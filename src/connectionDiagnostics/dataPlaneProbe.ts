@@ -7,7 +7,12 @@ import { type CosmosClient } from '@azure/cosmos';
 import { Agent } from 'node:https';
 import { AuthenticationMethod } from '../cosmosdb/AuthenticationMethod';
 import { type CosmosDBCredential, getCosmosDBCredentials } from '../cosmosdb/CosmosDBCredential';
-import { type CosmosAuthentication, getCosmosClient, type GetCosmosClientOptions } from '../cosmosdb/getCosmosClient';
+import {
+    type CosmosAuthentication,
+    type CosmosInteractiveSignIn,
+    getCosmosClient,
+    type GetCosmosClientOptions,
+} from '../cosmosdb/getCosmosClient';
 import { classifyAccessError, getHttpFailure, matchesDeniedPrincipal } from './classify';
 import { type CheckResult, type FailureStage, type SignInStep } from './model';
 import { diagnoseNetworkDenial, matchesAccountEndpoint } from './networkDiagnosis';
@@ -43,7 +48,7 @@ type DataPlaneProbeOptions = {
     record: (result: CheckResult) => void;
     beginQuery: () => void;
     onRoleTarget?: (roleTarget: DiagnosticsRoleTarget) => void;
-    onSignInAvailable?: (step: SignInStep, signIn: () => Promise<boolean>) => void;
+    onSignInAvailable?: (step: SignInStep, signIn: CosmosInteractiveSignIn) => void;
 };
 
 export class DataPlaneProbe {
@@ -55,7 +60,7 @@ export class DataPlaneProbe {
     private lastHttp: CheckResult['http'];
     private timeoutStage?: FailureStage;
     private pendingTokens = 0;
-    private signIn?: () => Promise<boolean>;
+    private signIn?: CosmosInteractiveSignIn;
     private readonly pendingRequests = new Map<string, FailureStage>();
 
     private readonly probeOptions = {

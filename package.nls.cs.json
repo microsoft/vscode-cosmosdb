@@ -71,7 +71,7 @@
   "cosmosdb.configuration.operation.summaries": "Umožňuje zobrazit podrobné souhrny operací a zobrazit zprávy pro akce, jako jsou zrušení databáze, přidání, odstranění dokumentu nebo podobné události.",
   "cosmosdb.configuration.save.prompt": "Při nahrávání dokumentu do cloudu zobrazit dialogové okno s upozorněním",
   "cosmosdb.configuration.csv.separator": "Oddělovač, který se má použít při exportu dat do souboru CSV (tj. ;, | nebo ,).",
-  "cosmosdb.configuration.cosmosDB.shell.path": "Full path to the executable for starting the Azure Cosmos DB shell. Configure this in user settings or remote settings; workspace settings are ignored, even in trusted workspaces. By default, the system path is searched for 'cosmosdbshell'.",
+  "cosmosdb.configuration.cosmosDB.shell.path": "Úplná cesta ke spustitelnému souboru pro spuštění prostředí Azure Cosmos DB Shell. Nakonfigurujte ji v uživatelském nebo vzdáleném nastavení. Nastavení pracovního prostoru se ignoruje i v důvěryhodných pracovních prostorech. Ve výchozím nastavení se cosmosdbshell hledá v systémové cestě.",
   "cosmosdb.configuration.cosmosDB.shell.mcp.enabled": "Povolte Azure Cosmos DB Shell Model Context Protocol Server.",
   "cosmosdb.configuration.cosmosDB.shell.mcp.port": "Port, který se má použít pro Azure Cosmos DB Shell Model Context Protocol Server",
   "cosmosdb.configuration.preferredAuthenticationMethod": "Vyberte upřednostňovanou metodu ověřování pro účty Cosmos DB.",

@@ -71,7 +71,7 @@
   "cosmosdb.configuration.operation.summaries": "詳細な操作の概要を表示し、データベースの削除、ドキュメントの追加や削除などのアクションに関するメッセージを表示します。",
   "cosmosdb.configuration.save.prompt": "ドキュメントをクラウドにアップロードするときに警告ダイアログを表示します。",
   "cosmosdb.configuration.csv.separator": "CSV ファイルにデータをエクスポートするときに使用する区切り文字 (`;`、|、`,`) です。",
-  "cosmosdb.configuration.cosmosDB.shell.path": "Full path to the executable for starting the Azure Cosmos DB shell. Configure this in user settings or remote settings; workspace settings are ignored, even in trusted workspaces. By default, the system path is searched for 'cosmosdbshell'.",
+  "cosmosdb.configuration.cosmosDB.shell.path": "Azure Cosmos DB Shell を開始するための実行可能ファイルへの完全パス。これはユーザー設定またはリモート設定で構成してください。信頼されたワークスペースであっても、ワークスペース設定は無視されます。既定では、システム パスで 'cosmosdbshell' が検索されます。",
   "cosmosdb.configuration.cosmosDB.shell.mcp.enabled": "Azure Cosmos DB Shell モデル コンテキスト プロトコル サーバーを有効にします。",
   "cosmosdb.configuration.cosmosDB.shell.mcp.port": "Azure Cosmos DB Shell モデル コンテキスト プロトコル サーバーに使用するポート。",
   "cosmosdb.configuration.preferredAuthenticationMethod": "Cosmos DB アカウントの優先認証方法を選択します。",

@@ -71,7 +71,7 @@
   "cosmosdb.configuration.operation.summaries": "显示详细的操作摘要，展示数据库删除、文档添加、删除或类似事件的消息。",
   "cosmosdb.configuration.save.prompt": "将文档上传到云端时显示警告对话框。",
   "cosmosdb.configuration.csv.separator": "将数据导出到 CSV 文件时使用的分隔符(即 `;`, | or `,`)。",
-  "cosmosdb.configuration.cosmosDB.shell.path": "Full path to the executable for starting the Azure Cosmos DB shell. Configure this in user settings or remote settings; workspace settings are ignored, even in trusted workspaces. By default, the system path is searched for 'cosmosdbshell'.",
+  "cosmosdb.configuration.cosmosDB.shell.path": "指向用于启动 Azure Cosmos DB shell 的可执行文件的完整路径。请在用户设置或远程设置中配置此项；即使在受信任的工作区中，也会忽略工作区设置。默认情况下，系统会在系统路径中搜索 'cosmosdbshell'。",
   "cosmosdb.configuration.cosmosDB.shell.mcp.enabled": "启用 Azure Cosmos DB shell 模型上下文协议服务器。",
   "cosmosdb.configuration.cosmosDB.shell.mcp.port": "用于 Azure Cosmos DB Shell 模型上下文协议服务器的端口。",
   "cosmosdb.configuration.preferredAuthenticationMethod": "为 Cosmos DB 帐户选择首选身份验证方法。",

@@ -71,7 +71,7 @@
   "cosmosdb.configuration.operation.summaries": "Mostra riepiloghi dettagliati delle operazioni, che mostrano messaggi per azioni quali eliminazioni di database, aggiunte di documenti, eliminazioni o eventi simili.",
   "cosmosdb.configuration.save.prompt": "Mostra una finestra di dialogo di avviso durante il caricamento di un documento nel cloud.",
   "cosmosdb.configuration.csv.separator": "Separatore da usare durante l'esportazione dei dati in un file CSV, ad esempio \";\", | o \",\".",
-  "cosmosdb.configuration.cosmosDB.shell.path": "Full path to the executable for starting the Azure Cosmos DB shell. Configure this in user settings or remote settings; workspace settings are ignored, even in trusted workspaces. By default, the system path is searched for 'cosmosdbshell'.",
+  "cosmosdb.configuration.cosmosDB.shell.path": "Percorso completo dell'eseguibile per l'avvio della shell di Azure Cosmos DB. Configura questa opzione nelle impostazioni utente o nelle impostazioni remote; Le impostazioni dell'area di lavoro vengono ignorate, anche nelle aree di lavoro attendibili. Per impostazione predefinita, nel percorso di sistema viene eseguita la ricerca di 'cosmosdbshell'.",
   "cosmosdb.configuration.cosmosDB.shell.mcp.enabled": "Abilitare Azure Cosmos DB shell Model Context Protocol Server.",
   "cosmosdb.configuration.cosmosDB.shell.mcp.port": "Porta da utilizzare per Azure Cosmos DB Shell Model Context Protocol Server.",
   "cosmosdb.configuration.preferredAuthenticationMethod": "Selezionare un metodo di autenticazione preferito per gli account Cosmos DB.",

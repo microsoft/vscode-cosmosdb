@@ -57,6 +57,7 @@ function createPanel(_viewType: string, title: string): vscode.WebviewPanel {
     const panel = {
         title,
         webview: { html: '', cspSource: 'test-webview:', asWebviewUri: (uri: vscode.Uri) => uri },
+        reveal() {},
         onDidDispose: disposed.event,
         dispose: () => {
             if (closed) return;
@@ -158,7 +159,7 @@ it('signs in only for the current completed run and starts a new diagnosis after
     const signIn = vi.fn().mockResolvedValueOnce(false).mockReturnValueOnce(session.promise);
     offerSignIn?.('access', signIn);
     expect(context.getState().signInStep).toBeUndefined();
-    await expect(context.signIn('run-one')).resolves.toBeUndefined();
+    await expect(context.signIn('run-one')).resolves.toBe('unavailable');
 
     publish({
         kind: 'azure',
@@ -167,7 +168,7 @@ it('signs in only for the current completed run and starts a new diagnosis after
         trace: { runId: 'run-one', lines: [] },
     });
     expect(context.getState().signInStep).toBe('access');
-    await expect(context.signIn('stale-run')).resolves.toBeUndefined();
+    await expect(context.signIn('stale-run')).resolves.toBe('unavailable');
     expect(signIn).not.toHaveBeenCalled();
 
     await expect(context.signIn('run-one')).resolves.toBeUndefined();
@@ -181,6 +182,38 @@ it('signs in only for the current completed run and starts a new diagnosis after
     session.resolve(true);
     await expect(pending).resolves.toMatchObject({ signInStep: undefined });
     expect(runDiagnostics).toHaveBeenCalledTimes(2);
+});
+
+it('keeps sign-in available when reopening the same saved connection, but not after its tenant changes', async () => {
+    const saved = {
+        id: 'saved',
+        storageId: 'saved',
+        name: 'Saved account',
+        isEmulator: false,
+        connectionString: 'AccountEndpoint=https://example.test/;',
+        tenantId: 'original-tenant',
+    };
+    const target = { kind: 'attached', account: saved, probe: 'nosql' } as const;
+    const { context } = open(target);
+    const [, , publish, , , offerSignIn] = vi.mocked(runDiagnostics).mock.lastCall!;
+    const signIn = vi.fn().mockResolvedValue(false);
+    offerSignIn?.('access', signIn);
+    publish({
+        kind: 'attached',
+        phase: 'completed',
+        checks: [{ step: 'access', status: 'failed', finding: 'tokenUnavailable' }],
+        trace: { runId: 'run-one', lines: [] },
+    });
+
+    ConnectionDiagnosticsTab.render({ ...target, account: { ...saved } });
+    expect(context.getState().signInStep).toBe('access');
+    await expect(context.signIn('run-one')).resolves.toBeUndefined();
+    expect(signIn).toHaveBeenCalledOnce();
+
+    ConnectionDiagnosticsTab.render({ ...target, account: { ...saved, tenantId: 'new-tenant' } });
+    expect(context.getState().signInStep).toBeUndefined();
+    await expect(context.signIn('run-one')).resolves.toBe('unavailable');
+    expect(signIn).toHaveBeenCalledOnce();
 });
 
 it('allows only one concurrent role request and disables it after success', async () => {

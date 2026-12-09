@@ -25,7 +25,7 @@ export type DiagnosticsRouterContext = BaseRouterContext & {
     rerun(): void;
     cancel(): void;
     addDataRole(runId: string, context: IActionContext): Promise<RoleActionOutcome>;
-    signIn(runId: string): Promise<DiagnosticsState | undefined>;
+    signIn(runId: string): Promise<DiagnosticsState | 'unavailable' | undefined>;
 };
 
 function reportProcedure(

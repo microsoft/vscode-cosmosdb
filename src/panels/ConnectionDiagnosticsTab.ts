@@ -18,13 +18,29 @@ import {
     type DiagnosticsTarget,
     getConnectionDetails,
     getDiagnosticsAzureAccount,
-    type AccountDiagnosticsTarget,
 } from '../connectionDiagnostics/target';
 import { maskConnectionTelemetry } from '../cosmosdb/maskConnectionTelemetry';
 import { type NoSqlQueryConnection } from '../cosmosdb/NoSqlQueryConnection';
 import { BaseTab } from './BaseTab';
 import { connectionDiagnosticsRouter, type DiagnosticsRouterContext } from './trpc/routers/connectionDiagnosticsRouter';
 import { diagnosticsCallerFactory } from './trpc/trpc';
+
+function matchesSignInSource(previous: DiagnosticsTarget, current: DiagnosticsTarget): boolean {
+    if (previous === current) return true;
+    if (previous.kind !== current.kind || previous.probe !== current.probe) return false;
+    if (previous.kind === 'queryEditor' || current.kind === 'queryEditor') {
+        return (
+            previous.kind === 'queryEditor' &&
+            current.kind === 'queryEditor' &&
+            previous.connection === current.connection
+        );
+    }
+    if (previous.account.id !== current.account.id) return false;
+    const before = getConnectionDetails(previous);
+    const after = getConnectionDetails(current);
+
+    return before.endpoint === after.endpoint && before.key === after.key && before.tenantId === after.tenantId;
+}
 
 export class ConnectionDiagnosticsTab extends BaseTab {
     private static readonly viewType = 'cosmosDbConnectionDiagnostics';
@@ -37,7 +53,7 @@ export class ConnectionDiagnosticsTab extends BaseTab {
     private signingIn = false;
     private signInTarget?: {
         step: SignInStep;
-        source: AccountDiagnosticsTarget['account'] | NoSqlQueryConnection;
+        source: DiagnosticsTarget;
         signIn: () => Promise<boolean>;
     };
 
@@ -140,20 +156,21 @@ export class ConnectionDiagnosticsTab extends BaseTab {
             },
             (step, signIn) => {
                 if (this.isDisposed || controller.signal.aborted) return;
-                this.signInTarget = {
-                    step,
-                    signIn,
-                    source: target.kind === 'queryEditor' ? target.connection : target.account,
-                };
+                this.signInTarget = { step, signIn, source: target };
             },
         );
     }
 
     private getSignInStep(): SignInStep | undefined {
         const target = this.signInTarget;
-        const source = this.target.kind === 'queryEditor' ? this.target.connection : this.target.account;
-
-        if (this.isDisposed || this.state.phase !== 'completed' || !target || target.source !== source) return;
+        if (
+            this.isDisposed ||
+            this.state.phase !== 'completed' ||
+            !target ||
+            !matchesSignInSource(target.source, this.target)
+        ) {
+            return;
+        }
         return this.state.checks.some(({ step, finding }) => step === target.step && finding === 'tokenUnavailable')
             ? target.step
             : undefined;
@@ -168,16 +185,20 @@ export class ConnectionDiagnosticsTab extends BaseTab {
         };
     }
 
-    private async signIn(runId: string): Promise<DiagnosticsState | undefined> {
+    private async signIn(runId: string): Promise<DiagnosticsState | 'unavailable' | undefined> {
         const target = this.signInTarget;
         const isCurrent = () =>
             target === this.signInTarget && runId === this.state.trace?.runId && this.getSignInStep() !== undefined;
 
-        if (!target || !isCurrent() || this.signingIn || this.applyingRole) return;
+        if (!target || !isCurrent()) return 'unavailable';
+        if (this.signingIn || this.applyingRole) return;
         this.signingIn = true;
         try {
-            if (!(await target.signIn()) || !isCurrent()) return;
+            const signedIn = await target.signIn();
+            if (!isCurrent()) return 'unavailable';
+            if (!signedIn) return;
         } catch {
+            if (!isCurrent()) return 'unavailable';
             // Provider errors may include account details. The webview shows a local retry message.
             throw new Error(l10n.t('Microsoft Entra sign-in was not completed. Try again.'));
         } finally {

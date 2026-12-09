@@ -393,6 +393,22 @@ it.each(['access', 'query'] as const)(
     },
 );
 
+it('removes stale sign-in and directs the user to rerun diagnostics', async () => {
+    client.state.query.mockResolvedValue({
+        ...completed,
+        signInStep: 'access',
+        checks: [{ step: 'access', finding: 'tokenUnavailable', status: 'failed' }],
+    } satisfies DiagnosticsState);
+    client.signIn.mutate.mockResolvedValue('unavailable');
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.click(await screen.findByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText(/Re-run diagnostics before signing in/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Re-run' })).toHaveFocus();
+});
+
 it.each([undefined, 'container'] as const)(
     'keeps role actions in the access check without a separate group and restores focus (scope: %s)',
     async (scope) => {

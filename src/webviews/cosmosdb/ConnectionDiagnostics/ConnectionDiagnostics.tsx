@@ -300,6 +300,11 @@ export function ConnectionDiagnostics() {
             if (signInButton.current?.ownerDocument.activeElement === signInButton.current) {
                 primaryButton.current?.focus();
             }
+            if (next === 'unavailable') {
+                setState({ ...state, signInStep: undefined });
+                setFailure(l10n.t('This result is no longer current. Re-run diagnostics before signing in.'));
+                return;
+            }
             setHelpFailure(undefined);
             setReportFeedback(undefined);
             setRoleFeedback(undefined);

@@ -136,6 +136,7 @@ export function ConnectionDiagnostics() {
     const { announce } = useAnnounce();
     const primaryButton = useRef<HTMLButtonElement>(null);
     const addRoleButton = useRef<HTMLButtonElement>(null);
+    const signInButton = useRef<HTMLButtonElement>(null);
     const reportButton = useRef<HTMLButtonElement>(null);
     const outputButton = useRef<HTMLButtonElement>(null);
     const shareButton = useRef<HTMLButtonElement>(null);
@@ -149,6 +150,7 @@ export function ConnectionDiagnostics() {
     const [roleFeedback, setRoleFeedback] = useState<string>();
     const [pending, setPending] = useState(false);
     const [assigningRole, setAssigningRole] = useState(false);
+    const [signingIn, setSigningIn] = useState(false);
     const [cancelling, setCancelling] = useState(false);
     const [now, setNow] = useState(Date.now);
 
@@ -201,9 +203,11 @@ export function ConnectionDiagnostics() {
     }, [announce, progress]);
 
     const roleProgress = l10n.t('Adding Data Contributor role…');
+    const signInProgress = l10n.t('Waiting for Microsoft Entra sign-in…');
     useEffect(() => {
         if (assigningRole) announce(roleProgress, { polite: true, batchId: 'diagnostics-role-progress' });
-    }, [announce, assigningRole, roleProgress]);
+        if (signingIn) announce(signInProgress, { polite: true, batchId: 'diagnostics-sign-in-progress' });
+    }, [announce, assigningRole, roleProgress, signingIn, signInProgress]);
 
     async function runAction() {
         setPending(true);
@@ -276,6 +280,40 @@ export function ConnectionDiagnostics() {
             setRoleFeedback(failed);
         } finally {
             setAssigningRole(false);
+            setPending(false);
+        }
+    }
+
+    async function signIn() {
+        const runId = state?.trace?.runId;
+        if (!runId || !state?.signInStep) return;
+        setPending(true);
+        setSigningIn(true);
+        setFailure(undefined);
+        const failed = l10n.t('Microsoft Entra sign-in was not completed. Try again.');
+        try {
+            const next = await client.signIn.mutate({ runId });
+            if (!next) {
+                setFailure(failed);
+                return;
+            }
+            if (signInButton.current?.ownerDocument.activeElement === signInButton.current) {
+                primaryButton.current?.focus();
+            }
+            if (next === 'unavailable') {
+                setState({ ...state, signInStep: undefined });
+                setFailure(l10n.t('This result is no longer current. Re-run diagnostics before signing in.'));
+                return;
+            }
+            setHelpFailure(undefined);
+            setReportFeedback(undefined);
+            setRoleFeedback(undefined);
+            setState(next);
+            setRevision((value) => value + 1);
+        } catch {
+            setFailure(failed);
+        } finally {
+            setSigningIn(false);
             setPending(false);
         }
     }
@@ -373,6 +411,21 @@ export function ConnectionDiagnostics() {
                                     state={state}
                                     openHelp={(topic) => void openHelp(step, topic)}
                                     helpFailed={helpFailure === step}
+                                    signInAction={
+                                        state?.signInStep === step && (
+                                            <Button
+                                                ref={signInButton}
+                                                size="small"
+                                                appearance="primary"
+                                                disabledFocusable={pending || needsRefresh}
+                                                aria-busy={signingIn || undefined}
+                                                icon={signingIn ? <Spinner size="extra-tiny" aria-hidden /> : undefined}
+                                                onClick={() => void signIn()}
+                                            >
+                                                {l10n.t('Sign in')}
+                                            </Button>
+                                        )
+                                    }
                                     roleFeedback={step === 'access' ? roleFeedback : undefined}
                                     roleAction={
                                         step === 'access' &&

@@ -7,9 +7,14 @@ import { type CosmosClient } from '@azure/cosmos';
 import { Agent } from 'node:https';
 import { AuthenticationMethod } from '../cosmosdb/AuthenticationMethod';
 import { type CosmosDBCredential, getCosmosDBCredentials } from '../cosmosdb/CosmosDBCredential';
-import { type CosmosAuthentication, getCosmosClient, type GetCosmosClientOptions } from '../cosmosdb/getCosmosClient';
+import {
+    type CosmosAuthentication,
+    type CosmosInteractiveSignIn,
+    getCosmosClient,
+    type GetCosmosClientOptions,
+} from '../cosmosdb/getCosmosClient';
 import { classifyAccessError, getHttpFailure, matchesDeniedPrincipal } from './classify';
-import { type CheckResult, type FailureStage } from './model';
+import { type CheckResult, type FailureStage, type SignInStep } from './model';
 import { diagnoseNetworkDenial, matchesAccountEndpoint } from './networkDiagnosis';
 import { type DiagnosticsRoleTarget } from './roleAction';
 import { type DiagnosticsRunTrace, sdkStage } from './runTrace';
@@ -43,6 +48,7 @@ type DataPlaneProbeOptions = {
     record: (result: CheckResult) => void;
     beginQuery: () => void;
     onRoleTarget?: (roleTarget: DiagnosticsRoleTarget) => void;
+    onSignInAvailable?: (step: SignInStep, signIn: CosmosInteractiveSignIn) => void;
 };
 
 export class DataPlaneProbe {
@@ -54,6 +60,7 @@ export class DataPlaneProbe {
     private lastHttp: CheckResult['http'];
     private timeoutStage?: FailureStage;
     private pendingTokens = 0;
+    private signIn?: CosmosInteractiveSignIn;
     private readonly pendingRequests = new Map<string, FailureStage>();
 
     private readonly probeOptions = {
@@ -177,6 +184,9 @@ export class DataPlaneProbe {
                 this.probeOptions.onHttpRequest(request);
             },
             silentAuthentication: true,
+            onInteractiveSignInAvailable: (signIn) => {
+                if (!emulator) this.signIn = signIn;
+            },
             onAuthenticationMethod: ({ method, principal }) => {
                 this.auth = authLabels[method];
                 this.principal = principal;
@@ -240,6 +250,7 @@ export class DataPlaneProbe {
         this.lastRequest = undefined;
         this.lastOrigin = undefined;
         this.lastHttp = undefined;
+        this.signIn = undefined;
     }
 
     private recordFailure(error: unknown): CheckResult {
@@ -271,6 +282,9 @@ export class DataPlaneProbe {
             ...(http ? { http } : {}),
             ...(networkDiagnosis ? { networkDiagnosis } : {}),
         };
+        if (result.finding === 'tokenUnavailable' && this.signIn) {
+            this.options.onSignInAvailable?.(this.stage === 'query' ? 'query' : 'access', this.signIn);
+        }
         this.options.record(result);
         return result;
     }

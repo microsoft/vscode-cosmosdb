@@ -25,10 +25,15 @@ export type CosmosAuthentication = {
     principal?: { id: string; label?: string };
 };
 
+const defaultCosmosScope = 'https://cosmos.azure.com/.default';
+
+export type CosmosInteractiveSignIn = (isCurrent: () => boolean) => Promise<boolean>;
+
 export type GetCosmosClientOptions = Partial<CosmosClientOptions> & {
     wwwAuthenticate?: string; // Optional challenge for EntraID authentication
     isLlmTool?: boolean;
     silentAuthentication?: boolean;
+    onInteractiveSignInAvailable?: (signIn: CosmosInteractiveSignIn) => void;
     onTokenAcquisition?: (pending: boolean) => void;
     onAuthenticationMethod?: (authentication: CosmosAuthentication) => void;
     onAuthenticationAttempt?: (
@@ -94,6 +99,7 @@ export function getCosmosClient(
     const {
         isLlmTool = false,
         silentAuthentication = false,
+        onInteractiveSignInAvailable,
         wwwAuthenticate,
         onTokenAcquisition,
         onAuthenticationMethod,
@@ -133,6 +139,40 @@ export function getCosmosClient(
             getToken: async (scopes, tokenOptions) => {
                 // Fix scopes for test environments
                 const normalizedAuthScopes = normalizeCosmosScopes(scopes);
+                const entraScopes = wwwAuthenticate
+                    ? { scopes: normalizedAuthScopes, wwwAuthenticate }
+                    : normalizedAuthScopes;
+                let useDefaultScope = false;
+                let primarySessionMissing = false;
+                const canUseDefaultScope =
+                    silentAuthentication && !wwwAuthenticate && !normalizedAuthScopes.includes(defaultCosmosScope);
+
+                async function getEntraToken(
+                    tenantId: string | undefined,
+                    mode: 'silent' | 'interactive' | 'existing',
+                    isCurrent?: () => boolean,
+                ) {
+                    if (isCurrent && !isCurrent()) return null;
+                    const authOptions = mode === 'silent' ? { silent: true } : { createIfNone: mode === 'interactive' };
+                    if (useDefaultScope) return getAccessTokenForVSCode([defaultCosmosScope], tenantId, authOptions);
+
+                    try {
+                        const token = await getAccessTokenForVSCode(entraScopes, tenantId, authOptions);
+                        if (mode === 'silent') primarySessionMissing = !token;
+                        return token;
+                    } catch (error) {
+                        // Silent diagnostics wrap auth errors before the SDK can handle its resource-not-found fallback.
+                        if (
+                            !canUseDefaultScope ||
+                            !(error instanceof Error && error.message.includes('AADSTS500011'))
+                        ) {
+                            throw error;
+                        }
+                        useDefaultScope = true;
+                        if (isCurrent && !isCurrent()) return null;
+                        return getAccessTokenForVSCode([defaultCosmosScope], tenantId, authOptions);
+                    }
+                }
 
                 // Track errors for better diagnostics
                 const errors: string[] = [];
@@ -155,12 +195,9 @@ export function getCosmosClient(
                                 return null;
 
                             case AuthenticationMethod.entraId: {
-                                token = await getAccessTokenForVSCode(
-                                    wwwAuthenticate
-                                        ? { scopes: normalizedAuthScopes, wwwAuthenticate }
-                                        : normalizedAuthScopes,
+                                token = await getEntraToken(
                                     credential.tenantId,
-                                    silentAuthentication ? { silent: true } : { createIfNone: forcePrompt },
+                                    silentAuthentication ? 'silent' : forcePrompt ? 'interactive' : 'existing',
                                 );
                                 break;
                             }
@@ -228,16 +265,27 @@ export function getCosmosClient(
                     if (result) return result;
                 }
 
+                const entraCredential = nonKeyCredentials.find((cred) => cred.type === AuthenticationMethod.entraId);
                 if (silentAuthentication) {
+                    if (entraCredential) {
+                        // An interactive retry may have established only a default-scope session.
+                        if (canUseDefaultScope && primarySessionMissing && !useDefaultScope) {
+                            useDefaultScope = true;
+                            const fallback = await tryCredential(entraCredential, false);
+                            if (fallback) return fallback;
+                            useDefaultScope = false;
+                        }
+                        onInteractiveSignInAvailable?.(async (isCurrent) =>
+                            Boolean(await getEntraToken(entraCredential.tenantId, 'interactive', isCurrent)),
+                        );
+                    }
                     throw new SilentCosmosAuthenticationError();
                 }
 
                 // 3. Last resort - Try EntraID again with forced prompting
-                const entraIdCreds = credentials.filter((cred) => cred.type === AuthenticationMethod.entraId);
-
-                if (entraIdCreds.length > 0) {
+                if (entraCredential) {
                     // Force prompt on Entra ID as last resort
-                    const result = await tryCredential(entraIdCreds[0], true);
+                    const result = await tryCredential(entraCredential, true);
                     if (result) return result;
 
                     errors.push(l10n.t('Last-resort interactive EntraID authentication failed'));
@@ -314,7 +362,7 @@ function normalizeCosmosScope(scope: string): string {
     }
     const prefix = scope.substring(0, scope.length - fabricSuffix.length);
     if (prefix.endsWith('dxt-sql') || prefix.endsWith('msit-sql') || prefix.endsWith('daily-sql')) {
-        return 'https://cosmos.azure.com/.default';
+        return defaultCosmosScope;
     }
 
     return scope;

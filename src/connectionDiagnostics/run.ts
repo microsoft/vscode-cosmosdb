@@ -25,6 +25,7 @@ export async function runDiagnostics(
     publish: (state: DiagnosticsState) => void,
     onRoleTarget?: (roleTarget: DiagnosticsRoleTarget) => void,
     onLocalTrace?: (lines: readonly string[]) => void,
+    onSignInAvailable?: RunChecksOptions['onSignInAvailable'],
 ): Promise<void> {
     const emulator = target.kind === 'emulator' || (target.kind === 'queryEditor' && target.connection.isEmulator);
     const azureAccount = getDiagnosticsAzureAccount(target);
@@ -49,7 +50,18 @@ export async function runDiagnostics(
     try {
         begin(progress.active);
         signal.throwIfAborted();
-        await runChecks({ target, signal, emulator, azureAccount, trace, checks, begin, recordEndpoint, onRoleTarget });
+        await runChecks({
+            target,
+            signal,
+            emulator,
+            azureAccount,
+            trace,
+            checks,
+            begin,
+            recordEndpoint,
+            onRoleTarget,
+            onSignInAvailable,
+        });
         if (target.kind === 'azure') {
             signal.throwIfAborted();
             begin('accountOverview');
@@ -92,6 +104,7 @@ type RunChecksOptions = {
     begin: (step: Step) => void;
     recordEndpoint: (url: URL) => void;
     onRoleTarget?: (roleTarget: DiagnosticsRoleTarget) => void;
+    onSignInAvailable?: ConstructorParameters<typeof DataPlaneProbe>[0]['onSignInAvailable'];
 };
 
 async function runChecks(options: RunChecksOptions): Promise<void> {
@@ -131,6 +144,7 @@ async function runChecks(options: RunChecksOptions): Promise<void> {
             signal,
             trace,
             onRoleTarget,
+            onSignInAvailable: options.onSignInAvailable,
             record: (result) => checks.push(result),
             beginQuery: () => begin('query'),
         }).run();

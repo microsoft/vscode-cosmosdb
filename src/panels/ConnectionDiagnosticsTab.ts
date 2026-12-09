@@ -7,7 +7,7 @@ import { type IActionContext } from '@microsoft/vscode-azext-utils';
 import { attachTrpc } from '@microsoft/vscode-ext-webview/host';
 import * as l10n from '@vscode/l10n';
 import * as vscode from 'vscode';
-import { type DiagnosticsState } from '../connectionDiagnostics/model';
+import { type DiagnosticsState, type SignInStep } from '../connectionDiagnostics/model';
 import {
     assignDiagnosticsDataRole,
     type DiagnosticsRoleTarget,
@@ -18,6 +18,7 @@ import {
     type DiagnosticsTarget,
     getConnectionDetails,
     getDiagnosticsAzureAccount,
+    type AccountDiagnosticsTarget,
 } from '../connectionDiagnostics/target';
 import { maskConnectionTelemetry } from '../cosmosdb/maskConnectionTelemetry';
 import { type NoSqlQueryConnection } from '../cosmosdb/NoSqlQueryConnection';
@@ -33,6 +34,12 @@ export class ConnectionDiagnosticsTab extends BaseTab {
     private controller?: AbortController;
     private applyingRole = false;
     private roleTarget?: DiagnosticsRoleTarget;
+    private signingIn = false;
+    private signInTarget?: {
+        step: SignInStep;
+        source: AccountDiagnosticsTarget['account'] | NoSqlQueryConnection;
+        signIn: () => Promise<boolean>;
+    };
 
     private constructor(
         panel: vscode.WebviewPanel,
@@ -62,15 +69,12 @@ export class ConnectionDiagnosticsTab extends BaseTab {
         };
         try {
             const context: DiagnosticsRouterContext = {
-                getState: () => ({
-                    ...this.state,
-                    connectionName: ConnectionDiagnosticsTab.connectionName(this.target),
-                    canAddDataRole: this.state.phase === 'completed' && !!this.roleTarget,
-                }),
+                getState: () => this.getState(),
                 getLocalTrace: () => this.localTrace,
                 rerun: () => this.startRun(),
                 cancel: () => this.controller?.abort(),
                 addDataRole: (runId, actionContext) => this.addDataRole(runId, actionContext),
+                signIn: (runId) => this.signIn(runId),
             };
             this.disposables.push(
                 attachTrpc(panel, context, connectionDiagnosticsRouter, diagnosticsCallerFactory).disposable,
@@ -113,8 +117,9 @@ export class ConnectionDiagnosticsTab extends BaseTab {
     }
 
     private startRun(): void {
-        if (this.isDisposed || this.controller || this.applyingRole) return;
+        if (this.isDisposed || this.controller || this.applyingRole || this.signingIn) return;
         this.roleTarget = undefined;
+        this.signInTarget = undefined;
         this.localTrace = [];
         const target = this.target;
         const controller = new AbortController();
@@ -133,7 +138,53 @@ export class ConnectionDiagnosticsTab extends BaseTab {
             (lines) => {
                 if (!this.isDisposed) this.localTrace = lines;
             },
+            (step, signIn) => {
+                if (this.isDisposed || controller.signal.aborted) return;
+                this.signInTarget = {
+                    step,
+                    signIn,
+                    source: target.kind === 'queryEditor' ? target.connection : target.account,
+                };
+            },
         );
+    }
+
+    private getSignInStep(): SignInStep | undefined {
+        const target = this.signInTarget;
+        const source = this.target.kind === 'queryEditor' ? this.target.connection : this.target.account;
+
+        if (this.isDisposed || this.state.phase !== 'completed' || !target || target.source !== source) return;
+        return this.state.checks.some(({ step, finding }) => step === target.step && finding === 'tokenUnavailable')
+            ? target.step
+            : undefined;
+    }
+
+    private getState(): DiagnosticsState {
+        return {
+            ...this.state,
+            connectionName: ConnectionDiagnosticsTab.connectionName(this.target),
+            canAddDataRole: this.state.phase === 'completed' && !!this.roleTarget,
+            signInStep: this.getSignInStep(),
+        };
+    }
+
+    private async signIn(runId: string): Promise<DiagnosticsState | undefined> {
+        const target = this.signInTarget;
+        const isCurrent = () =>
+            target === this.signInTarget && runId === this.state.trace?.runId && this.getSignInStep() !== undefined;
+
+        if (!target || !isCurrent() || this.signingIn || this.applyingRole) return;
+        this.signingIn = true;
+        try {
+            if (!(await target.signIn()) || !isCurrent()) return;
+        } catch {
+            // Provider errors may include account details. The webview shows a local retry message.
+            throw new Error(l10n.t('Microsoft Entra sign-in was not completed. Try again.'));
+        } finally {
+            this.signingIn = false;
+        }
+        this.startRun();
+        return this.getState();
     }
 
     private async addDataRole(runId: string, context: IActionContext): Promise<RoleActionOutcome> {
@@ -144,7 +195,7 @@ export class ConnectionDiagnosticsTab extends BaseTab {
             runId === this.state.trace?.runId &&
             roleTarget === this.roleTarget &&
             roleTarget?.account.id === getDiagnosticsAzureAccount(this.target)?.id;
-        if (!roleTarget || this.applyingRole || !isCurrent()) return 'unavailable';
+        if (!roleTarget || this.applyingRole || this.signingIn || !isCurrent()) return 'unavailable';
         this.applyingRole = true;
         try {
             const outcome = await assignDiagnosticsDataRole(context, roleTarget, isCurrent);

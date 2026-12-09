@@ -151,6 +151,38 @@ it('shows the validated origin published by the run instead of the cached Azure 
     expect(context.getState().connectionEndpoint).toBe('https://new.example.test');
 });
 
+it('signs in only for the current completed run and starts a new diagnosis after success', async () => {
+    const { context } = open();
+    const [, , publish, , , offerSignIn] = vi.mocked(runDiagnostics).mock.lastCall!;
+    const session = Promise.withResolvers<boolean>();
+    const signIn = vi.fn().mockResolvedValueOnce(false).mockReturnValueOnce(session.promise);
+    offerSignIn?.('access', signIn);
+    expect(context.getState().signInStep).toBeUndefined();
+    await expect(context.signIn('run-one')).resolves.toBeUndefined();
+
+    publish({
+        kind: 'azure',
+        phase: 'completed',
+        checks: [{ step: 'access', status: 'failed', finding: 'tokenUnavailable' }],
+        trace: { runId: 'run-one', lines: [] },
+    });
+    expect(context.getState().signInStep).toBe('access');
+    await expect(context.signIn('stale-run')).resolves.toBeUndefined();
+    expect(signIn).not.toHaveBeenCalled();
+
+    await expect(context.signIn('run-one')).resolves.toBeUndefined();
+    expect(runDiagnostics).toHaveBeenCalledOnce();
+    const pending = context.signIn('run-one');
+    await expect(context.signIn('run-one')).resolves.toBeUndefined();
+    expect(signIn).toHaveBeenCalledTimes(2);
+    context.rerun();
+    expect(runDiagnostics).toHaveBeenCalledOnce();
+
+    session.resolve(true);
+    await expect(pending).resolves.toMatchObject({ signInStep: undefined });
+    expect(runDiagnostics).toHaveBeenCalledTimes(2);
+});
+
 it('allows only one concurrent role request and disables it after success', async () => {
     const { context } = open();
     finishRun('run-one', principal);

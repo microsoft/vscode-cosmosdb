@@ -177,12 +177,13 @@ describe('Cosmos client transport configuration', () => {
     it('does not prompt or log raw credential errors for diagnostic authentication', async () => {
         vi.mocked(getAccessTokenForVSCode).mockRejectedValueOnce(new Error('sensitive auth details'));
         const onAuthenticationMethod = vi.fn();
+        const onInteractiveSignInAvailable = vi.fn<(retry: () => Promise<boolean>) => void>();
         getCosmosClient(
             {
                 ...connection,
                 credentials: [{ type: AuthenticationMethod.entraId, tenantId: 'test-tenant' }],
             },
-            { silentAuthentication: true, onAuthenticationMethod },
+            { silentAuthentication: true, onAuthenticationMethod, onInteractiveSignInAvailable },
         );
 
         const credential = vi.mocked(CosmosClient).mock.calls[0][0].aadCredentials!;
@@ -195,6 +196,13 @@ describe('Cosmos client transport configuration', () => {
             { silent: true },
         );
         expect(onAuthenticationMethod).not.toHaveBeenCalled();
+        expect(onInteractiveSignInAvailable).toHaveBeenCalledOnce();
+        vi.mocked(getAccessTokenForVSCode).mockResolvedValueOnce({ token: 'synthetic-token', expiresOnTimestamp: 0 });
+        const [signIn] = onInteractiveSignInAvailable.mock.calls[0];
+        await expect(signIn()).resolves.toBe(true);
+        expect(getAccessTokenForVSCode).toHaveBeenLastCalledWith(['https://cosmos.azure.com/.default'], 'test-tenant', {
+            createIfNone: true,
+        });
     });
 
     it('reports the fallback method that acquired a token without prompting for Entra', async () => {
@@ -207,6 +215,7 @@ describe('Cosmos client transport configuration', () => {
         vi.spyOn(ManagedIdentityCredential.prototype, 'getToken').mockResolvedValueOnce(accessToken);
         const onAuthenticationMethod = vi.fn();
         const onAuthenticationAttempt = vi.fn();
+        const onInteractiveSignInAvailable = vi.fn();
         getCosmosClient(
             {
                 ...connection,
@@ -215,7 +224,12 @@ describe('Cosmos client transport configuration', () => {
                     { type: AuthenticationMethod.managedIdentity, clientId: undefined },
                 ],
             },
-            { silentAuthentication: true, onAuthenticationMethod, onAuthenticationAttempt },
+            {
+                silentAuthentication: true,
+                onAuthenticationMethod,
+                onAuthenticationAttempt,
+                onInteractiveSignInAvailable,
+            },
         );
 
         const credential = vi.mocked(CosmosClient).mock.calls[0][0].aadCredentials!;
@@ -233,6 +247,7 @@ describe('Cosmos client transport configuration', () => {
             [AuthenticationMethod.entraId, 'unavailable', undefined],
             [AuthenticationMethod.managedIdentity, 'succeeded', 'default'],
         ]);
+        expect(onInteractiveSignInAvailable).not.toHaveBeenCalled();
     });
 
     it.each(['f89e099d-3d03-46b0-b36d-d0ab4eaa81af', undefined])(

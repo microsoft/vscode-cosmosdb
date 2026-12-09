@@ -29,6 +29,7 @@ export type GetCosmosClientOptions = Partial<CosmosClientOptions> & {
     wwwAuthenticate?: string; // Optional challenge for EntraID authentication
     isLlmTool?: boolean;
     silentAuthentication?: boolean;
+    onInteractiveSignInAvailable?: (signIn: () => Promise<boolean>) => void;
     onTokenAcquisition?: (pending: boolean) => void;
     onAuthenticationMethod?: (authentication: CosmosAuthentication) => void;
     onAuthenticationAttempt?: (
@@ -94,6 +95,7 @@ export function getCosmosClient(
     const {
         isLlmTool = false,
         silentAuthentication = false,
+        onInteractiveSignInAvailable,
         wwwAuthenticate,
         onTokenAcquisition,
         onAuthenticationMethod,
@@ -133,6 +135,9 @@ export function getCosmosClient(
             getToken: async (scopes, tokenOptions) => {
                 // Fix scopes for test environments
                 const normalizedAuthScopes = normalizeCosmosScopes(scopes);
+                const entraScopes = wwwAuthenticate
+                    ? { scopes: normalizedAuthScopes, wwwAuthenticate }
+                    : normalizedAuthScopes;
 
                 // Track errors for better diagnostics
                 const errors: string[] = [];
@@ -156,9 +161,7 @@ export function getCosmosClient(
 
                             case AuthenticationMethod.entraId: {
                                 token = await getAccessTokenForVSCode(
-                                    wwwAuthenticate
-                                        ? { scopes: normalizedAuthScopes, wwwAuthenticate }
-                                        : normalizedAuthScopes,
+                                    entraScopes,
                                     credential.tenantId,
                                     silentAuthentication ? { silent: true } : { createIfNone: forcePrompt },
                                 );
@@ -228,16 +231,24 @@ export function getCosmosClient(
                     if (result) return result;
                 }
 
+                const entraCredential = nonKeyCredentials.find((cred) => cred.type === AuthenticationMethod.entraId);
                 if (silentAuthentication) {
+                    if (entraCredential) {
+                        onInteractiveSignInAvailable?.(async () =>
+                            Boolean(
+                                await getAccessTokenForVSCode(entraScopes, entraCredential.tenantId, {
+                                    createIfNone: true,
+                                }),
+                            ),
+                        );
+                    }
                     throw new SilentCosmosAuthenticationError();
                 }
 
                 // 3. Last resort - Try EntraID again with forced prompting
-                const entraIdCreds = credentials.filter((cred) => cred.type === AuthenticationMethod.entraId);
-
-                if (entraIdCreds.length > 0) {
+                if (entraCredential) {
                     // Force prompt on Entra ID as last resort
-                    const result = await tryCredential(entraIdCreds[0], true);
+                    const result = await tryCredential(entraCredential, true);
                     if (result) return result;
 
                     errors.push(l10n.t('Last-resort interactive EntraID authentication failed'));

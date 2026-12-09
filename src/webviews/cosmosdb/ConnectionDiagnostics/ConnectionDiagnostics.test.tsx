@@ -25,6 +25,7 @@ const client = vi.hoisted(() => ({
     showOutput: { mutate: vi.fn() },
     openHelp: { mutate: vi.fn() },
     addDataRole: { mutate: vi.fn() },
+    signIn: { mutate: vi.fn() },
 }));
 vi.mock('@microsoft/vscode-ext-webview/react', () => ({
     useTrpcClient: () => client,
@@ -160,14 +161,20 @@ it('shows the outcome and check findings without a disclosure', async () => {
     expect(within(summary).queryByText(/Check public network access and the IP allowlist/)).not.toBeInTheDocument();
     expect(within(summary).getByText(/Contacting support\?/)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Add Data Contributor role' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
     const list = screen.getByRole('list', { name: 'Connection checks' });
     expect(within(list).queryByRole('button', { name: /Details for/ })).not.toBeInTheDocument();
     expect(within(list).getByText('Outgoing IP reported by Cosmos DB: 203.0.113.45')).toBeVisible();
     expect(within(list).getByText(/Authentication method: Microsoft Entra ID/)).toBeVisible();
     expect(within(list).getByText(/Check public network access and the IP allowlist/)).toBeVisible();
-    expect(within(list).getByText('120 ms')).toBeVisible();
+    const duration = within(list).getByLabelText('Check duration: 120 ms');
+    expect(duration).toHaveTextContent('120 ms');
+    expect(duration).toHaveAccessibleName('Check duration: 120 ms');
+    expect(duration).toHaveAccessibleDescription('Cosmos DB data-plane access');
     expect(within(list).getByRole('img', { name: 'Passed' })).toBeVisible();
-    expect(within(list).getByRole('img', { name: 'Failed' })).toBeVisible();
+    expect(within(list).getByRole('img', { name: 'Failed' })).toHaveAccessibleDescription(
+        'Cosmos DB data-plane access',
+    );
     expect(within(list).getByText('Not run')).not.toHaveAttribute('aria-hidden');
 });
 
@@ -240,9 +247,10 @@ it('keeps Overview permissions separate from successful data-plane access', asyn
     const checks = within(screen.getByRole('list', { name: 'Account Overview access' }));
     expect(checks.getByText(/Monitoring Reader/)).toBeVisible();
     expect(checks.getByText('Required diagnostic category: QueryRuntimeStatistics.', { exact: false })).toBeVisible();
-    const help = within(checks.getByRole('group', { name: 'Azure Monitor metrics' })).getByRole('button', {
+    const help = checks.getByRole('button', {
         name: 'Review Azure Monitor permissions',
     });
+    expect(checks.queryByRole('group')).not.toBeInTheDocument();
     expect(help).toHaveTextContent('Review Azure Monitor permissions');
     expect(help).toHaveAccessibleName('Review Azure Monitor permissions');
     help.focus();
@@ -348,8 +356,45 @@ it('shows the name-resolution evidence when the DNS check ran', async () => {
     expect(within(list).getByText(/DNS does not show which route the SDK used/)).toBeVisible();
 });
 
+it.each(['access', 'query'] as const)(
+    'offers explicit sign-in for the %s check and restores focus on retry',
+    async (step) => {
+        client.state.query.mockResolvedValue({
+            ...completed,
+            scope: step === 'query' ? 'container' : undefined,
+            signInStep: step,
+            checks: [{ step, finding: 'tokenUnavailable', status: 'failed' }],
+        } satisfies DiagnosticsState);
+        const retry = Promise.withResolvers<DiagnosticsState>();
+        client.signIn.mutate.mockResolvedValueOnce(undefined).mockReturnValueOnce(retry.promise);
+        const user = userEvent.setup();
+        renderPanel();
+
+        const button = await screen.findByRole('button', { name: 'Sign in' });
+        expect(button).toHaveTextContent('Sign in');
+        expect(button).toHaveAccessibleName('Sign in');
+        expect(button.closest('li')).toContainElement(screen.getByText(/No Microsoft Entra token/));
+        expect(client.signIn.mutate).not.toHaveBeenCalled();
+
+        button.focus();
+        await user.keyboard('{Enter}');
+        expect(await screen.findByText('Microsoft Entra sign-in was not completed. Try again.')).toBeVisible();
+        expect(button).toHaveFocus();
+
+        await user.keyboard('{Enter}');
+        expect(button).toHaveAttribute('aria-busy', 'true');
+        expect(client.signIn.mutate).toHaveBeenLastCalledWith({ runId: completed.trace?.runId });
+        expect(client.rerun.mutate).not.toHaveBeenCalled();
+        client.state.query.mockResolvedValue(running);
+        retry.resolve(running);
+        const cancel = await screen.findByRole('button', { name: 'Cancel' });
+        expect(cancel).toHaveFocus();
+        expect(button).not.toBeInTheDocument();
+    },
+);
+
 it.each([undefined, 'container'] as const)(
-    'groups role actions under the access check and restores focus (scope: %s)',
+    'keeps role actions in the access check without a separate group and restores focus (scope: %s)',
     async (scope) => {
         client.state.query.mockResolvedValue({
             ...completed,
@@ -380,10 +425,11 @@ it.each([undefined, 'container'] as const)(
             within(summary).queryByText(/The identity lacks Cosmos DB data-plane permissions/),
         ).not.toBeInTheDocument();
         const row = screen.getByText('Cosmos DB data-plane access').closest('li');
-        const actions = screen.getByRole('group', { name: 'Cosmos DB data-plane access' });
-        const add = within(actions).getByRole('button', { name: 'Add Data Contributor role' });
-        const docs = within(actions).getByRole('button', { name: 'Learn about Cosmos DB data-plane roles' });
-        expect(row).toContainElement(actions);
+        const add = screen.getByRole('button', { name: 'Add Data Contributor role' });
+        const docs = screen.getByRole('button', { name: 'Learn about Cosmos DB data-plane roles' });
+        expect(row).toContainElement(add);
+        expect(row).toContainElement(docs);
+        expect(screen.queryByRole('group', { name: 'Cosmos DB data-plane access' })).not.toBeInTheDocument();
         expect(add).toHaveTextContent('Add Data Contributor role');
         expect(docs).toHaveTextContent('Learn about Cosmos DB data-plane roles');
         expect(add).toHaveAccessibleName('Add Data Contributor role');

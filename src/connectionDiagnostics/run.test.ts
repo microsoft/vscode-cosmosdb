@@ -12,6 +12,7 @@ import { AuthenticationMethod, getPreferredAuthenticationMethod } from '../cosmo
 import { type CosmosDBCredential } from '../cosmosdb/CosmosDBCredential';
 import { type GetCosmosClientOptions } from '../cosmosdb/getCosmosClient';
 import { type NoSqlQueryConnection } from '../cosmosdb/NoSqlQueryConnection';
+import { SilentCosmosAuthenticationError } from '../cosmosdb/SilentCosmosAuthenticationError';
 import { type DiagnosticsState, isOverviewStep, overviewSteps } from './model';
 import { phaseLabel, renderJsonReport, renderReport } from './presentation';
 import { runDiagnostics } from './run';
@@ -242,6 +243,26 @@ describe('diagnosing a NoSQL connection', () => {
             auth: 'identity',
         });
         expect(renderReport(state)).not.toContain('test-managed-identity');
+    });
+
+    it('offers sign-in for a failed silent Entra probe without prompting or publishing the request', async () => {
+        io.get.mockResolvedValue({ documentEndpoint: 'https://example.test/', disableLocalAuth: true });
+        const signIn = vi.fn();
+        const offerSignIn = vi.fn();
+        const publish = vi.fn<(state: DiagnosticsState) => void>();
+        io.fetchNext.mockImplementation(async () => {
+            const options: GetCosmosClientOptions = io.getCosmosClient.mock.lastCall?.[3];
+            options.onInteractiveSignInAvailable?.(signIn);
+            throw new Error('SDK authentication failed', { cause: new SilentCosmosAuthenticationError() });
+        });
+
+        await runDiagnostics(cloud, new AbortController().signal, publish, undefined, undefined, offerSignIn);
+
+        expect(offerSignIn).toHaveBeenCalledExactlyOnceWith('access', signIn);
+        expect(signIn).not.toHaveBeenCalled();
+        const [state] = publish.mock.lastCall!;
+        expect(state.checks).toContainEqual(expect.objectContaining({ step: 'access', finding: 'tokenUnavailable' }));
+        expect(state).not.toHaveProperty('signInStep');
     });
 
     it('uses the shared ARM key fallback without requesting account settings twice', async () => {

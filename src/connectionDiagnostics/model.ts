@@ -14,6 +14,7 @@ export function isOverviewStep(step: Step): step is OverviewStep {
 }
 export type ProbeKind = 'nosql' | 'network' | 'query';
 export type FailureStage = 'credentials' | 'accountMetadata' | 'listDatabases' | 'containerMetadata' | 'query';
+export type SignInStep = 'access' | 'query';
 export type Finding =
     | 'endpointReady'
     | 'invalidEndpoint'
@@ -103,6 +104,8 @@ export interface DiagnosticsState {
     connectionEndpoint?: string;
     /** Local action availability only. Identity details stay on the host. */
     canAddDataRole?: boolean;
+    /** Local action availability only. The authentication request stays on the host. */
+    signInStep?: SignInStep;
     phase: 'running' | 'completed' | 'cancelled';
     finishedAt?: number;
     active?: ActiveStep;

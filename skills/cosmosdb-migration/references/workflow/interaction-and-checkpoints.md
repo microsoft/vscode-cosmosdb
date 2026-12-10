@@ -51,6 +51,8 @@ disclosing fallback from requested interactive mode; never prompt an incapable h
 - Ask the user to continue, review artifacts, revise the completed phase, or stop.
 - Ask for confirmation whenever a discrepancy or consequential design choice has
   multiple reasonable resolutions.
+- When memory answers an open engineering question, mention the earlier decision and wait for confirmation or a
+  different choice. The note alone neither selects nor recommends an option for this run.
 - During code-migration planning, review candidate execution blockers, propose
   solutions, and ask consequential resolution questions before completing the plan.
   Defer only items that cannot be resolved during planning.
@@ -76,7 +78,7 @@ Autonomous mode is the default when the host cannot pause and receive user answe
 Do not attempt interactive prompts in such a host.
 
 - Do not pause at routine phase boundaries.
-- Default to SQLGlot for DDL unless the current or saved request opts out. Announce
+- Default to SQLGlot for DDL only when no applicable choice exists. Announce
   the external dependency and link, persist the choice, and honor host installation
   permissions. An unsupported dialect or unavailable unattended default warns and
   continues with model interpretation without parser scripts. An unavailable explicit
@@ -85,9 +87,10 @@ Do not attempt interactive prompts in such a host.
   artifacts as though they were absent. Do not stop after successful validation of
   existing outputs.
 - Emit the same checkpoint summary to the run log or conversation, then continue.
-- Resolve only choices that are deterministic, reversible, non-destructive, and
+- Apply [matching remembered decisions](./memory.md#read-and-apply) without asking again, including consequential
+  design choices. Without an engineer's answer, resolve only deterministic, reversible, non-destructive choices
   already governed by an explicit invariant.
-- Pause and request confirmation for choices that change authoritative input,
+- Pause and request confirmation for choices still unresolved that change authoritative input,
   discard user work, alter `schema-conversion` ownership or partitioning, materially
   change cost/security/availability, or trigger external side effects without prior
   authorization.
@@ -130,8 +133,8 @@ For each decision present:
 
 Record choice and rationale in the existing phase summary, not new project fields (`phases.discovery.ddlParsing`
 holds only the current choice). Keep one result per phase and one summary per domain, plus the approved canonical
-model, executable provisioning inputs and optional [migration memory](./memory.md). During writable work, automatically remember important
-reusable findings/decisions; that does not authorize reuse elsewhere. Explain and get approval before another durable
+model, executable provisioning inputs and optional [migration memory](./memory.md). Only writable interactive runs
+retain reusable findings and decisions in memory. Explain and get approval before another durable
 artifact; unattended, note the need in the existing summary and stop.
 
 ## Phase Checkpoint
@@ -239,10 +242,12 @@ because a tool failed or a repair needs permission.
   Explain why an apparent shortcut would lose data, weaken guarantees, or bypass
   validation when applicable. If no supported remedy is known, say what was investigated
   and what evidence or capability is still needed; do not invent an alternative.
-3. **Resolve authorized work or ask before stopping.** Perform a deterministic repair
-  already authorized by the request and rerun its focused check without asking for
-  permission again. Otherwise, when the host can receive an answer and a user decision
-  could unblock progress, record `waiting-for-decision`, present the options using the
+3. **Resolve authorized work or ask before stopping.** Keep applicable decisions already settled in this project.
+  For open or reopened choices, follow [Read and Apply](./memory.md#read-and-apply): use a matching engineer decision
+  autonomously; in interactive mode, present it for confirmation. Reusing a decision does not authorize the action.
+  Perform a deterministic repair already authorized by the request and rerun its focused check without asking again.
+  If a decision or permission is still needed and the host can receive an answer,
+  record `waiting-for-decision`, present the options using the
   host's question tool when available, and wait for the answer. Without a question tool,
   ask in conversation and pause for the answer. Do not save terminal `blocked` activity
   and append a permission question to the final reply instead. This also applies to
@@ -254,7 +259,6 @@ because a tool failed or a repair needs permission.
   project or installation and proposed change, and obtain explicit scope approval before
   editing it. Offer a separately managed tooling repair/update or deferral when suitable;
   never silently patch installed validators, alter authoritative input, or weaken checks.
-  Reuse applicable prior answers; do not ask again unless the evidence or scope changed.
 5. **End deliberately when resolution cannot proceed.** In a host that cannot receive
   answers, report the same explanation and options without attempting an interactive
   prompt. Preserve pending decisions in existing summaries, not new state fields or files.

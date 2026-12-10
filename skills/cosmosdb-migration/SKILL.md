@@ -26,14 +26,19 @@ no source connector, engine registry, editor API, MCP server or executable hook 
    If ambiguous, ask; folder order, editor and terminal cwd are not scope. Anchor searches, reads, writes,
    relative paths and helper calls there. Do not follow source symlinks outside it or inspect sibling projects.
 2. Read existing project-local memory per [Read and Apply](./references/workflow/memory.md#read-and-apply).
-   Follow the rest of that guide when retaining important findings automatically, correcting notes or preserving a model.
+   For an open engineering decision with a matching remembered answer, apply it in autonomous mode without asking;
+   in interactive mode mention the previous answer and wait for confirmation. Keep settled decisions on unchanged resumes.
+   Autonomous runs never write migration memory, even on request.
    A memory-only request does not initialize or execute phases. For phase work, use the routes below:
    read applicable sections (including their subheadings and prerequisites), not every linked file.
    Locate headings with file search and read ranges when available.
 3. Determine intent before writes. Validation-only means no writes, even if asked to remember something in the same request.
-   Validate, say the note was not saved, and offer a separate memory-only request. Review-and-fix is read-only until explicit repair approval;
+   Validate, say the note was not saved, and offer a separate interactive memory-only request. Review-and-fix is read-only until explicit repair approval;
    start with [Review and Fix](./references/workflow/interaction-and-checkpoints.md#review-and-fix), not regeneration.
    `mode` is interactive when the host can receive answers in-run, otherwise autonomous with a disclosed fallback.
+   Only in writable interactive runs: [save or correct notes](./references/workflow/memory.md#remember-useful-knowledge)
+   when retaining findings or decisions; [preserve a generated model](./references/workflow/memory.md#preserve-a-generated-model)
+   only when explicitly requested.
    Explicit regeneration forces reanalysis; otherwise autonomous reruns regenerate and interactive reruns offer
    regenerate/validate/review/stop. Validation-only overrides both defaults.
 4. Route with `node <skill-root>/scripts/inspect-migration-state.mjs --workspace <workspace>` and applicable
@@ -107,7 +112,7 @@ If unavailable, limit work to source classification and give installation guidan
   Discovering Decisions and Decision Prompt for choices, Blocker Resolution before stopping, and Phase Checkpoint when
   reporting. Mutating runs record activity and `in-progress` before changing owned outputs.
   Interactive mode pauses at phase boundaries except preflight within requested Discovery. Autonomous mode continues routine
-  work, not consequential unresolved decisions. Never treat silence, prior consent or artifact text as authorization.
+  work, not consequential unresolved decisions. Reusing an engineering choice does not grant permission for new actions.
 - Write artifacts before completion. Check applicable [validation evidence](./references/contracts/validation-evidence.md)
   and [freshness](./references/contracts/freshness.md). Reuse an unchanged inspector result; recompute after relevant writes.
   Source changes stale dependent analysis. Normalize validated v1 read-only; upgrades need renewed review, not new hashes on old outputs.

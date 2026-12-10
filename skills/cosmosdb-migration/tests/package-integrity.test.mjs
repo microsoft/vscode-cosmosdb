@@ -156,7 +156,9 @@ test('preserves repair authorization, prior decisions, and non-interactive hando
     assert.match(interaction, /deterministic repair\s+already authorized by the request/u);
     assert.match(interaction, /obtain explicit scope approval before\s+editing it/u);
     assert.match(interaction, /never silently patch installed validators, alter authoritative input, or weaken checks/u);
-    assert.match(interaction, /Reuse applicable prior answers; do not ask again unless the evidence or scope changed/u);
+    const beforeWait = interaction.split('## Blocker Resolution')[1].split('record `waiting-for-decision`')[0];
+    assert.match(beforeWait, /Keep applicable decisions already settled in this project/u);
+    assert.match(beforeWait, /open or reopened choices, follow \[Read and Apply\]\(\.\/memory\.md#read-and-apply\)/u);
     assert.match(interaction, /host that cannot receive\s+answers, report the same explanation and options without attempting an interactive\s+prompt/u);
     assert.match(interaction, /preserve valid partial artifacts and any completed\s+checkpoints/u);
     assert.match(interaction, /Do not mark an incomplete phase complete/u);
@@ -185,7 +187,7 @@ test('defines completed-phase rerun behavior by mode and explicit intent', () =>
     );
 });
 
-test('defines local advisory memory with automatic capture and explicit model preservation', () => {
+test('defines mode-aware decision reuse, interactive memory capture and explicit model preservation', () => {
     const skill = fs.readFileSync(path.join(skillRoot, 'SKILL.md'), 'utf8');
     const memory = fs.readFileSync(path.join(skillRoot, 'references/workflow/memory.md'), 'utf8');
     const projectFormat = fs.readFileSync(path.join(skillRoot, 'references/contracts/project-state-and-artifacts.md'), 'utf8');
@@ -199,7 +201,8 @@ test('defines local advisory memory with automatic capture and explicit model pr
     assert.match(memory, /automatically retain important research findings/u);
     assert.match(memory, /Read before writing/u);
     assert.match(skill, /Validation-only means no writes, even if asked to remember something in the same request/u);
-    assert.match(memory, /validate without writing, say it was not saved, and offer a separate\s+memory-only request/u);
+    assert.match(memory, /Autonomous mode .* reads memory but never creates, edits, copies or deletes notes or\s+preserved models/u);
+    assert.match(memory, /validate without writing, say it was not saved, and offer a separate\s+interactive memory-only request/u);
     assert.match(memory, /Memory does not override supplied DDL, current user requirements/u);
     assert.match(memory, /memory-models\/<name>\.json/u);
     assert.match(memory, /do not regenerate it or reconstruct it from recollection/u);

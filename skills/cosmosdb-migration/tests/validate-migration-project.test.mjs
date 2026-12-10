@@ -286,6 +286,56 @@ test('preserves user decisions but confirms an unattended default on interactive
     assert(validateMigrationProject(project).some(error => error.path.endsWith('ddlParsing.method')));
 });
 
+test('applies remembered parser decisions only to open choices and only autonomously', () => {
+    const project = compatibleProject();
+    const memory = { rememberedMethod: 'model' };
+    const resolved = { method: 'model', decisionSource: 'explicit' };
+    for (const saved of [undefined, { method: 'sqlglot', decisionSource: 'unattended-default' }]) {
+        project.phases.discovery.ddlParsing = saved;
+        assert.deepEqual(resolveDdlParsingChoice(project, { ...memory, mode: 'autonomous' }), resolved);
+        assert.deepEqual(resolveDdlParsingChoice(project, memory), { needsConfirmation: true, rememberedMethod: 'model' });
+        assert.equal(project.phases.discovery.ddlParsing, saved);
+    }
+    project.phases.discovery.ddlParsing = resolved;
+    assert.deepEqual(resolveDdlParsingChoice(project, { rememberedMethod: 'sqlglot' }), resolved);
+    assert.deepEqual(resolveDdlParsingChoice(project, { ...memory, requestedMethod: 'sqlglot', mode: 'autonomous' }),
+        { method: 'sqlglot', decisionSource: 'explicit' });
+});
+
+test('an engineer-chosen parser from memory is not an unattended installation fallback', () => {
+    const project = compatibleProject();
+    const choice = resolveDdlParsingChoice(project, { mode: 'autonomous', rememberedMethod: 'sqlglot' });
+    assert.equal(resolveDdlParsingFallback(choice, { reason: 'unavailable' }).abort, true);
+    assert.equal(resolveDdlParsingFallback(choice, { reason: 'unsupported-dialect' }).choice.method, 'model');
+    assert.throws(() => resolveDdlParsingChoice(project, { mode: 'autonomous', rememberedMethod: 'guess' }),
+        /Remembered DDL parsing method/u);
+});
+
+test('reopening a settled parser choice resolves the open question without changing the checkpoint', () => {
+    const project = compatibleProject();
+    project.phases.discovery.ddlParsing = { method: 'sqlglot', decisionSource: 'interactive' };
+    const before = structuredClone(project);
+    const options = { reopen: true, rememberedMethod: 'model' };
+    assert.deepEqual(resolveDdlParsingChoice(project, options), { needsConfirmation: true, rememberedMethod: 'model' });
+    assert.deepEqual(resolveDdlParsingChoice(project, { ...options, mode: 'autonomous' }),
+        { method: 'model', decisionSource: 'explicit' });
+    assert.deepEqual(resolveDdlParsingChoice(project, { ...options, requestedMethod: 'sqlglot' }),
+        { method: 'sqlglot', decisionSource: 'explicit' });
+    assert.deepEqual(project, before);
+    assert.deepEqual(resolveDdlParsingChoice(project, { rememberedMethod: 'model' }), before.phases.discovery.ddlParsing);
+});
+
+test('reopening a parser fallback without memory uses the normal mode default', () => {
+    const project = compatibleProject();
+    const saved = { method: 'model', decisionSource: 'unattended-default', fallbackFrom: 'sqlglot', fallbackReason: 'unavailable' };
+    project.phases.discovery.ddlParsing = saved;
+    assert.deepEqual(resolveDdlParsingChoice(project, { reopen: true }), { needsConfirmation: true });
+    assert.deepEqual(resolveDdlParsingChoice(project, { reopen: true, mode: 'autonomous' }),
+        { method: 'sqlglot', decisionSource: 'unattended-default' });
+    assert.deepEqual(resolveDdlParsingChoice(project), saved);
+    assert.throws(() => resolveDdlParsingChoice(project, { reopen: 'false' }), /reopen must be a boolean/u);
+});
+
 test('falls back for unsupported dialects while keeping explicit SQLGlot availability strict', () => {
     const unattended = { method: 'sqlglot', decisionSource: 'unattended-default' };
     const unavailable = resolveDdlParsingFallback(unattended, { reason: 'unavailable' });

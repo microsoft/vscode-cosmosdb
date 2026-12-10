@@ -13,8 +13,12 @@ Before reading DDL for interpretation, resolve the choice in this order:
 
 1. Current explicit request (`ddl-parser: sqlglot` or `ddl-parser: model`). A request
   not to use external dependencies selects `model`.
-2. The saved user choice in `phases.discovery.ddlParsing`.
-3. Interactive permission, or the unattended default of `sqlglot`.
+2. The settled choice in this project's `phases.discovery.ddlParsing`, including a recorded effective fallback.
+   Skip this step if the engineer explicitly reopens the parser decision. Do not clear the checkpoint to reopen it.
+   A routine resume or regeneration is not a request to reopen. A bare `unattended-default` is not an engineer's answer.
+3. A matching engineer decision in [migration memory](./memory.md#read-and-apply). In autonomous mode use that
+   method without asking; in interactive mode mention it in the dependency question and wait for confirmation.
+4. Without a matching answer, ask interactively or use the unattended default of `sqlglot`.
 
 In interactive mode, include all dependency disclosures in the user-facing permission request:
 SQLGlot is an external MIT-licensed Python dependency, with an upstream link, possible local installation,
@@ -34,17 +38,19 @@ SQLGlot gives repeatable AST evidence for supported constructs; model-only parsi
 avoids the dependency but relies on model reasoning. Neither proves source-engine
 execution validity. Do not conceal the difference in assurance.
 
-Persist `{ "method": "sqlglot" | "model", "decisionSource": "interactive" |
-"explicit" | "unattended-default" }` in `phases.discovery.ddlParsing`, preserving
-other project fields. An interactive answer uses `interactive`; a direct requested
-method uses `explicit`. Reuse a saved explicit decision without asking repeatedly.
+Persist the complete choice with `project-state.mjs --set /phases/discovery/ddlParsing --value <json> --expect <revision>`.
+Supply `method` and `decisionSource` together; omit both fallback fields for a direct choice, even after a previous fallback.
+An interactive answer uses `interactive`; an explicit engineer selection (current request or
+matching answer adopted autonomously from memory) uses `explicit`. Note memory provenance in the phase summary, not
+as fresh confirmation or installation consent. Reuse a settled choice on resume; if confirmation is pending,
+leave the saved choice unchanged until the engineer answers.
 An `unattended-default` SQLGlot selection requires permission when later used
 interactively. A current explicit choice replaces the old choice; a saved model-only
 choice remains an opt-out in unattended runs. Never infer a choice from DDL text.
 
-In unattended/autonomous mode, announce the external dependency and link, select
-SQLGlot by default, and persist the default. Do not pause solely for parser selection.
-If explicitly disallowed now or in saved state, use the model-only procedure below.
+In unattended/autonomous mode, announce the external dependency and link when using SQLGlot. Persist an unattended
+default only if no choice above settled the method. Do not pause solely for parser selection.
+For a model-only choice, use the model-only procedure below.
 Normal host installation/network permissions still apply.
 
 If SQLGlot does not support the source dialect, warn and use model-only interpretation
@@ -59,7 +65,7 @@ If the latest release is unavailable or its provenance is in doubt, consider the
 before declaring SQLGlot unavailable. If SQLGlot is unavailable or installation fails,
 inspect `decisionSource`. For an
 `unattended-default`, warn and continue with model-only interpretation. For a current
-explicit request or saved `interactive`/`explicit` SQLGlot selection, attempt installation
+explicit request, autonomously adopted engineer decision or saved `interactive`/`explicit` SQLGlot selection, attempt installation
 only when host policy permits, then abort if SQLGlot remains unavailable. Do not silently
 downgrade an explicitly selected available dialect because setup failed.
 

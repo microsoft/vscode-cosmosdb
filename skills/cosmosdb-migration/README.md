@@ -195,9 +195,10 @@ application-code changes still need explicit authorization. See the
 
 ### Remember Findings and Models
 
-The agent reads `.cosmosdb-migration/memory.md` when present. During writable work it retains
+The agent reads `.cosmosdb-migration/memory.md` when present. During writable interactive work it retains
 important decisions, research findings, and verified fixes there, reporting additions at
-the end of the task. Validation-only never saves notes or model snapshots; ask separately to remember them.
+the end of the task. Neither autonomous nor validation-only runs save notes or model snapshots, even on request;
+use a separate writable interactive request to save them.
 These are concise Markdown notes in the application project, not
 user-profile memories. You can ask it not to retain information or explicitly ask:
 
@@ -215,10 +216,10 @@ file and its referenced model snapshots into that project's `.cosmosdb-migration
 or ask the agent to bring them from a specific project. Review the contents before sharing.
 Do not copy checkpoint state just to transfer knowledge.
 
-The next migration considers alignment with a remembered model, especially for applications
-using the same source database, while evaluating its own requirements. Memory is advisory:
-it does not force old choices, transfer permissions, or require a pack format or memory
-validation. See the [memory workflow](./references/workflow/memory.md).
+When an engineering decision is open, an autonomous run applies the engineer's remembered answer if it fits the
+current requirements, even when the notes came from another project. An interactive run mentions that answer and
+asks for confirmation before using it. Neither mode reopens an unchanged, settled project decision on resume.
+Findings and model snapshots are context, not decisions or permissions. See the [memory workflow](./references/workflow/memory.md).
 
 ## Prepare Inputs
 
@@ -501,6 +502,12 @@ requiring historical application outputs or design inputs to remain unchanged.
 Keep historical completion separate from readiness to start a new migration iteration.
 
 ### Checkpoint Writes
+
+`resolveDdlParsingChoice(project, { mode, requestedMethod, rememberedMethod, reopen })` neither reads the notebook nor
+changes the checkpoint. Pass `reopen: true` only when the engineer explicitly reopens the choice: the current request
+still wins, otherwise use the normal memory, confirmation and default rules instead of reusing the saved method.
+Pass `rememberedMethod` only after matching an engineer's answer to the current decision. If confirmation is needed,
+the result has `needsConfirmation: true` and may include `rememberedMethod` as context, not a selected method.
 
 `normalizeMigrationProjectCompatibility(value)` in
 [validate-migration-project.mjs](./scripts/validate-migration-project.mjs) returns

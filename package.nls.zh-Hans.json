@@ -19,7 +19,7 @@
   "cosmosdb.command.account.overview.advisories": "公告",
   "cosmosdb.command.connection.add": "新建连接…",
   "cosmosdb.command.connection.copy": "复制连接字符串",
-  "cosmosdb.command.connection.diagnose": "Diagnose Connection",
+  "cosmosdb.command.connection.diagnose": "诊断连接",
   "cosmosdb.command.connection.emulator.add": "新建模拟器连接…",
   "cosmosdb.command.connection.remove": "移除连接…",
   "cosmosdb.command.container.create": "创建容器…",

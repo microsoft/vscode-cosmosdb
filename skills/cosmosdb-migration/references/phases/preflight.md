@@ -197,6 +197,11 @@ primary lookups, ordered/history reads, write/update patterns, atomicity boundar
 traffic distribution. Record unavailable measurements as unknown. Record supplied business requirements separately
 from observed measurements, and label schema-inferred candidates as hypotheses until confirmed.
 
+If a supplied row-count estimate exceeds a limit imposed by the authoritative schema, preserve the estimate as
+reported and flag the conflict. Ask for a verified current count; until then, record it as unknown rather than
+using the schema limit as the count. The mismatch does not make valid DDL malformed: do not change the DDL
+or recommend changing or replacing it to fit the estimate.
+
 The managed checkpoint is the default `volumetrics/volumetrics.md`. Create it from
 [volumetrics-template.md](../../assets/volumetrics-template.md) when absent.
 

@@ -3,6 +3,19 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import * as l10n from '@vscode/l10n';
+
+export function formatUtcRequestHour(hourStart: number): string {
+    return new Date(hourStart).toISOString().slice(0, 16).replace('T', ' ');
+}
+
+export function formatIncompleteThrottleHour(hourStart: number, throttled: number): string {
+    return l10n.t(
+        'Hour starting {hour} UTC: observed {throttled} HTTP 429 responses. The total number of attempts is not verified.',
+        { hour: formatUtcRequestHour(hourStart), throttled },
+    );
+}
+
 export function summarizeRequestStatuses(counts: Readonly<Record<string, number>>) {
     let totalRequests = 0;
     let totalThrottled = 0;
@@ -10,7 +23,7 @@ export function summarizeRequestStatuses(counts: Readonly<Record<string, number>
     const errors = new Map<number, number>();
     for (const [rawStatus, count] of Object.entries(counts)) {
         const status = Number(rawStatus.trim());
-        if (!/^\d+$/.test(rawStatus.trim()) || !Number.isSafeInteger(status) || !Number.isFinite(count) || count <= 0) {
+        if (!/^[1-5]\d{2}$/.test(rawStatus.trim()) || !Number.isSafeInteger(count) || count <= 0) {
             continue;
         }
         totalRequests += count;
@@ -22,29 +35,4 @@ export function summarizeRequestStatuses(counts: Readonly<Record<string, number>
         }
     }
     return { totalRequests, totalThrottled, totalErrors, errors };
-}
-
-export type OperationCategory = 'write' | 'read' | 'query' | 'execute' | 'other';
-
-const OPERATION_CATEGORIES: Readonly<Record<string, OperationCategory>> = {
-    create: 'write',
-    upsert: 'write',
-    replace: 'write',
-    delete: 'write',
-    patch: 'write',
-    batch: 'write',
-    executebatch: 'write',
-    read: 'read',
-    head: 'read',
-    query: 'query',
-    queryplan: 'query',
-    readfeed: 'query',
-    execute: 'execute',
-    executejavascript: 'execute',
-    executestoredprocedure: 'execute',
-};
-
-export function operationCategory(operation: string): OperationCategory {
-    const key = operation.trim().toLowerCase();
-    return Object.hasOwn(OPERATION_CATEGORIES, key) ? OPERATION_CATEGORIES[key] : 'other';
 }

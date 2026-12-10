@@ -28,20 +28,55 @@ export interface World {
     autoscale?: { max: number; samples: number; peaks: number[]; shared: boolean; series?: number[][] };
     age?: number;
     statuses?: Record<string, number>;
+    responseCountsByHour?: Record<string, number>[];
     result?:
         | ProvisioningEvaluation
         | RequestErrorEvaluation
         | AdvisoryEvaluation
         | { rootCause: 'log_analytics_unavailable' | 'query_error' };
     advisory?: DerivedAdvisory;
+    pricedAdvisories?: DerivedAdvisory[];
     checks: number;
     account: AccountConfigInput;
     requests?: { total: number; throttled: number; mode: ThroughputMode };
     partitionPeaks?: number[];
     queries?: CrossPartitionInput;
+    queryReport?: {
+        age?: string;
+        historyHours?: number;
+        serverless?: boolean;
+        partial?: boolean;
+        patterns: { count: number; fanout: number; starts: readonly string[]; oneLocal?: boolean; ru?: number }[];
+    };
+    serverlessIncidentHours?: number[];
+    pressureReport?: {
+        mode: 'manual' | 'autoscale';
+        age: 'old' | 'young' | 'unknown' | 'minutes';
+        hours: Map<
+            number,
+            { total: number; throttled: number; west: (number | undefined)[]; east: (number | undefined)[] }
+        >;
+    };
+    serverlessEconomics?: {
+        configuration?: string;
+        consumption?: string;
+        billing?: string;
+        usageReads: number;
+        priceReads: number;
+    };
+    contentionReport?: string;
+    writeActivity?: {
+        rows: { offset: number; operation: string; requests: number; throttled: number; ru: number }[];
+    };
+    sizingReport?: {
+        mode: 'manual' | 'autoscale';
+        history: string;
+        comparison?: { pattern: string; unknownZones?: boolean; regions?: readonly [number, number]; fault?: string };
+    };
     shared?: SharedThroughputInput;
     idle?: IdleContainerInput;
     idleNullSamples?: boolean;
+    idleMiddleSample?: 'missing' | 'returned null' | number;
     idleUtilizationDenied?: boolean;
     idleMetricReads?: string[];
     pool?: { databaseAge?: string; containerAge?: string; memberRead?: string; malformedAge?: boolean };
@@ -51,11 +86,15 @@ export interface World {
     operationDenied?: boolean;
     operationReads?: number;
     indexingBatch?: number;
+    indexingRetry?: 'prefix' | 'complete' | 'empty';
+    indexingResponseOrder?: string[];
+    collectedIndexing?: IndexingUsageInput[];
     storageDenied?: boolean;
     storageReads?: number;
     collected?: CollectedDerivedAdvisories;
     merge?: PartitionMergeInput;
     storage?: ContainerStorageInput;
+    storageHistory?: (number | undefined)[];
     indexing?: IndexingUsageInput;
     indexSeries?: (number | undefined)[];
     dataSeries?: (number | undefined)[];
@@ -63,6 +102,7 @@ export interface World {
     writeRu?: number;
     totalRu?: number;
     operations?: Record<string, number>;
+    operationsInLaterHour?: boolean;
     logFailure?: boolean;
     emptyLogs?: boolean;
     applicabilityMode?: ThroughputMode;

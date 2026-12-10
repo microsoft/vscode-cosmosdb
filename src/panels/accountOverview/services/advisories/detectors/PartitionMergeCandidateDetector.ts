@@ -50,22 +50,33 @@ function evaluatePartitionMergeCandidate(input: PartitionMergeInput): AdvisoryEv
         actual < 1 ||
         input.provisionedRu === undefined ||
         !Number.isFinite(input.provisionedRu) ||
-        input.provisionedRu < 0 ||
-        input.dataUsageBytes === undefined ||
-        !Number.isFinite(input.dataUsageBytes) ||
-        input.dataUsageBytes < 0
+        input.provisionedRu < 0
     ) {
         return { rootCause: 'insufficient_data' };
     }
     const provisionedRu = input.provisionedRu;
     const storageBytes = input.dataUsageBytes;
+    const scope = containerKey(input.databaseId, input.containerId);
+    if (storageBytes === undefined || !Number.isFinite(storageBytes) || storageBytes < 0) {
+        return {
+            rootCause: 'storage_unknown',
+            observations: { actualPartitions: actual },
+            observation: {
+                rule: 'PartitionMergeCandidate',
+                scope,
+                description: l10n.t(
+                    'Observed {count} physical partitions. Storage data is unavailable, so merge benefit and eligibility cannot be determined.',
+                    { count: actual },
+                ),
+            },
+        };
+    }
     const needed = neededPartitions(provisionedRu, storageBytes);
     if (actual <= needed) {
         return { rootCause: 'right_sized' };
     }
     const severity: DerivedAdvisorySeverity =
         actual >= DIAGNOSTIC_POLICY.partitionMerge.mediumExcessRatio * needed ? 'Medium' : 'Low';
-    const scope = containerKey(input.databaseId, input.containerId);
     const ruSlice = provisionedRu > 0 ? Math.round(provisionedRu / actual) : 0;
     const gib = Math.round((storageBytes / GIB) * 10) / 10;
     const policy = input.backupPolicy;
@@ -121,7 +132,7 @@ function evaluatePartitionMergeCandidate(input: PartitionMergeInput): AdvisoryEv
         actionEligibility: blocked ? 'blocked' : settledPeriodic ? 'requiresValidation' : 'unknown',
         suggestedAction: blocked
             ? l10n.t(
-                  'Partition merge is blocked by continuous backup or conflicting all-versions-and-deletes metadata. Continuous backup cannot be reverted to periodic backup. Do not disable protection to enable a merge.',
+                  'Under current service eligibility rules, continuous backup or conflicting all-versions-and-deletes metadata blocks a partition merge. Continuous backup cannot be reverted to periodic backup. Do not disable protection to enable a merge.',
               ) +
               (policy?.fullFidelityChangeFeedEnabled === true
                   ? ' ' +
@@ -141,7 +152,11 @@ function evaluatePartitionMergeCandidate(input: PartitionMergeInput): AdvisoryEv
         ),
         scope,
     };
-    return { rootCause: 'over_partitioned', advisory, observations: { mergeEligibility: eligibility } };
+    return {
+        rootCause: 'over_partitioned',
+        advisory,
+        observations: { actualPartitions: actual, mergeEligibility: eligibility },
+    };
 }
 
 export class PartitionMergeCandidateDetector extends Detector {

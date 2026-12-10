@@ -30,6 +30,7 @@ import { storageSkewRiskDetector } from '../detectors/StorageSkewRiskDetector';
 import { throttlingByOperationDetector } from '../detectors/ThrottlingByOperationDetector';
 import { uncontrolledIngestionDetector } from '../detectors/UncontrolledIngestionDetector';
 import { underProvisioningDetector } from '../detectors/UnderProvisioningDetector';
+import { fanoutSuccess } from '../fetchers/fanoutLogFixture';
 import {
     fetchCrossPartitionShapes,
     fetchSharedThroughputTraffic,
@@ -40,10 +41,11 @@ import { LogsFetchError } from '../fetchers/logsDiagnostics';
 import {
     getAccountConsumedRuShape,
     getAutoscaleUtilization,
-    getContainerIdlePeak,
+    getContainerIdleEvidence,
     getContainerIndexingUsage,
+    getContainerStorageHistory,
 } from '../fetchers/metrics';
-import { metricResponse, withMetrics } from './metricsFixture';
+import { idleMetricResponse, indexingMetricResponse, metricResponse, withMetrics } from './metricsFixture';
 import { near, number, observation, observed, type Binding, type World } from './shared';
 
 const scope = { databaseId: 'fixture-db', containerId: 'fixture-container' };
@@ -81,16 +83,21 @@ async function evaluateLogs(world: World, detector: string): Promise<void> {
             if (world.logFailure) {
                 throw Object.assign(new Error('Synthetic log acquisition failure.'), { statusCode: 403 });
             }
+            if (detector === 'DX-002' || detector === 'DX-007') {
+                const shapes = world.emptyLogs ? [] : (world.queries?.shapes ?? []);
+
+                return fanoutSuccess(
+                    shapes.map(({ text, executions, avgFanout, maxFanout }) => [
+                        text,
+                        executions,
+                        avgFanout,
+                        maxFanout,
+                    ]),
+                );
+            }
             let rows: Record<string, number | string>[] = [];
             if (!world.emptyLogs) {
-                if (detector === 'DX-002' || detector === 'DX-007') {
-                    rows = (world.queries?.shapes ?? []).map((shape) => ({
-                        QueryText: shape.text,
-                        executions: shape.executions,
-                        avgFanout: shape.avgFanout,
-                        maxFanout: shape.maxFanout,
-                    }));
-                } else if (detector === 'DX-003') {
+                if (detector === 'DX-003') {
                     rows = (world.shared?.collections ?? []).map((collection) => ({
                         CollectionName: collection.containerId,
                         requests: collection.requests,
@@ -209,20 +216,22 @@ export async function evaluateAdditional(world: World, detector: string): Promis
             const peak = world.idle.peakRuPerBucket;
             const metricReads: string[] = [];
             world.idleMetricReads = metricReads;
-            const observedPeak = await withMetrics(
+            const consumption = await withMetrics(
                 (options) => {
                     metricReads.push(options?.metricnames ?? '');
                     if (options?.metricnames === 'NormalizedRUConsumption' && world.idleUtilizationDenied) {
                         throw Object.assign(new Error('Monitor denied utilization'), { statusCode: 403 });
                     }
-                    return metricResponse(
-                        'TotalRequestUnits',
-                        [peak === undefined && !world.idleNullSamples ? [] : [peak]],
-                        'total',
-                    );
+                    return idleMetricResponse(options, (index) => {
+                        const middle = world.idleMiddleSample;
+                        if (middle !== undefined && index === 4320) {
+                            return middle === 'missing' ? undefined : middle === 'returned null' ? null : middle;
+                        }
+                        return world.idleNullSamples ? null : peak;
+                    });
                 },
                 (client) =>
-                    getContainerIdlePeak(
+                    getContainerIdleEvidence(
                         client,
                         'fixture-account',
                         scope.databaseId,
@@ -232,13 +241,9 @@ export async function evaluateAdditional(world: World, detector: string): Promis
                     ),
             );
             // Classifier-only fixtures omit ARM and represent an established offer unless they supply an age.
-            const input = { ...world.idle, peakRuPerBucket: observedPeak, resourceAgeDays: world.age ?? 30 };
+            const input = { ...world.idle, ...consumption, resourceAgeDays: world.age ?? 30 };
             world.inputs.idleContainers = [input];
-            world.result = idleContainerDetector.evaluateResult(
-                input,
-                thresholds.idlePeakRuPerBucket,
-                world.inputs.scopeProvisionedRuTotal,
-            );
+            world.result = idleContainerDetector.evaluateResult(input, world.inputs.scopeProvisionedRuTotal);
             break;
         }
         case 'DX-005':
@@ -329,8 +334,7 @@ export async function evaluateAdditional(world: World, detector: string): Promis
             });
             break;
         }
-        case 'DX-015':
-        case 'DX-017': {
+        case 'DX-015': {
             assert.ok(world.storage);
             const response = metricResponse('PhysicalPartitionSizeInfo', []);
             response.value[0].timeseries = world.storage.partitions.map((partition) => ({
@@ -340,10 +344,7 @@ export async function evaluateAdditional(world: World, detector: string): Promis
                     maximum: sample.bytes,
                 })),
             }));
-            const observation =
-                detector === 'DX-015'
-                    ? DIAGNOSTIC_POLICY.storageSkew.observation
-                    : DIAGNOSTIC_POLICY.storageGrowth.observation;
+            const observation = DIAGNOSTIC_POLICY.storageSkew.observation;
             const summary = await withMetrics(response, (client) =>
                 getPartitionStorageSeries(
                     client,
@@ -355,13 +356,28 @@ export async function evaluateAdditional(world: World, detector: string): Promis
                 ),
             );
             const input = { ...scope, partitions: summary.partitions, resourceAgeDays: world.age };
-            if (detector === 'DX-015') {
-                world.inputs.storageSkew = [input];
-                world.result = storageSkewRiskDetector.evaluateResult(input, thresholds.storageSkewBalanceRatio);
-            } else {
-                world.inputs.storage = [input];
-                world.result = storageGrowthRiskDetector.evaluateResult(input, thresholds.storageGrowthHorizonDays);
-            }
+            world.inputs.storageSkew = [input];
+            world.result = storageSkewRiskDetector.evaluateResult(input, thresholds.storageSkewBalanceRatio);
+            break;
+        }
+        case 'DX-017': {
+            assert.ok(world.storageHistory);
+            const observationEnd = Date.UTC(2026, 0, 4);
+            const response = metricResponse('DataUsage', [world.storageHistory]);
+            response.value[0].unit = 'Bytes';
+            response.value[0].timeseries[0].metadatavalues = [];
+            const hourlyBytes = await withMetrics(response, (client) =>
+                getContainerStorageHistory(
+                    client,
+                    'fixture-account',
+                    scope.databaseId,
+                    scope.containerId,
+                    observationEnd,
+                ),
+            );
+            const input = { ...scope, hourlyBytes, observationEnd };
+            world.inputs.storageHistories = [input];
+            world.result = storageGrowthRiskDetector.evaluateResult(input);
             break;
         }
         case 'DX-016':
@@ -399,14 +415,23 @@ export async function evaluateAdditional(world: World, detector: string): Promis
             break;
         case 'DX-021': {
             assert.ok(world.statuses);
-            const input = { statusCounts: world.statuses, throttledOperationCounts: world.operations };
-            world.inputs.accountRequests = input;
-            world.result = throttlingByOperationDetector.evaluateResult(input);
+            world.inputs.accountResponseHours = [{ hourStart: 0, counts: world.statuses }];
+            world.inputs.accountThrottledOperationHours = world.operations
+                ? [{ hourStart: 0, counts: world.operations }]
+                : [];
+            [world.result] = throttlingByOperationDetector.evaluateHours(
+                world.inputs.accountResponseHours,
+                world.inputs.accountThrottledOperationHours,
+            );
             break;
         }
         case 'DX-022':
             world.inputs.accountConfig = world.account;
-            world.result = perRegionAutoscaleCandidateDetector.evaluateResult(world.account);
+            world.inputs.hasVerifiedAutoscaleOffer ??= false;
+            world.result = perRegionAutoscaleCandidateDetector.evaluateResult(
+                world.account,
+                world.inputs.hasVerifiedAutoscaleOffer,
+            );
             break;
         case 'DX-023':
             world.inputs.accountConfig = world.account;
@@ -421,8 +446,11 @@ export async function evaluateAdditional(world: World, detector: string): Promis
                 (options) => {
                     const name = options?.metricnames;
                     assert.ok(name === 'IndexUsage' || name === 'DataUsage');
-                    return metricResponse(name, [
-                        name === 'IndexUsage' ? (world.indexSeries ?? []) : (world.dataSeries ?? []),
+                    return indexingMetricResponse(name, options, scope.databaseId, [
+                        {
+                            container: scope.containerId,
+                            readings: name === 'IndexUsage' ? (world.indexSeries ?? []) : (world.dataSeries ?? []),
+                        },
                     ]);
                 },
                 (client) => getContainerIndexingUsage(client, 'fixture-account', scope.databaseId, scope.containerId),
@@ -442,6 +470,17 @@ function outcome(pattern: RegExp, execute: Binding['execute']): Binding {
 }
 
 export const additionalOutcomes: readonly Binding[] = [
+    outcome(/^the measured change is visible without a forecast or severity$/, (world) => {
+        const result = observation(world);
+        assert.ok('observation' in result && result.observation?.rule === 'StorageGrowthRisk');
+        assert.equal(world.advisory, undefined);
+        assert.match(result.observation.description, /net change of (6|50) GiB/);
+    }),
+    outcome(/^the retention review is (present|absent)$/, (world, match) => {
+        const result = observation(world);
+        assert.ok('rootCause' in result);
+        assert.equal(result.rootCause, match[1] === 'present' ? 'retention_review' : 'storage_observed');
+    }),
     outcome(/^the recoverable capacity is (\S+) RU\/s$/, (world, match) => {
         const value = observed(world, 'recoverableRu');
         if (value === undefined && number(match[1]) === 0) {
@@ -502,6 +541,9 @@ export const additionalOutcomes: readonly Binding[] = [
     outcome(/^merge eligibility is (\S+)$/, (world, match) => {
         assert.equal(observed(world, 'mergeEligibility'), match[1]);
     }),
+    outcome(/^the observed physical partition count is four$/, (world) => {
+        assert.equal(observed(world, 'actualPartitions'), 4);
+    }),
     outcome(/^the merge guidance contains "([^"]+)"$/, (world, match) => {
         observation(world);
         assert.ok(world.advisory?.suggestedAction.includes(match[1]), `Missing merge guidance: ${match[1]}`);
@@ -528,6 +570,25 @@ export const additionalOutcomes: readonly Binding[] = [
             assert.ok(world.advisory.suggestedAction.includes(required), `Missing Session guidance: ${required}`);
         }
     }),
+    outcome(/^the report recommends Session only for suitable read guarantees$/, (world) => {
+        observation(world);
+        assert.ok(world.advisory);
+        assert.equal(world.advisory.actionEligibility, 'requiresValidation');
+        assert.match(world.advisory.suggestedAction, /Consider Session only after validating application correctness/);
+        assert.match(world.advisory.suggestedAction, /Cosmos response SessionToken/);
+    }),
+    outcome(/^Cost Management guidance is visible without adding a graded finding$/, (world) => {
+        const result = observation(world);
+        assert.ok('observation' in result && result.observation?.rule === 'ReservedCapacityCandidate');
+        assert.match(result.observation.description, /Cost Management/);
+        assert.equal(world.advisory, undefined);
+    }),
+    outcome(/^the production report recommends enablement without a savings estimate$/, (world) => {
+        observation(world);
+        assert.ok(world.advisory);
+        assert.match(world.advisory.suggestedAction, /enable dynamic scaling/i);
+        assert.equal(world.advisory.costEstimate, undefined);
+    }),
     outcome(
         /^the (?:days to the limit is|throttle rate is|index to data ratio is|user excluded path count is) (\S+)(?: percent)?$/,
         (world, match) => {
@@ -553,6 +614,6 @@ export const ACTION_DETECTORS: Readonly<Record<string, string>> = {
     'detects shared-throughput starvation': 'DX-003',
     'classifies the ingestion pattern': 'DX-010',
     'detects uncontrolled ingestion': 'DX-010',
-    'reads the partition sizes for DX-017': 'DX-017',
+    'reports the container storage history': 'DX-017',
     'reads the metrics for DX-018': 'DX-018',
 };

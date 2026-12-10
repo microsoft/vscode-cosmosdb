@@ -5,13 +5,13 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+    analyzeDerivedAdvisories,
     AutoscaleCandidateDetector,
     AutoscaleMaxOverProvisionedDetector,
     AutoscaleToManualCandidateDetector,
     balanceRatio,
     compareAdvisories,
     computeDerivedAdvisories,
-    daysToStorageLimit,
     DEFAULT_ADVISORY_THRESHOLDS,
     ExpensiveConsistencyDetector,
     HotPartitionRiskDetector,
@@ -23,7 +23,6 @@ import {
     PartitionMergeCandidateDetector,
     ServerlessCandidateDetector,
     ServerlessThrottlingDetector,
-    storageGrowthSlopeBytesPerDay,
     StorageGrowthRiskDetector,
     StorageSkewRiskDetector,
     UnderProvisioningDetector,
@@ -41,6 +40,8 @@ import {
 } from '.';
 import { API } from '../../../../AzureDBExperiences';
 import { containerKey, percentile } from '../shared';
+import { HOUR } from '../units';
+import { throughputHistory } from './core/throughputHistory';
 
 // Detector classes expose the same `evaluate` signature as the old free functions (a bound field delegating to
 // the module-level evaluator), so aliasing keeps every call site below unchanged.
@@ -50,13 +51,12 @@ const evaluateAutoscaleToManualCandidate = new AutoscaleToManualCandidateDetecto
 const evaluateExpensiveConsistency = new ExpensiveConsistencyDetector().evaluate;
 const evaluateHotPartitionRisk = new HotPartitionRiskDetector().evaluate;
 const evaluateIdleContainer = new IdleContainerDetector().evaluate;
-const evaluateIndexingCostRisk = new IndexingCostRiskDetector().evaluate;
+const evaluateIndexingCostRisk = new IndexingCostRiskDetector().evaluateResult;
 const evaluateMultiRegionWrites = new MultiRegionWriteAntipatternDetector().evaluate;
 const evaluateOverProvisioning = new OverProvisioningDetector().evaluate;
 const evaluatePartitionMergeCandidate = new PartitionMergeCandidateDetector().evaluate;
 const evaluateServerlessCandidate = new ServerlessCandidateDetector().evaluate;
 const evaluateServerlessThrottling = new ServerlessThrottlingDetector().evaluate;
-const evaluateStorageGrowthRisk = new StorageGrowthRiskDetector().evaluate;
 const evaluateStorageSkewRisk = new StorageSkewRiskDetector().evaluate;
 const evaluateUnderProvisioning = new UnderProvisioningDetector().evaluate;
 
@@ -135,8 +135,8 @@ describe('evaluateHotPartitionRisk', () => {
         expect(evaluateHotPartitionRisk(partInput({ partitionCount: 1 }), 90, 70, 1)).toBeUndefined();
     });
 
-    it('abstains on known-young resources', () => {
-        expect(evaluateHotPartitionRisk(partInput({ resourceAgeDays: 0.5 }), 90, 70, 1)).toBeUndefined();
+    it('does not suppress skew on known-young resources', () => {
+        expect(evaluateHotPartitionRisk(partInput({ resourceAgeDays: 0.5 }), 90, 70, 1)?.severity).toBe('Medium');
     });
 });
 
@@ -340,7 +340,7 @@ describe('evaluateAutoscaleCandidate', () => {
 
 describe('evaluateIndexingCostRisk', () => {
     it('fires when index/data ratio is high and there are no user exclusions', () => {
-        const advisory = evaluateIndexingCostRisk(
+        const result = evaluateIndexingCostRisk(
             {
                 databaseId: 'db',
                 containerId: 'events',
@@ -350,9 +350,9 @@ describe('evaluateIndexingCostRisk', () => {
             },
             0.3,
         );
-        expect(advisory?.rule).toBe('IndexingCostRisk');
-        expect(advisory?.severity).toBe('Low');
-        expect(advisory?.rationale).toContain('50%');
+        expect(result.advisory).toBeUndefined();
+        expect(result.observation?.rule).toBe('IndexingCostRisk');
+        expect(result.observation?.description).toContain('50%');
     });
 
     it('retains high-ratio findings when user paths are already excluded', () => {
@@ -367,22 +367,32 @@ describe('evaluateIndexingCostRisk', () => {
                 },
                 0.3,
             ),
-        ).toMatchObject({ severity: 'Low', evidence: { userExcludedPathCount: 2 } });
+        ).toMatchObject({ rootCause: 'high_index_ratio', observations: { userExcludedPathCount: 2 } });
     });
 
-    it('does not fire below the ratio, or with missing/zero data usage', () => {
-        expect(
-            evaluateIndexingCostRisk(
-                {
-                    databaseId: 'db',
-                    containerId: 'events',
-                    indexUsageBytes: 20,
-                    dataUsageBytes: 100,
-                    userExcludedPathCount: 0,
-                },
-                0.3,
-            ),
-        ).toBeUndefined();
+    it.each([2647, 3000, 3001])('shows an ungraded review only above 30%% (%s index bytes)', (indexUsageBytes) => {
+        const result = evaluateIndexingCostRisk(
+            {
+                databaseId: 'db',
+                containerId: 'events',
+                indexUsageBytes,
+                dataUsageBytes: 10000,
+                userExcludedPathCount: 0,
+            },
+            0.3,
+        );
+        const shouldReview = indexUsageBytes > 3000;
+
+        expect(result).toMatchObject({
+            rootCause: shouldReview ? 'high_index_ratio' : 'normal_ratio',
+            observations: { indexDataRatio: indexUsageBytes / 10000 },
+        });
+        expect(result.observation !== undefined).toBe(shouldReview);
+        expect(result.observation?.description.includes('review threshold') ?? false).toBe(shouldReview);
+        expect(result.advisory).toBeUndefined();
+    });
+
+    it('withholds sizes when data usage is missing or zero', () => {
         expect(
             evaluateIndexingCostRisk(
                 {
@@ -393,13 +403,13 @@ describe('evaluateIndexingCostRisk', () => {
                     userExcludedPathCount: 0,
                 },
                 0.3,
-            ),
+            ).observation,
         ).toBeUndefined();
         expect(
             evaluateIndexingCostRisk(
                 { databaseId: 'db', containerId: 'events', dataUsageBytes: 100, userExcludedPathCount: 0 },
                 0.3,
-            ),
+            ).observation,
         ).toBeUndefined();
     });
 });
@@ -415,225 +425,23 @@ function storageSeries(partitionId: string, gibPerDay: number[]): ContainerStora
     };
 }
 
-describe('storageGrowthSlopeBytesPerDay', () => {
-    it('is undefined for fewer than two datapoints', () => {
-        expect(storageGrowthSlopeBytesPerDay([{ timestamp: 0, bytes: GIB }])).toBeUndefined();
+describe('measured storage growth', () => {
+    const detector = new StorageGrowthRiskDetector();
+    const input = { databaseId: 'db', containerId: 'orders', observationEnd: 3 * DAY };
+    it('does not extrapolate a single reading to the physical partition limit', () => {
+        const result = detector.evaluateResult({ ...input, hourlyBytes: new Map([[0, 51 * GIB]]) });
+        expect(result.rootCause).toBe('storage_observed');
+        expect(result.observation?.description).toContain('51 GiB');
+        expect(result.observation?.description).toContain('Change is unknown');
+        expect(result.advisory).toBeUndefined();
     });
-
-    it('fits a linear trend in bytes/day', () => {
-        const slope = storageGrowthSlopeBytesPerDay([
-            { timestamp: 0, bytes: 10 * GIB },
-            { timestamp: DAY, bytes: 11 * GIB },
-            { timestamp: 2 * DAY, bytes: 12 * GIB },
-        ]);
-        expect(slope).toBeCloseTo(GIB, -6);
-    });
-
-    it('is undefined for a flat series (zero variance in x collapses to no trend)', () => {
-        expect(
-            storageGrowthSlopeBytesPerDay([
-                { timestamp: 0, bytes: 5 * GIB },
-                { timestamp: 0, bytes: 9 * GIB },
-            ]),
-        ).toBeUndefined();
-    });
-});
-
-describe('daysToStorageLimit', () => {
-    it('projects days to the limit at the given slope', () => {
-        expect(daysToStorageLimit(40 * GIB, GIB, 50 * GIB)).toBeCloseTo(10, 5);
-    });
-
-    it('is 0 when already at or over the limit', () => {
-        expect(daysToStorageLimit(50 * GIB, GIB, 50 * GIB)).toBe(0);
-    });
-
-    it('is undefined for a flat or shrinking trajectory', () => {
-        expect(daysToStorageLimit(40 * GIB, 0, 50 * GIB)).toBeUndefined();
-        expect(daysToStorageLimit(40 * GIB, -GIB, 50 * GIB)).toBeUndefined();
-    });
-});
-
-describe('evaluateStorageGrowthRisk', () => {
-    const container = (partitions: ContainerStorageInput['partitions']): ContainerStorageInput => ({
-        databaseId: 'db',
-        containerId: 'orders',
-        partitions,
-    });
-
-    it('fires High when a partition is within 30 days of the 50 GiB ceiling', () => {
-        // 44 GiB now, +1 GiB/day → ~6 days to 50 GiB.
-        const advisory = evaluateStorageGrowthRisk(container([storageSeries('0', [41, 42, 43, 44])]), 180);
-        expect(advisory?.rule).toBe('StorageGrowthRisk');
-        expect(advisory?.severity).toBe('High');
-        expect(advisory?.scope).toBe(containerKey('db', 'orders'));
-    });
-
-    it('grades severity Medium/Low by horizon', () => {
-        // 30 GiB now, +0.5 GiB/day → 40 days to 50 GiB → Medium.
-        const medium = evaluateStorageGrowthRisk(container([storageSeries('0', [28.5, 29, 29.5, 30])]), 180);
-        expect(medium?.severity).toBe('Medium');
-        // 20 GiB now, +0.2 GiB/day → 150 days → Low (within 180-day horizon).
-        const low = evaluateStorageGrowthRisk(container([storageSeries('0', [19.4, 19.6, 19.8, 20])]), 180);
-        expect(low?.severity).toBe('Low');
-    });
-
-    it('does not fire beyond the configured horizon', () => {
-        // 40 days to limit but horizon is 30 → no fire.
-        expect(evaluateStorageGrowthRisk(container([storageSeries('0', [28.5, 29, 29.5, 30])]), 30)).toBeUndefined();
-    });
-
-    it('ignores immaterial (< 1 GiB) partitions', () => {
-        // 0.5 GiB growing fast is still tiny.
-        expect(evaluateStorageGrowthRisk(container([storageSeries('0', [0.1, 0.2, 0.3, 0.5])]), 180)).toBeUndefined();
-    });
-
-    it('ignores flat/noisy (< 0.1 GiB/day) partitions', () => {
-        // 45 GiB but essentially flat → never projected to reach the wall in a meaningful horizon.
-        expect(evaluateStorageGrowthRisk(container([storageSeries('0', [45, 45, 45, 45])]), 180)).toBeUndefined();
-    });
-
-    it.each([
-        { rate: 0.1, fires: true },
-        { rate: 0.1 - 1e-10, fires: false },
-        { rate: 0.1 + 1e-10, fires: true },
-    ])('preserves the inclusive growth floor at $rate GiB/day', ({ rate, fires }) => {
-        const growthFinding = expect.objectContaining({ rule: 'StorageGrowthRisk', severity: 'High' });
-        for (const origin of [0, Date.UTC(2026, 0, 1)]) {
-            for (const days of [Array.from({ length: 10 }, (_, index) => index), [0, 1.25, 3, 7, 9]]) {
-                const partition = {
-                    partitionId: '0',
-                    samples: days.map((day) => ({
-                        timestamp: origin + day * DAY,
-                        bytes: (49.9 - (9 - day) * rate) * GIB,
-                    })),
-                };
-                const advisory = evaluateStorageGrowthRisk(container([partition]), 180);
-                expect(advisory).toEqual(fires ? growthFinding : undefined);
-            }
-        }
-    });
-
-    it.each([
-        { current: 32, severity: 'Low', lowerSeverity: undefined },
-        { current: 41, severity: 'Medium', lowerSeverity: 'Low' },
-        { current: 47, severity: 'High', lowerSeverity: 'Medium' },
-    ])('preserves inclusive horizon/severity boundaries at $current GiB', ({ current, severity, lowerSeverity }) => {
-        for (const origin of [0, Date.UTC(2026, 0, 1)]) {
-            for (const offset of [-1e-6, 0, 1e-6]) {
-                const partition = {
-                    partitionId: '0',
-                    samples: Array.from({ length: 24 }, (_, i) => ({
-                        timestamp: origin + i * (DAY / 24),
-                        bytes: (current + offset - ((23 - i) / 24) * 0.1) * GIB,
-                    })),
-                };
-                expect(evaluateStorageGrowthRisk(container([partition]), 180)?.severity).toBe(
-                    offset < 0 ? lowerSeverity : severity,
-                );
-            }
-        }
-    });
-
-    it('uses the same inclusive comparison for a custom horizon', () => {
-        const samples = Array.from({ length: 24 }, (_, i) => ({
-            timestamp: Date.UTC(2026, 0, 1) + i * (DAY / 24),
-            bytes: (45.5 - ((23 - i) / 24) * 0.1) * GIB,
-        }));
-        const input = container([{ partitionId: '0', samples }]);
-        expect(evaluateStorageGrowthRisk(input, 45)?.severity).toBe('Medium');
-        expect(evaluateStorageGrowthRisk(input, 45 - 1e-6)).toBeUndefined();
-    });
-
-    it.each([
-        { samples: [] },
-        { samples: [{ timestamp: 0, bytes: 40 * GIB }] },
-        {
-            samples: [
-                { timestamp: 0, bytes: 40 * GIB },
-                { timestamp: 0, bytes: 41 * GIB },
-            ],
-        },
-        {
-            samples: [
-                { timestamp: NaN, bytes: 40 * GIB },
-                { timestamp: DAY, bytes: NaN },
-            ],
-        },
-    ])('reports missing material history instead of a stable trend: %j', ({ samples }) => {
-        const detector = new StorageGrowthRiskDetector();
-        const result = detector.evaluateResult(container([{ partitionId: '0', samples }]), 180);
-        expect(result).toEqual({ rootCause: 'insufficient_data' });
-    });
-
-    it('does not call the whole container stable while a material partition has no trend', () => {
-        const result = new StorageGrowthRiskDetector().evaluateResult(
-            container([
-                storageSeries('known', [40, 40]),
-                { partitionId: 'unknown', samples: [{ timestamp: 0, bytes: 45 * GIB }] },
-            ]),
-            180,
-        );
-        expect(result).toEqual({ rootCause: 'insufficient_data' });
-    });
-
-    it.each([{ gib: [0] }, { gib: [0, 0] }, { gib: [2, 0] }])(
-        'preserves CODA insufficient_data for an observed zero-byte partition ($gib GiB history)',
-        ({ gib }) => {
-            const result = new StorageGrowthRiskDetector().evaluateResult(container([storageSeries('0', gib)]), 180);
-            expect(result).toEqual({ rootCause: 'insufficient_data' });
-        },
-    );
-
-    it('preserves CODA insufficient_data for multiple observed zero-byte partitions', () => {
-        const result = new StorageGrowthRiskDetector().evaluateResult(
-            container([storageSeries('0', [0]), storageSeries('1', [0])]),
-            180,
-        );
-        expect(result).toEqual({ rootCause: 'insufficient_data' });
-    });
-
-    it('reports an empty partition list as insufficient data', () => {
-        const result = new StorageGrowthRiskDetector().evaluateResult(container([]), 180);
-        expect(result).toEqual({ rootCause: 'insufficient_data' });
-    });
-
-    it('does not let observed zero bytes hide another partition without history', () => {
-        const result = new StorageGrowthRiskDetector().evaluateResult(
-            container([storageSeries('zero', [0]), { partitionId: 'unknown', samples: [] }]),
-            180,
-        );
-        expect(result).toEqual({ rootCause: 'insufficient_data' });
-    });
-
-    it('retains stable and too-small results when their required evidence is available', () => {
-        const detector = new StorageGrowthRiskDetector();
-        expect(detector.evaluateResult(container([storageSeries('flat', [40, 40])]), 180).rootCause).toBe('stable');
-        expect(detector.evaluateResult(container([storageSeries('shrinking', [41, 40])]), 180).rootCause).toBe(
-            'stable',
-        );
-        expect(detector.evaluateResult(container([storageSeries('tiny', [0.5])]), 180).rootCause).toBe('too_small');
-    });
-
-    it('preserves real findings even if another partition has insufficient history', () => {
-        const detector = new StorageGrowthRiskDetector();
-        const unknown = { partitionId: 'unknown', samples: [{ timestamp: 0, bytes: 40 * GIB }] };
-        expect(detector.evaluateResult(container([unknown, storageSeries('full', [50])]), 180)).toMatchObject({
-            rootCause: 'at_or_over_limit',
-            advisory: { severity: 'High' },
-        });
-        expect(detector.evaluateResult(container([unknown, storageSeries('growing', [48, 49])]), 180)).toMatchObject({
-            rootCause: 'rapid_growth',
-            advisory: { severity: 'High' },
-        });
-    });
-
-    it('reports the soonest-to-fill partition across the container', () => {
-        const advisory = evaluateStorageGrowthRisk(
-            container([storageSeries('slow', [10, 11, 12, 13]), storageSeries('fast', [43, 45, 47, 49])]),
-            180,
-        );
-        expect(advisory?.severity).toBe('High');
+    it.each([undefined, 35])('requires all 72 completed hours for retention review (missing: %s)', (missing) => {
+        const hourlyBytes = new Map(Array.from({ length: 72 }, (_, i) => [i * (DAY / 24), (i + 1) * GIB] as const));
+        if (missing !== undefined) hourlyBytes.delete((missing * DAY) / 24);
+        const result = detector.evaluateResult({ ...input, hourlyBytes });
+        expect(result.rootCause).toBe(missing === undefined ? 'retention_review' : 'storage_observed');
+        expect(result.observation?.description).toContain('a net change of 71 GiB');
+        expect(result.advisory).toBeUndefined();
     });
 });
 
@@ -671,28 +479,26 @@ describe('evaluateStorageSkewRisk', () => {
         ).toBeUndefined();
     });
 
-    it('fires Low when imbalanced with a material-but-small busiest partition', () => {
-        // 2 GiB vs 10 GiB → ratio 0.2, busiest 10 GiB (< 25 GiB) → Low.
-        const advisory = evaluateStorageSkewRisk(container([storageSeries('0', [2]), storageSeries('1', [10])]), 0.7);
-        expect(advisory?.rule).toBe('StorageSkewRisk');
-        expect(advisory?.severity).toBe('Low');
-        expect(advisory?.scope).toBe(containerKey('db', 'orders'));
+    it.each([10, 30, 45])('shows physical imbalance with %s GiB but no severity', (size) => {
+        const result = new StorageSkewRiskDetector().evaluateResult(
+            container([storageSeries('0', [2]), storageSeries('1', [size])]),
+            0.7,
+        );
+        expect(result.advisory).toBeUndefined();
+        expect(result.observation).toMatchObject({
+            rule: 'StorageSkewRisk',
+            scope: containerKey('db', 'orders'),
+            description: expect.stringContaining(`2 GiB and ${size} GiB in the same interval`),
+        });
     });
 
-    it('grades severity by the busiest partition proximity to 50 GiB', () => {
-        // busiest 30 GiB (≥ 25) → Medium.
-        const medium = evaluateStorageSkewRisk(container([storageSeries('0', [5]), storageSeries('1', [30])]), 0.7);
-        expect(medium?.severity).toBe('Medium');
-        // busiest 45 GiB (≥ 40) → High.
-        const high = evaluateStorageSkewRisk(container([storageSeries('0', [5]), storageSeries('1', [45])]), 0.7);
-        expect(high?.severity).toBe('High');
-    });
-
-    it('uses the latest size of each partition series', () => {
-        // Both grow but end balanced (20 vs 20) → no skew even though they started uneven.
-        expect(
-            evaluateStorageSkewRisk(container([storageSeries('0', [2, 20]), storageSeries('1', [18, 20])]), 0.7),
-        ).toBeUndefined();
+    it('retains a same-hour skew witness even if both partitions end balanced', () => {
+        const result = new StorageSkewRiskDetector().evaluateResult(
+            container([storageSeries('0', [2, 20]), storageSeries('1', [18, 20])]),
+            0.7,
+        );
+        expect(result.observation?.description).toContain('2 GiB and 18 GiB');
+        expect(result.advisory).toBeUndefined();
     });
 });
 
@@ -700,10 +506,7 @@ describe('compareAdvisories', () => {
     it('orders High before Medium before Low', () => {
         const high = evaluateHotPartitionRisk(partInput({ throttleRatePercent: 5 }), 90, 70, 1)!;
         const medium = evaluateOverProvisioning(10, 10, 30, true)!;
-        const low = evaluateIndexingCostRisk(
-            { databaseId: 'db', containerId: 'b', indexUsageBytes: 50, dataUsageBytes: 100, userExcludedPathCount: 0 },
-            0.3,
-        )!;
+        const low = { ...medium, id: 'low-fixture', severity: 'Low' as const };
         const sorted = [low, medium, high].sort(compareAdvisories);
         expect(sorted.map((a) => a.severity)).toEqual(['High', 'Medium', 'Low']);
     });
@@ -723,7 +526,7 @@ describe('computeDerivedAdvisories', () => {
         expect(computeDerivedAdvisories(baseInputs, DEFAULT_ADVISORY_THRESHOLDS)).toEqual([]);
     });
 
-    it('fires the hot-partition + over-provisioning + indexing rules and returns them severity-sorted', () => {
+    it('returns severity-sorted findings without grading an indexing review', () => {
         const inputs: DerivedAdvisoryInputs = {
             weeklyRuPercents: [20, 20, 20, 20],
             weeklyPeakPercent: 20,
@@ -744,7 +547,7 @@ describe('computeDerivedAdvisories', () => {
         const rules = advisories.map((a) => a.rule);
         expect(rules).toContain('HotPartitionRisk');
         expect(rules).toContain('OverProvisioning');
-        expect(rules).toContain('IndexingCostRisk');
+        expect(rules).not.toContain('IndexingCostRisk');
         // The skewed hot partition must not also raise the uniform-saturation under-provisioning advisory.
         expect(rules).not.toContain('SustainedThrottlingInRegion');
         expect(advisories[0].severity).toBe('High');
@@ -810,9 +613,10 @@ describe('evaluateExpensiveConsistency', () => {
         expect(advisory?.severity).toBe('Low');
     });
 
-    it('fires Medium for Strong local quorum reads in a known single region', () => {
-        expect(evaluateExpensiveConsistency(config({ consistencyLevel: 'Strong', regionCount: 1 }))).toMatchObject({
-            severity: 'Medium',
+    it.each(['Strong', 'BoundedStaleness'])('prioritizes %s local quorum reads in a known single region', (level) => {
+        expect(evaluateExpensiveConsistency(config({ consistencyLevel: level, regionCount: 1 }))).toMatchObject({
+            severity: 'High',
+            actionEligibility: 'requiresValidation',
         });
     });
 
@@ -867,17 +671,17 @@ describe('evaluateMultiRegionWrites', () => {
         expect(evaluateMultiRegionWrites(config({ accountName: 'orders-prod', writeRegionCount: 2 }))).toBeUndefined();
     });
 
-    it('fires Medium on a non-production account with ≥ 2 write regions', () => {
+    it('does not grade the non-production topology review', () => {
         const advisory = evaluateMultiRegionWrites(config({ accountName: 'orders-dev', writeRegionCount: 2 }));
-        expect(advisory?.severity).toBe('Medium');
+        expect(advisory).toBeUndefined();
     });
 
     it.each([
-        { accountName: 'orders-dev', rootCause: 'nonprod_multi_region_writes', removableExtraRegionRu: 14000 },
-        { accountName: 'orders-prod', rootCause: 'legitimate_ha', removableExtraRegionRu: null },
+        { accountName: 'orders-dev', rootCause: 'nonprod_multi_region_writes' },
+        { accountName: 'orders-prod', rootCause: 'legitimate_ha' },
     ])(
         'quantifies regional footprint without assuming HA regions are removable ($accountName)',
-        ({ accountName, rootCause, removableExtraRegionRu }) => {
+        ({ accountName, rootCause }) => {
             const result = new MultiRegionWriteAntipatternDetector().evaluateResult(
                 config({ accountName, regionCount: 3, writeRegionCount: 3, isServerless: false }),
                 7000,
@@ -886,12 +690,14 @@ describe('evaluateMultiRegionWrites', () => {
                 regionalCapacityQuantified: true,
                 configuredPerRegionRu: 7000,
                 globalRegionalFootprintRu: 21000,
-                removableExtraRegionRu,
+                removableExtraRegionRu: null,
             };
             expect(result.rootCause).toBe(rootCause);
             expect(result.observations).toEqual(observations);
-            expect(result).toMatchObject({
-                advisory: removableExtraRegionRu === null ? undefined : { severity: 'Medium', evidence: observations },
+            expect(result.advisory).toBeUndefined();
+            expect(result.observation?.regionalCapacity).toEqual({
+                configuredPerRegionRu: 7000,
+                globalRegionalFootprintRu: 21000,
             });
         },
     );
@@ -906,7 +712,7 @@ describe('computeDerivedAdvisories with accountConfig', () => {
         indexing: [],
     };
 
-    it('surfaces both config advisories when they fire', () => {
+    it('surfaces both graded config advisories when they fire', () => {
         const rules = computeDerivedAdvisories(
             {
                 ...baseInputs,
@@ -915,7 +721,7 @@ describe('computeDerivedAdvisories with accountConfig', () => {
                     consistencyLevel: 'Strong',
                     regionCount: 2,
                     multiRegionWritesEnabled: true,
-                    writeRegionCount: 2,
+                    writeRegionCount: 1,
                     api: API.Core,
                 },
             },
@@ -936,7 +742,8 @@ function idleInput(overrides: Partial<IdleContainerInput> = {}): IdleContainerIn
     return {
         databaseId: 'db',
         containerId: 'orders',
-        peakRuPerBucket: 10,
+        peakRuPerBucket: 0,
+        completeZeroWindow: true,
         resourceAgeDays: 30,
         throughputMode: 'dedicated',
         provisionedRu: 1_000,
@@ -946,29 +753,26 @@ function idleInput(overrides: Partial<IdleContainerInput> = {}): IdleContainerIn
 
 describe('evaluateIdleContainer', () => {
     it('fires High for a fully idle manual container (whole reservation recoverable)', () => {
-        const advisory = evaluateIdleContainer(idleInput({ peakRuPerBucket: 5 }), 50, 1_000);
+        const advisory = evaluateIdleContainer(idleInput(), 1_000);
         expect(advisory).toMatchObject({ rule: 'IdleContainer', severity: 'High', scope: 'db/orders' });
         expect(advisory?.rationale).toContain('1000 RU/s');
     });
 
     it('treats an all-zero series as the idle signal', () => {
-        expect(evaluateIdleContainer(idleInput({ peakRuPerBucket: 0 }), 50, 1_000)).toBeDefined();
+        expect(evaluateIdleContainer(idleInput(), 1_000)).toBeDefined();
     });
 
     it('does not call measured zero idle when the resource age is unknown', () => {
-        expect(
-            evaluateIdleContainer(idleInput({ peakRuPerBucket: 0, resourceAgeDays: undefined }), 50),
-        ).toBeUndefined();
+        expect(evaluateIdleContainer(idleInput({ resourceAgeDays: undefined }))).toBeUndefined();
     });
 
     it('does not fire when the container consumed real RU in some bucket', () => {
-        expect(evaluateIdleContainer(idleInput({ peakRuPerBucket: 500 }), 50, 1_000)).toBeUndefined();
+        expect(evaluateIdleContainer(idleInput({ peakRuPerBucket: 500 }), 1_000)).toBeUndefined();
     });
 
     it('recovers only the autoscale idle floor (10% of max) for an idle autoscale container', () => {
         const advisory = evaluateIdleContainer(
             idleInput({ throughputMode: 'autoscale', provisionedRu: 10_000, peakRuPerBucket: 0 }),
-            50,
             100_000,
         );
         // Recoverable = 10% of 10,000 = 1,000 RU/s = 1% of the 100,000 scope → Medium.
@@ -978,12 +782,12 @@ describe('evaluateIdleContainer', () => {
 
     it('skips serverless containers (no recoverable offer)', () => {
         expect(
-            evaluateIdleContainer(idleInput({ throughputMode: 'serverless', provisionedRu: undefined }), 50),
+            evaluateIdleContainer(idleInput({ throughputMode: 'serverless', provisionedRu: undefined })),
         ).toBeUndefined();
     });
 
     it('abstains on known-young resources', () => {
-        expect(evaluateIdleContainer(idleInput({ resourceAgeDays: 6 }), 50, 1_000)).toBeUndefined();
+        expect(evaluateIdleContainer(idleInput({ resourceAgeDays: 6 }), 1_000)).toBeUndefined();
     });
 });
 
@@ -1224,8 +1028,7 @@ describe('computeDerivedAdvisories Tier-2 wiring', () => {
         indexing: [],
     };
 
-    it('supersedes the cross-partition advisory with shard-key misalignment on the same container', () => {
-        // 85% of executions fan out → past the structural (60%) threshold, so DX-007 fires and DX-002 is dropped.
+    it('keeps the query-routing finding visible alongside verified recurring all-query fan-out', () => {
         const rules = computeDerivedAdvisories(
             {
                 ...tier1Base,
@@ -1233,10 +1036,21 @@ describe('computeDerivedAdvisories Tier-2 wiring', () => {
                     {
                         databaseId: 'db',
                         containerId: 'orders',
-                        evaluationWindowSeconds: 1000,
+                        evaluationWindowSeconds: 86400,
+                        verifiedHistory: true,
                         shapes: [
-                            { text: 'SELECT * FROM c WHERE c.email=@e', executions: 850, avgFanout: 2, maxFanout: 2 },
-                            { text: 'SELECT * FROM c WHERE c.pk=@p', executions: 150, avgFanout: 1, maxFanout: 1 },
+                            {
+                                text: 'SELECT * FROM c WHERE c.email=@e',
+                                executions: 24_000,
+                                avgFanout: 8,
+                                maxFanout: 8,
+                                fanoutStarts: {
+                                    executions: 24_000,
+                                    first: 0,
+                                    last: 14_400_000,
+                                    hours: [0, 7_200_000, 14_400_000],
+                                },
+                            },
                         ],
                     },
                 ],
@@ -1244,7 +1058,7 @@ describe('computeDerivedAdvisories Tier-2 wiring', () => {
             DEFAULT_ADVISORY_THRESHOLDS,
         ).filter((a) => a.scope === 'db/orders');
         expect(rules.map((a) => `${a.rule}:${a.supersededBy ?? ''}`).sort()).toEqual([
-            'CrossPartitionQuery:ShardKeyMisalignment',
+            'CrossPartitionQuery:',
             'ShardKeyMisalignment:',
         ]);
     });
@@ -1272,12 +1086,70 @@ describe('computeDerivedAdvisories Tier-2 wiring', () => {
         expect(rules[0]).toMatchObject({ rule: 'CrossPartitionQuery', severity: 'Low' });
     });
 
-    it('marks manual right-sizing as superseded when the same container is idle or better suited for autoscale', () => {
+    it('does not advise raising capacity when one of two saturated hours has incomplete request counts', () => {
+        const hour = HOUR;
+        const history = (value: number) =>
+            new Map([
+                [hour, value],
+                [hour + HOUR, value],
+            ]);
+        const now = hour + 2 * HOUR;
+        const requestHours = [
+            { hourStart: hour, counts: { 200: 900, 429: 100 } },
+            { hourStart: hour + HOUR, counts: { 200: 900, 429: 100 }, incomplete: true as const },
+        ];
+        const result = analyzeDerivedAdvisories(
+            {
+                ...tier1Base,
+                partitions: [
+                    partInput({
+                        hourlyPressure: { now, requests: requestHours },
+                        regionalEvidence: {
+                            regions: [
+                                {
+                                    region: 'West US',
+                                    observed: 2,
+                                    bucketMs: HOUR,
+                                    expectedByHour: history(2),
+                                    histories: new Map([
+                                        ['hot', history(99)],
+                                        ['other', history(75)],
+                                    ]),
+                                    issues: [],
+                                    splitUnambiguous: true,
+                                },
+                            ],
+                        },
+                    }),
+                ],
+            },
+            DEFAULT_ADVISORY_THRESHOLDS,
+        );
+
+        expect(result.advisories.some(({ rule }) => rule === 'SustainedThrottlingInRegion')).toBe(false);
+        expect(result.capacityThrottling?.[0]).toMatchObject({ totalRequests: 1000, throttledRequests: 100 });
+    });
+
+    it('keeps independently qualifying sizing and switching visible unless the same offer qualifies for retirement', () => {
+        const history = throughputHistory(
+            720 * HOUR,
+            Array.from({ length: 720 }, (_, i) => [i * HOUR, 10]),
+        );
+        const manualThroughput = [
+            manualInput({
+                provisionedRu: 4000,
+                hourlyHistory: history,
+                modeComparison: {
+                    regions: [history],
+                    terms: { manualFactors: [1], autoscaleFactor: 1.5, modelGlobalPeak: false },
+                },
+            }),
+        ];
         const idleRules = computeDerivedAdvisories(
             {
                 ...tier1Base,
-                manualProvisionedRuTotal: 1_000,
-                manualThroughput: [manualInput()],
+                manualProvisionedRuTotal: 4_000,
+                manualThroughput,
                 idleContainers: [idleInput({ resourceAgeDays: 30 })],
             },
             DEFAULT_ADVISORY_THRESHOLDS,
@@ -1285,27 +1157,23 @@ describe('computeDerivedAdvisories Tier-2 wiring', () => {
             .filter((a) => a.scope === 'db/orders')
             .map((a) => `${a.rule}:${a.supersededBy ?? ''}`);
         expect(idleRules).toContain('OverProvisioning:IdleContainer');
+        expect(idleRules).toContain('AutoscaleCandidate:IdleContainer');
 
         const burstyRules = computeDerivedAdvisories(
             {
                 ...tier1Base,
-                manualProvisionedRuTotal: 1_000,
-                manualThroughput: [
-                    manualInput({
-                        ruPercents: [...Array<number>(99).fill(5), 64],
-                        peakPercent: 64,
-                    }),
-                ],
+                manualProvisionedRuTotal: 4_000,
+                manualThroughput,
             },
             DEFAULT_ADVISORY_THRESHOLDS,
         )
             .filter((a) => a.scope === 'db/orders')
             .map((a) => `${a.rule}:${a.supersededBy ?? ''}`);
-        expect(burstyRules).toContain('OverProvisioning:AutoscaleCandidate');
+        expect(burstyRules).toEqual(expect.arrayContaining(['OverProvisioning:', 'AutoscaleCandidate:']));
     });
 
     it('uses storageSkew inputs when provided and preserves peak-only skew cases', () => {
-        const advisories = computeDerivedAdvisories(
+        const report = analyzeDerivedAdvisories(
             {
                 ...tier1Base,
                 storage: [
@@ -1326,24 +1194,11 @@ describe('computeDerivedAdvisories Tier-2 wiring', () => {
                 ],
             },
             DEFAULT_ADVISORY_THRESHOLDS,
-        ).filter((a) => a.rule === 'StorageSkewRisk');
-        expect(advisories[0]).toMatchObject({ severity: 'High', scope: 'db/orders' });
-    });
-
-    it('treats a full but flat partition as urgent storage growth', () => {
-        const advisories = computeDerivedAdvisories(
-            {
-                ...tier1Base,
-                storage: [
-                    {
-                        databaseId: 'db',
-                        containerId: 'orders',
-                        partitions: [storageSeries('0', [51])],
-                    },
-                ],
-            },
-            DEFAULT_ADVISORY_THRESHOLDS,
-        ).filter((a) => a.rule === 'StorageGrowthRisk');
-        expect(advisories[0]).toMatchObject({ severity: 'High', scope: 'db/orders' });
+        );
+        expect(report.advisories.some((a) => a.rule === 'StorageSkewRisk')).toBe(false);
+        expect(report.observations?.find((a) => a.rule === 'StorageSkewRisk')).toMatchObject({
+            scope: 'db/orders',
+            description: expect.stringContaining('10 GiB and 40 GiB'),
+        });
     });
 });

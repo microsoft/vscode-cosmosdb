@@ -13,6 +13,7 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import { crossPartitionQueryDetector } from '../detectors/CrossPartitionQueryDetector';
 import { shardKeyMisalignmentDetector } from '../detectors/ShardKeyMisalignmentDetector';
+import { fanoutLogTable } from './fanoutLogFixture';
 import {
     classifyLogsError,
     cleanQueryText,
@@ -65,12 +66,7 @@ describe('complete fan-out observations', () => {
         const rows = Array.from({ length: 400 }, (_, index) => [`SELECT p${index}`, 30, 4, 4]);
         const queryResource = vi.fn<LogsQueryExecutor['queryResource']>(async (_id, query) => {
             const limit = query.match(/\| top (\d+) by executions desc/);
-            return success(
-                table(
-                    ['QueryText', 'executions', 'avgFanout', 'maxFanout'],
-                    limit ? rows.slice(0, Number(limit[1])) : rows,
-                ),
-            );
+            return success(fanoutLogTable(limit ? rows.slice(0, Number(limit[1])) : rows));
         });
         const input = await fetchCrossPartitionShapes({ queryResource }, RESOURCE, 'db', 'items', SPAN);
         const crossPartition = crossPartitionQueryDetector.evaluate(input, {
@@ -97,12 +93,7 @@ describe('complete fan-out observations', () => {
         ];
         const queryResource = vi.fn<LogsQueryExecutor['queryResource']>(async (_id, query) => {
             const limit = query.match(/\| top (\d+) by executions desc/);
-            return success(
-                table(
-                    ['QueryText', 'executions', 'avgFanout', 'maxFanout'],
-                    limit ? rows.slice(0, Number(limit[1])) : rows,
-                ),
-            );
+            return success(fanoutLogTable(limit ? rows.slice(0, Number(limit[1])) : rows));
         });
         const input = await fetchCrossPartitionShapes({ queryResource }, RESOURCE, 'db', 'items', SPAN);
         expect(
@@ -360,7 +351,7 @@ describe('cleanQueryText', () => {
 
 describe('fetchCrossPartitionShapes', () => {
     it.each([
-        table(['QueryText', 'executions', 'avgFanout', 'maxFanout'], [['SELECT p1', 1000, 100]]),
+        fanoutLogTable([['SELECT p1', 1000, 100]]),
         table(['QueryText', 'executions', 'avgFanout'], [['SELECT p1', 1000, 100]]),
     ])('rejects incomplete rows and schemas instead of fabricating zero counts', async (resultTable) => {
         const onDiagnostic = vi.fn();
@@ -383,10 +374,7 @@ describe('fetchCrossPartitionShapes', () => {
             queryResource: async () =>
                 ({
                     status: 'Success',
-                    tables: [
-                        table([], []),
-                        table(['QueryText', 'executions', 'avgFanout', 'maxFanout'], [['ignored', 1, 1, 1]]),
-                    ],
+                    tables: [fanoutLogTable(), fanoutLogTable([['ignored', 1, 1, 1]])],
                 }) as unknown as LogsQueryResult,
         };
         await expect(
@@ -401,14 +389,11 @@ describe('fetchCrossPartitionShapes', () => {
         const executor = executorByQuery([
             {
                 match: 'CDBQueryRuntimeStatistics',
-                table: table(
-                    ['QueryText', 'executions', 'avgFanout', 'maxFanout'],
-                    [
-                        ['{"query":"SELECT * FROM c WHERE c.email=@e"}', 800, 2.0, 2],
-                        ['SELECT * FROM c WHERE c.pk=@p', 200, 1.0, 1],
-                        ['', 5, 1.0, 1],
-                    ],
-                ),
+                table: fanoutLogTable([
+                    ['{"query":"SELECT * FROM c WHERE c.email=@e"}', 800, 2.0, 2],
+                    ['SELECT * FROM c WHERE c.pk=@p', 200, 1.0, 1],
+                    ['', 5, 1.0, 1],
+                ]),
             },
         ]);
         const result = await fetchCrossPartitionShapes(executor, RESOURCE, 'db', 'orders', SPAN);
@@ -424,7 +409,7 @@ describe('fetchCrossPartitionShapes', () => {
         const executor: LogsQueryExecutor = {
             queryResource: (_r, query) => {
                 seen = query;
-                return Promise.resolve(success(table([], [])));
+                return Promise.resolve(success(fanoutLogTable()));
             },
         };
         await fetchCrossPartitionShapes(executor, RESOURCE, "db'; drop", "coll'x", SPAN);
@@ -535,8 +520,14 @@ describe('fetchSharedThroughputTraffic', () => {
 });
 
 describe('diagnostic destination selection', () => {
+    function mockQueryResource() {
+        return vi.fn<LogsQueryExecutor['queryResource']>(async (_resource, query) =>
+            success(query.startsWith('CDBQueryRuntimeStatistics') ? fanoutLogTable() : table([], [])),
+        );
+    }
+
     it('selects one account-wide copy per table before aggregating any workload logs', async () => {
-        const queryResource = vi.fn<LogsQueryExecutor['queryResource']>().mockResolvedValue(success(table([], [])));
+        const queryResource = mockQueryResource();
         const executor = { queryResource };
         await Promise.all([
             fetchCrossPartitionShapes(executor, RESOURCE, 'db', 'orders', SPAN),
@@ -564,7 +555,7 @@ describe('diagnostic destination selection', () => {
     });
 
     it('uses the same destination ranking across containers and the caller-provided absolute window', async () => {
-        const queryResource = vi.fn<LogsQueryExecutor['queryResource']>().mockResolvedValue(success(table([], [])));
+        const queryResource = mockQueryResource();
         const timespan = {
             startTime: new Date('2026-11-10T09:17:23.456Z'),
             endTime: new Date('2026-11-11T09:17:23.456Z'),

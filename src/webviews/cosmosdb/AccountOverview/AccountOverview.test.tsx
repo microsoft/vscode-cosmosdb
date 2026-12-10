@@ -3693,9 +3693,14 @@ describe('tabbed Account Overview', () => {
     it('moves focus from a removed dashboard control to the render error and keeps the issue link reachable', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => {});
         const user = userEvent.setup();
+        const initialAlerts = Promise.withResolvers<ActiveAlertSummary>();
 
+        queries.activeAlerts.mockReturnValueOnce(initialAlerts.promise);
         render(<AccountOverview />, { wrapper: Wrapper });
         const refresh = await screen.findByRole('button', { name: 'Refresh' });
+        expect(refresh).toHaveAttribute('aria-disabled', 'true');
+        await act(async () => initialAlerts.resolve(activeAlertSummary()));
+        await waitFor(() => expect(refresh).not.toHaveAttribute('aria-disabled', 'true'));
         refresh.focus();
         expect(refresh).toHaveFocus();
         queries.summary.mockResolvedValue({ ...summary, metricApplicability: undefined });

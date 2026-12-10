@@ -132,6 +132,21 @@ describe('account advisory acquisition', () => {
         expect(ext.outputChannel.warn).not.toHaveBeenCalled();
     });
 
+    it('passes the previously read Free Tier setting to advisory collection', async () => {
+        vi.mocked(collectDerivedAdvisories).mockResolvedValueOnce({
+            advisories: [],
+            logSource: { available: true },
+            detectorCoverage: [],
+            metricSource: { available: true, failures: [] },
+        });
+
+        await getDerivedAdvisoriesForAccount(metadata({ enableFreeTier: true }));
+
+        expect(collectDerivedAdvisories).toHaveBeenCalledWith(
+            expect.objectContaining({ accountSnapshot: expect.objectContaining({ enableFreeTier: true }) }),
+        );
+    });
+
     it.each([
         [true, { type: 'Periodic' }, 'blocked'],
         [false, { type: 'Periodic' }, 'requiresValidation'],
@@ -165,7 +180,7 @@ describe('account advisory acquisition', () => {
         },
     );
 
-    it('retains the new ARM-only findings when Monitor acquisition is denied', async () => {
+    it('retains ARM-only findings but does not infer an autoscale offer when Monitor acquisition is denied', async () => {
         const input = metadata({
             tags: { environment: 'dev' },
             backupPolicy: { type: 'Continuous', continuousModeProperties: { tier: 'Continuous30Days' } },
@@ -173,19 +188,14 @@ describe('account advisory acquisition', () => {
         });
         input.getMonitorClient.mockRejectedValue({ statusCode: 403 });
         const result = await getDerivedAdvisoriesForAccount(input);
-        expect(result.advisories.map((item) => item.rule)).toEqual([
-            'ExpensiveConsistency',
-            'PaidContinuousBackup',
-            'PerRegionAutoscaleCandidate',
-        ]);
+        expect(result.advisories.map((item) => item.rule)).toEqual(['ExpensiveConsistency']);
+        expect(result.observations?.map((item) => item.rule)).toEqual(['PaidContinuousBackup']);
         expect(result.costSource).toEqual({
             available: false,
             failures: [{ operation: 'backup', kind: 'accessDenied' }],
         });
         expect(result.metricSource?.failures.map((failure) => failure.rule)).not.toContain('PaidContinuousBackup');
-        expect(result.metricSource?.failures.map((failure) => failure.rule)).not.toContain(
-            'PerRegionAutoscaleCandidate',
-        );
+        expect(result.metricSource?.failures).toContainEqual({ rule: 'PerRegionAutoscaleCandidate', reason: 'rbac' });
         expect(input.getClient).not.toHaveBeenCalled();
         expect(input.getLogsQueryClient).not.toHaveBeenCalled();
     });

@@ -81,8 +81,6 @@ function evaluateMultiRegionWrites(config: AccountConfigInput): AdvisoryEvaluati
         };
     }
 
-    // Single write region + the flag set = latent tripwire regardless of environment: no benefit today (write
-    // failover needs a second region), and write cost doubles the moment a second write region is added.
     if (config.writeRegionCount < DIAGNOSTIC_POLICY.multiRegionWrite.minWriteRegions) {
         return {
             rootCause: 'single_region_multi_region_writes_tripwire',
@@ -101,7 +99,7 @@ function evaluateMultiRegionWrites(config: AccountConfigInput): AdvisoryEvaluati
                         ),
                 ),
                 suggestedAction: l10n.t(
-                    'Disable multi-region writes to remove the tripwire unless a second write region is imminent and justified.',
+                    'If multi-region writes are not intentional, disable them before adding another region. Otherwise adding a region can activate multi-write billing; confirm the topology and pricing first.',
                 ),
                 thresholdReference: l10n.t('Threshold: multi-region writes enabled with a single write region'),
             },
@@ -115,26 +113,10 @@ function evaluateMultiRegionWrites(config: AccountConfigInput): AdvisoryEvaluati
     }
     return {
         rootCause: 'nonprod_multi_region_writes',
-        advisory: {
-            ...base,
-            severity: 'Medium',
-            agentKitRule: MULTI_WRITE_REMEDIATION,
-            title: l10n.t('Multi-region writes on a non-production account'),
-            rationale: clampRationale(
-                l10n.t(
-                    'Multi-region writes are enabled across `{regions} write regions` on a non-production account, which does not need RTO=0 write failover.',
-                    { regions: config.writeRegionCount },
-                ) +
-                    ' ' +
-                    l10n.t(
-                        'Confirm this inferred environment and its availability requirements with the account owner.',
-                    ),
-            ),
-            suggestedAction: l10n.t(
-                'Review disabling multi-region writes if active-active availability is unnecessary. Separately assess whether extra regions can be removed; toggling multi-write alone does not recover regional capacity.',
-            ),
-            thresholdReference: l10n.t(
-                'Threshold: multi-region writes across ≥ `2 write regions` on a non-prod account',
+        observation: {
+            rule: base.rule,
+            description: l10n.t(
+                'Review multi-region writes with the owner of this inferred non-production account. The configuration may intentionally rehearse failover. Topology does not establish that any region or capacity can be removed.',
             ),
         },
     };
@@ -148,12 +130,14 @@ function evaluateRegionalCapacity(
     const clientWriteFailover = result.observations?.clientWriteFailover;
     const clientEvidence = clientWriteFailover ? { clientWriteFailover } : undefined;
     if (
+        !config.multiRegionWritesEnabled ||
         config.isServerless !== false ||
         manualRu === undefined ||
         !Number.isFinite(manualRu) ||
         manualRu <= 0 ||
         !Number.isInteger(config.regionCount) ||
-        config.regionCount < 1
+        config.regionCount < 1 ||
+        !Number.isFinite(manualRu * config.regionCount)
     ) {
         return {
             ...result,
@@ -162,18 +146,29 @@ function evaluateRegionalCapacity(
                 result.advisory && clientEvidence ? { ...result.advisory, evidence: clientEvidence } : result.advisory,
         };
     }
+    const regionalCapacity = {
+        configuredPerRegionRu: manualRu,
+        globalRegionalFootprintRu: manualRu * config.regionCount,
+    };
     const observations = {
         regionalCapacityQuantified: true as const,
         ...clientEvidence,
-        configuredPerRegionRu: manualRu,
-        globalRegionalFootprintRu: manualRu * config.regionCount,
-        removableExtraRegionRu:
-            result.rootCause === 'nonprod_multi_region_writes' ? manualRu * (config.regionCount - 1) : null,
+        ...regionalCapacity,
+        removableExtraRegionRu: null,
     };
+    const footprint = l10n.t(
+        'Configured manual throughput is {perRegion} RU/s per region; the regional footprint is {global} RU/s. Neither is an estimate of removable capacity.',
+        { perRegion: regionalCapacity.configuredPerRegionRu, global: regionalCapacity.globalRegionalFootprintRu },
+    );
     return {
         ...result,
         observations,
         advisory: result.advisory ? { ...result.advisory, evidence: observations } : undefined,
+        observation: {
+            rule: 'MultiRegionWriteAntipattern',
+            regionalCapacity,
+            description: result.observation ? `${result.observation.description} ${footprint}` : footprint,
+        },
     };
 }
 

@@ -20,6 +20,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_ADVISORY_THRESHOLDS } from '../../../panels/accountOverview/services/advisories/core/thresholds';
+import { analyzeDerivedAdvisories } from '../../../panels/accountOverview/services/advisories/engine';
 import { type DerivedAdvisoriesResult, type DerivedAdvisoryRule } from '../../api/types';
 import { CollapsibleNotice } from './CollapsibleNotice';
 import { DashboardActionsProvider } from './DashboardChrome';
@@ -73,27 +75,202 @@ function expandNotice(title: string) {
     return notice;
 }
 
-it.each([
-    { totalThrottled: 99, throttleRatePercent: 0.99, attributionIncomplete: false },
-    { totalThrottled: 1000, throttleRatePercent: 10, attributionIncomplete: true },
-])('shows observed HTTP 429s without creating an operation advisory: %j', (observation) => {
-    showCoverage(undefined, { throttlingObservation: { totalRequests: 10_000, ...observation } });
+it('does not mount thousands of hourly observations while the list is collapsed', () => {
+    const count = 3360;
+    const observations: NonNullable<DerivedAdvisoriesResult['observations']> = Array.from(
+        { length: count },
+        (_, i) => ({
+            rule: 'ServerlessThrottling',
+            scope: `db/container-${Math.floor(i / 168)}`,
+            intervalStart: Date.UTC(2026, 11, 1) + (i % 168) * 3_600_000,
+            description: 'Some responses were throttled in this hour.',
+        }),
+    );
 
-    const status = screen.getByText(/^HTTP 429s over the last seven days:/);
-    const percent = (observation.throttleRatePercent / 100).toLocaleString(undefined, {
-        style: 'percent',
-        maximumSignificantDigits: 3,
+    showCoverage(undefined, { observations });
+
+    const summary = screen.getByText('Telemetry observations (3360)');
+
+    expect(summary).toHaveAccessibleName('Telemetry observations (3360)');
+    expect(screen.queryByText(/Some responses were throttled/)).not.toBeInTheDocument();
+});
+
+it('mounts observations in report order on expansion and removes them on collapse without moving focus', async () => {
+    const user = userEvent.setup();
+
+    showCoverage(undefined, {
+        observations: [
+            { rule: 'ThrottlingByOperation', intervalStart: 0, description: '500 observed responses' },
+            { rule: 'ThrottlingByOperation', intervalStart: 3_600_000, description: '1 observed response' },
+        ],
     });
+
+    const summary = screen.getByText('Telemetry observations (2)');
+
+    await user.tab();
+    expect(summary).toHaveFocus();
+    await user.click(summary);
+
+    const rows = await screen.findAllByRole('listitem');
+
+    expect(rows.map((row) => row.textContent)).toEqual(['500 observed responses', '1 observed response']);
+    expect(summary).toHaveFocus();
+    await user.click(summary);
+    await waitFor(() => expect(rows[0]).not.toBeInTheDocument());
+    expect(summary).toHaveFocus();
+});
+
+it('shows measured zero usage without a retirement recommendation when 30 days are not verified', async () => {
+    const result = analyzeDerivedAdvisories(
+        {
+            weeklyRuPercents: [],
+            hasManualThroughput: true,
+            manualThroughput: [],
+            partitions: [],
+            storage: [],
+            indexing: [],
+            idleContainers: [
+                {
+                    databaseId: 'db',
+                    containerId: 'new-orders',
+                    throughputMode: 'dedicated',
+                    provisionedRu: 1000,
+                    resourceAgeDays: 2,
+                    peakRuPerBucket: 0,
+                },
+            ],
+        },
+        DEFAULT_ADVISORY_THRESHOLDS,
+    );
+    showCoverage(undefined, result);
+
+    await userEvent.setup().click(screen.getByText('Telemetry observations (1)'));
+    expect(await screen.findByText(/no RU consumption was measured/i)).toBeVisible();
+    expect(screen.getByText(/30 consecutive days/i)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /provisioned offer looks idle/i })).not.toBeInTheDocument();
+    expect(screen.getByText('No advisories from your telemetry right now.')).toBeVisible();
+});
+
+it('describes cross-partition query shapes without claiming every execution fans out', async () => {
+    const name = 'Cross-partition queries';
+    const description = 'Some query shapes touch multiple partitions on average, which can increase RU use.';
+
+    showCoverage(undefined, {
+        advisories: [
+            {
+                id: 'CrossPartitionQuery/db/items',
+                rule: 'CrossPartitionQuery',
+                scope: 'db/items',
+                severity: 'Low',
+                title: 'Cross-partition query fan-out in items',
+                rationale: 'Some query executions matched shapes averaging at least 1.5 partitions per run.',
+                suggestedAction: 'Review the partition key filter.',
+                thresholdReference: 'Shape-level thresholds apply.',
+            },
+        ],
+    });
+
+    const card = screen.getByRole('button', { name: /^Cross-partition queries\./ });
+
+    expect(within(card).getByText(name)).toBeVisible();
+    expect(within(card).getByText(description)).toBeVisible();
+    expect(card).toHaveAccessibleName(/^Cross-partition queries\./);
+    expect(card).toHaveAccessibleDescription(`Low ${description}`);
+    await userEvent.setup().click(card);
+
+    const dialog = await screen.findByRole('dialog', { name });
+
+    expect(dialog).toHaveAccessibleName(name);
+    expect(within(dialog).getByText(description)).toBeVisible();
+});
+
+it('shows HTTP 429s by observed hour without creating an operation advisory', async () => {
+    const result = analyzeDerivedAdvisories(
+        {
+            weeklyRuPercents: [],
+            hasManualThroughput: false,
+            partitions: [],
+            storage: [],
+            indexing: [],
+            accountResponseHours: [{ hourStart: Date.UTC(2026, 0, 1, 10), counts: { 200: 1995, 429: 5 } }],
+        },
+        DEFAULT_ADVISORY_THRESHOLDS,
+    );
+    showCoverage(undefined, result);
+    const summary = screen.getByText('Telemetry observations (1)');
+    expect(summary).toHaveAccessibleName('Telemetry observations (1)');
+    await userEvent.setup().click(summary);
+    const status = await screen.findByText(/5 of 2000 attempts returned HTTP 429 \(0\.25%\)/);
     expect(status).toBeVisible();
-    expect(status).toHaveTextContent(
-        `${observation.totalThrottled.toLocaleString()} of ${(10_000).toLocaleString()} requests (${percent}).`,
-    );
-    expect(screen.getAllByRole('status')).toContain(status.closest('output'));
-    expect(status.textContent?.includes('Operation attribution is incomplete.')).toBe(
-        observation.attributionIncomplete,
-    );
+    expect(status).toHaveTextContent('Operation attribution is unavailable for this hour.');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /throttling by operation/i })).not.toBeInTheDocument();
+});
+
+it('announces when observations arrive, change or disappear without repeating hidden or unchanged results', () => {
+    const announce = vi.fn();
+    const announcer = { announce };
+    const view = (count: number, active = true, capacityOnly = false) => (
+        <FluentProvider theme={webLightTheme}>
+            <AnnounceProvider value={announcer}>
+                <DashboardActionsProvider value={{ openUrl: vi.fn(), showOutput: vi.fn(), reportEvent: vi.fn() }}>
+                    <DerivedAdvisories
+                        active={active}
+                        result={{
+                            available: true,
+                            generatedAt: 0,
+                            advisories: [],
+                            capacityThrottling: capacityOnly
+                                ? [
+                                      {
+                                          scope: 'db/items',
+                                          throttledRequests: 1,
+                                          totalRequests: 10,
+                                          throttleRatePercent: 10,
+                                      },
+                                  ]
+                                : [],
+                            observations:
+                                count > 0 && !capacityOnly
+                                    ? [
+                                          {
+                                              rule: 'NonThrottlingErrors',
+                                              description: `${count} observed HTTP 404 responses.`,
+                                          },
+                                      ]
+                                    : [],
+                        }}
+                        loading={false}
+                        dismissedIds={new Set()}
+                        onDismiss={vi.fn()}
+                    />
+                </DashboardActionsProvider>
+            </AnnounceProvider>
+        </FluentProvider>
+    );
+    const { rerender } = render(view(0));
+    expect(announce).not.toHaveBeenCalled();
+    rerender(view(5));
+    expect(announce).toHaveBeenCalledExactlyOnceWith('Telemetry observations (1)', { polite: true });
+    expect(screen.getByText('Telemetry observations (1)')).toHaveAccessibleName('Telemetry observations (1)');
+    announce.mockClear();
+    rerender(view(5));
+    expect(announce).not.toHaveBeenCalled();
+    rerender(view(10));
+    expect(announce).toHaveBeenCalledExactlyOnceWith('Telemetry observations (1)', { polite: true });
+    announce.mockClear();
+    rerender(view(15, false));
+    expect(announce).not.toHaveBeenCalled();
+    rerender(view(15));
+    expect(announce).not.toHaveBeenCalled();
+    rerender(view(0));
+    expect(announce).toHaveBeenCalledExactlyOnceWith('Telemetry observations (0)', { polite: true });
+    announce.mockClear();
+    rerender(view(0, true, true));
+    expect(announce).toHaveBeenCalledExactlyOnceWith('Observed throttling by resource (1)', { polite: true });
+    expect(screen.getByText('Observed throttling by resource (1)')).toHaveAccessibleName(
+        'Observed throttling by resource (1)',
+    );
 });
 
 it('shows resource-level throttling details without a capacity recommendation', async () => {
@@ -111,8 +288,9 @@ it('shows resource-level throttling details without a capacity recommendation', 
     });
     const summary = screen.getByText('Observed throttling by resource (1)');
     expect(summary).toHaveAccessibleName('Observed throttling by resource (1)');
+    expect(screen.queryByText(/500 of 10,000 requests/)).not.toBeInTheDocument();
     await user.click(summary);
-    expect(screen.getByText(/db\/items: 500 of 10,000 requests returned HTTP 429/)).toHaveTextContent(
+    expect(await screen.findByText(/db\/items: 500 of 10,000 requests returned HTTP 429/)).toHaveTextContent(
         'Partition evidence is incomplete.',
     );
     expect(screen.queryByRole('button', { name: /sustained throttling/i })).not.toBeInTheDocument();
@@ -596,16 +774,11 @@ describe('metric coverage and actionable findings', () => {
         showCoverage(
             { available: true },
             {
-                advisories: [
+                observations: [
                     {
-                        id: 'backup',
                         rule: 'PaidContinuousBackup',
-                        severity: 'Low',
-                        title: 'Backup',
-                        rationale: 'Configuration observation.',
-                        suggestedAction: 'Review.',
-                        thresholdReference: 'Policy.',
-                        costEstimate: {
+                        description: 'Review continuous backup retention.',
+                        backupStorageEstimate: {
                             basis: 'azureRetailPrice',
                             currency: 'USD',
                             monthlyAmount: 0.001,
@@ -626,9 +799,9 @@ describe('metric coverage and actionable findings', () => {
                 ],
             },
         );
-        await user.click(screen.getByRole('button', { name: /^Paid continuous backup\./ }));
-        await user.click(screen.getByRole('button', { name: 'Account-wide' }));
-        const detail = screen.getByRole('region', { name: 'Account-wide' });
+        await user.click(screen.getByText('Telemetry observations (1)'));
+        const detail = (await screen.findByText('Review continuous backup retention.')).closest('li');
+        expect(detail).toBeVisible();
         expect(detail).toHaveTextContent('Estimated backup storage at retail prices: Less than 0.01 USD per month');
         expect(detail).toHaveTextContent('not customer-bill savings');
         expect(detail).toHaveTextContent('Discounts, restore charges and future storage changes are excluded.');
@@ -1148,7 +1321,7 @@ describe('metric coverage and actionable findings', () => {
         expect(button).toHaveAccessibleName(/^Serverless throttling/);
         expect(button).toHaveTextContent(
             'A serverless container is throttling requests. ' +
-                'There is no provisioned RU/s setting to raise; consider provisioned capacity for sustained demand.',
+                'Investigate the affected hours; serverless has no provisioned RU/s setting to raise.',
         );
         await userEvent.setup().click(button);
         expect(screen.getByRole('dialog')).toHaveTextContent('Consider provisioned capacity.');

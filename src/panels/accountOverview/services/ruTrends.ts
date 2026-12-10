@@ -78,8 +78,8 @@ export async function getRuTrends(
     containerId: string | undefined,
     config: RangeConfig = RANGE_CONFIG[timeRange],
     sharedContainerIds?: readonly string[],
+    end = Date.now(),
 ): Promise<RuTrendsResult> {
-    const end = Date.now();
     const start = end - config.windowMs;
     const timespan = `${new Date(start).toISOString()}/${new Date(end).toISOString()}`;
     const requestFilter = requestMetricFilter(databaseId, containerId, sharedContainerIds);

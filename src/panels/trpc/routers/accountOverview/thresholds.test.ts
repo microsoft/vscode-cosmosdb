@@ -117,7 +117,8 @@ describe('user Health/view thresholds', () => {
         expect(deriveStorageTiles(storage, partition).tiles.every((tile) => !tile.hot)).toBe(true);
         expect(deriveStorageTiles(storage, OVERVIEW_DEFAULTS.partition).tiles[0].hot).toBe(true);
         expect(computeDerivedAdvisories(input, DEFAULT_ADVISORY_THRESHOLDS)).toEqual(before);
-        expect(before.map(({ rule }) => rule)).toEqual(expect.arrayContaining(['HotPartitionRisk', 'StorageSkewRisk']));
+        expect(before.map(({ rule }) => rule)).toContain('HotPartitionRisk');
+        expect(before.map(({ rule }) => rule)).not.toContain('StorageSkewRisk');
         expect(DEFAULT_ADVISORY_THRESHOLDS).toEqual(policyBefore);
     });
 });

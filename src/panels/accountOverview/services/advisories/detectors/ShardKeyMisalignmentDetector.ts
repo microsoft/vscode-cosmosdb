@@ -5,6 +5,7 @@
 
 import * as l10n from '@vscode/l10n';
 import { containerKey } from '../../shared';
+import { HOUR } from '../../units';
 import { Detector, type DetectorContext, type DetectorEvaluation } from '../core/Detector';
 import { clampRationale } from '../core/helpers';
 import { DIAGNOSTIC_POLICY } from '../core/thresholds';
@@ -16,12 +17,73 @@ import {
 } from '../core/types';
 import { fanoutRuDescription, fanoutRuEvidence, fanoutSeverity, fanoutStats } from './fanout';
 
+function reviewVerifiedQueries(input: CrossPartitionInput): AdvisoryEvaluation<'ShardKeyMisalignment'> {
+    if (input.verifiedHistory !== true || input.shapes.some((shape) => !shape.fanoutStarts)) {
+        return { rootCause: 'insufficient_data' };
+    }
+    const scope = containerKey(input.databaseId, input.containerId);
+    const allStarts = input.shapes.flatMap((shape) => (shape.fanoutStarts ? [shape.fanoutStarts] : []));
+    const positives = allStarts.filter(({ executions }) => executions > 0);
+    if (positives.length === 0) {
+        return { rootCause: 'not_misaligned' };
+    }
+    const fanout = positives.reduce((sum, { executions }) => sum + executions, 0);
+    const total = input.shapes.reduce((sum, { executions }) => sum + executions, 0);
+    const first = Math.min(...positives.map((starts) => starts.first));
+    const last = Math.max(...positives.map((starts) => starts.last));
+    const hours = new Set(positives.flatMap((starts) => starts.hours));
+    const measured = l10n.t(
+        'Partition key review: {fanout} of {total} logical query executions touched multiple partitions.',
+        { fanout, total },
+    );
+    if (fanout === total && hours.size >= 3 && last - first >= 4 * HOUR) {
+        return {
+            rootCause: 'shard_key_misaligned',
+            advisory: {
+                id: `ShardKeyMisalignment/${scope}`,
+                rule: 'ShardKeyMisalignment',
+                severity: 'High',
+                scope,
+                title: l10n.t('Recurring fan-out on every observed logical query'),
+                rationale:
+                    measured +
+                    ' ' +
+                    l10n.t('Query starts spanned at least four hours across three or more distinct UTC hours.'),
+                suggestedAction: l10n.t(
+                    'Re-key the container around the verified access pattern. Validate application, migration, and routing requirements first.',
+                ),
+                thresholdReference: l10n.t(
+                    'Every observed query fans out across at least three UTC start hours spanning four hours in a verified day',
+                ),
+            },
+        };
+    }
+    const recurring = input.shapes.find(
+        ({ fanoutStarts }) =>
+            fanoutStarts && fanoutStarts.executions >= 2 && fanoutStarts.last - fanoutStarts.first >= HOUR,
+    );
+    const cost =
+        recurring?.avgRu !== undefined && recurring.fanoutStarts?.executions === recurring.executions
+            ? recurring.avgRu * recurring.executions
+            : undefined;
+    const description =
+        fanout < total && recurring
+            ? l10n.t('Design review: a recurring lookup fanned out {count} times in this mixed query workload.', {
+                  count: recurring.fanoutStarts?.executions ?? 0,
+              }) +
+              (cost !== undefined && Number.isFinite(cost)
+                  ? ' ' +
+                    l10n.t('The lookup consumed {ru} measured RU in the window.', { ru: Math.round(cost * 100) / 100 })
+                  : '')
+            : measured;
+    return { rootCause: 'not_misaligned', observation: { rule: 'ShardKeyMisalignment', scope, description } };
+}
+
 /**
  * ShardKeyMisalignment (CODA DX-007): the structural escalation of DX-002. When the *dominant* share of query
  * executions fans out (≥ `structuralPct`) across ≥ `minPartitions` physical partitions, the problem is the
  * partition key itself (the data model), not individual queries — the fix is to re-key the container
- * (migration-class). Reuses DX-002's fan-out signal. When this fires it **supersedes** DX-002 on the same
- * container (the engine retains DX-002 as superseded evidence). Container-scoped. Pure.
+ * (migration-class). Customer reports require verified recurrence and keep the DX-002 routing finding visible.
  */
 function evaluateShardKeyMisalignment(
     input: CrossPartitionInput,
@@ -29,6 +91,9 @@ function evaluateShardKeyMisalignment(
     crossPartitionFanoutThreshold: number,
     minQueries: number = DIAGNOSTIC_POLICY.crossPartition.minQueries,
 ): AdvisoryEvaluation<'ShardKeyMisalignment'> {
+    if (input.verifiedHistory !== undefined) {
+        return reviewVerifiedQueries(input);
+    }
     const stats = fanoutStats(input, crossPartitionFanoutThreshold);
     if (!stats) {
         return { rootCause: 'insufficient_data' };
@@ -96,7 +161,6 @@ function evaluateShardKeyMisalignment(
 
 export class ShardKeyMisalignmentDetector extends Detector {
     readonly rule = 'ShardKeyMisalignment' as const;
-    readonly supersedes = ['CrossPartitionQuery'] as const;
     evaluateResult = evaluateShardKeyMisalignment;
     evaluate = (...args: Parameters<typeof evaluateShardKeyMisalignment>) =>
         evaluateShardKeyMisalignment(...args).advisory;

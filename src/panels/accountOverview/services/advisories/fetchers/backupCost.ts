@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { type InventoryContainerRow } from '../../inventory';
 import { DAY, escapeODataLiteral, HOUR, MINUTE, parseMonitorTimestamp } from '../../shared';
 import { roundMonthlySavings } from '../core/helpers';
-import { type AdvisoryCostEstimate, type BackupPrice } from '../core/types';
+import { type BackupPrice, type BackupStorageCostEstimate } from '../core/types';
 import { classifyCostFailure, CostEvidenceError, readCostArmJson, type CostContext } from './costManagement';
 
 const RETAIL_URL = 'https://prices.azure.com/api/retail/prices';
@@ -349,7 +349,7 @@ export async function getBackupCostEstimate(
     accountId: string,
     rows: readonly Pick<InventoryContainerRow, 'databaseId' | 'containerId'>[] | undefined,
     now: number,
-): Promise<AdvisoryCostEstimate> {
+): Promise<BackupStorageCostEstimate> {
     context.abortSignal?.throwIfAborted();
     if (new URL(context.resourceManagerEndpoint).origin !== 'https://management.azure.com') {
         throw new CostEvidenceError('unsupported');

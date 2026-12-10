@@ -6,6 +6,7 @@
 import { type CosmosDBManagementClient } from '@azure/arm-cosmosdb';
 import { describe, expect, it } from 'vitest';
 import { getInventoryResult } from './inventory';
+import { pagedItems } from './testFixtures';
 
 /** A CosmosDBManagementClient whose first `sqlResources` read rejects with the given error. */
 function throwingCosmosClient(error: unknown): CosmosDBManagementClient {
@@ -31,6 +32,22 @@ function emptyCosmosClient(): CosmosDBManagementClient {
 }
 
 describe('getInventoryResult', () => {
+    it('preserves verified Serverless container existence without treating last modification as creation', async () => {
+        const existedAt = '2026-10-30T00:00:00.000Z';
+        const client = {
+            sqlResources: {
+                listSqlDatabases: () => pagedItems([{ resource: { id: 'db' } }]),
+                listSqlContainers: () => pagedItems([{ resource: { id: 'c', ts: Date.parse(existedAt) / 1000 } }]),
+            },
+        } as unknown as CosmosDBManagementClient;
+
+        const result = await getInventoryResult(client, 'rg', 'acct', true);
+
+        expect(result.rows).toHaveLength(1);
+        expect(result.rows[0]).toMatchObject({ throughputMode: 'serverless', resourceExistedAt: existedAt });
+        expect(result.rows[0].resourceCreatedAt).toBeUndefined();
+    });
+
     it('returns available rows for a successful ARM walk', async () => {
         const result = await getInventoryResult(emptyCosmosClient(), 'rg', 'acct', false);
         expect(result.available).toBe(true);

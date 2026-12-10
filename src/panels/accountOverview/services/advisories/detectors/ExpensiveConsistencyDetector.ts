@@ -6,7 +6,6 @@
 import * as l10n from '@vscode/l10n';
 import { Detector, type DetectorContext, type DetectorEvaluation } from '../core/Detector';
 import { clampRationale } from '../core/helpers';
-import { DIAGNOSTIC_POLICY } from '../core/thresholds';
 import {
     type AccountConfigInput,
     type AdvisoryEvaluation,
@@ -30,7 +29,7 @@ function normalizeConsistency(level: string | undefined): string {
 
 /**
  * ExpensiveConsistency (CODA DX-016): the account runs a premium consistency level (Strong or Bounded Staleness)
- * Strong also applies to a known single region because of local quorum read cost.
+ * A known single region makes local quorum read cost a High-priority review for either level.
  * Multi-region guidance separately considers cross-region write latency. Strong is Medium, Bounded Staleness is Low.
  * Pure.
  */
@@ -48,15 +47,8 @@ function evaluateExpensiveConsistency(
     if (!Number.isInteger(config.regionCount) || config.regionCount < 1) {
         return { rootCause: 'unknown' };
     }
-    if (
-        config.regionCount <
-        (level === 'strong'
-            ? DIAGNOSTIC_POLICY.expensiveConsistency.minStrongRegions
-            : DIAGNOSTIC_POLICY.expensiveConsistency.minBoundedStalenessRegions)
-    ) {
-        return { rootCause: 'single_region' };
-    }
     const isStrong = level === 'strong';
+    const singleRegion = config.regionCount === 1;
     const displayLevel = config.consistencyLevel ?? (isStrong ? 'Strong' : 'Bounded Staleness');
     const observed =
         readCharge?.status === 'observed' &&
@@ -69,7 +61,7 @@ function evaluateExpensiveConsistency(
     const advisory: DerivedAdvisory = {
         id: 'ExpensiveConsistency',
         rule: 'ExpensiveConsistency',
-        severity: isStrong ? 'Medium' : 'Low',
+        severity: singleRegion ? 'High' : isStrong ? 'Medium' : 'Low',
         title: l10n.t('Review stronger consistency requirements'),
         rationale: clampRationale(
             l10n.t('This account uses {level} consistency across `{regions} regions`.', {
@@ -131,14 +123,21 @@ function evaluateExpensiveConsistency(
                 : {}),
         },
         actionEligibility: 'requiresValidation',
-        thresholdReference: l10n.t('Threshold: Strong in ≥ `1 region`, or Bounded Staleness in ≥ `2 regions`'),
+        thresholdReference: l10n.t('Threshold: Strong or Bounded Staleness in at least `1 verified region`'),
     };
-    return { rootCause: config.regionCount === 1 ? 'strong_single_region' : 'premium_multi_region', advisory };
+    return {
+        rootCause: singleRegion
+            ? isStrong
+                ? 'strong_single_region'
+                : 'bounded_single_region'
+            : 'premium_multi_region',
+        advisory,
+    };
 }
 
 export class ExpensiveConsistencyDetector extends Detector {
     readonly rule = 'ExpensiveConsistency' as const;
-    protected readonly notApplicableRootCauses = ['default_or_relaxed', 'single_region'];
+    protected readonly notApplicableRootCauses = ['default_or_relaxed'];
     evaluateResult = evaluateExpensiveConsistency;
     evaluate = (...args: Parameters<typeof evaluateExpensiveConsistency>) =>
         evaluateExpensiveConsistency(...args).advisory;

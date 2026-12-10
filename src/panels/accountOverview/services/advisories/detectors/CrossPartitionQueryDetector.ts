@@ -24,10 +24,10 @@ function shortQueryShape(text: string): string {
 }
 
 /**
- * CrossPartitionQuery (CODA DX-002): query shapes that do not filter on the container's partition key fan out
- * across every physical partition, multiplying RU and latency. Fires when the container has ≥ 2 physical
+ * CrossPartitionQuery (CODA DX-002): query shapes that do not target a single partition can use more RU and
+ * take longer to run. Fires when the container has ≥ 2 physical
  * partitions, there is enough query traffic (`minQueries`), and the share of executions whose shape fans out
- * (average ≥ `fanoutThreshold` partitions) is at or above `medPct`, with at least 0.1 fan-out queries/s.
+ * (average ≥ `fanoutThreshold` partitions) is at or above `medPct`, with at least 0.1 executions/s of those shapes.
  * Severity uses physical-partition count and the unrounded fan-out rate. The
  * surfaced text is the service-anonymized shape, so remediation is structural (add the partition key to the
  * filter). Container-scoped. Pure.
@@ -40,32 +40,72 @@ function evaluateCrossPartitionQuery(
     if (!stats) {
         return { rootCause: 'insufficient_data' };
     }
-    const { totalQueries, containerPartitions, crossPartitionPct, crossQueriesPerSecond, worst } = stats;
+    const { totalQueries, crossQueries, containerPartitions, crossPartitionPct, crossQueriesPerSecond, worst } = stats;
+    const scope = containerKey(input.databaseId, input.containerId);
+    const confirmedFanout = input.shapes.reduce((sum, shape) => sum + (shape.fanoutStarts?.executions ?? 0), 0);
+    const measured =
+        input.verifiedHistory !== undefined && confirmedFanout > 0
+            ? {
+                  rule: 'CrossPartitionQuery' as const,
+                  scope,
+                  description: l10n.t('Observed {fanout} fan-out queries out of {total} logical query executions.', {
+                      fanout: confirmedFanout,
+                      total: totalQueries,
+                  }),
+              }
+            : undefined;
+
+    if (input.verifiedHistory === false) {
+        return {
+            rootCause: 'insufficient_data',
+            observation: measured && {
+                ...measured,
+                description:
+                    measured.description +
+                    ' ' +
+                    l10n.t(
+                        'A full day of container and logging history was not verified. No query-change recommendation was made.',
+                    ),
+            },
+        };
+    }
     if (totalQueries < thresholds.minQueries || containerPartitions <= 0) {
-        return { rootCause: 'insufficient_data' };
+        return { rootCause: 'insufficient_data', observation: measured };
     }
     if (containerPartitions <= 1) {
         return { rootCause: 'single_partition_container' };
     }
     if (crossPartitionPct < thresholds.medPct || worst === undefined) {
-        return { rootCause: 'mostly_single_partition' };
+        return { rootCause: 'mostly_single_partition', observation: measured };
     }
     if (crossQueriesPerSecond < DIAGNOSTIC_POLICY.crossPartition.minQueriesPerSecond) {
-        return { rootCause: 'occasional_fanout' };
+        const confirmedRate = confirmedFanout / input.evaluationWindowSeconds;
+
+        return {
+            rootCause: 'occasional_fanout',
+            observation:
+                measured && confirmedRate < DIAGNOSTIC_POLICY.crossPartition.minQueriesPerSecond
+                    ? {
+                          ...measured,
+                          description:
+                              measured.description + ' ' + l10n.t('Fan-out was occasional within the measured window.'),
+                      }
+                    : measured,
+        };
     }
     const severity = fanoutSeverity(containerPartitions, crossQueriesPerSecond);
     const pct = Math.round(crossPartitionPct);
     const shape = shortQueryShape(worst.text);
     const advisory: DerivedAdvisory = {
-        id: `CrossPartitionQuery/${containerKey(input.databaseId, input.containerId)}`,
+        id: `CrossPartitionQuery/${scope}`,
         rule: 'CrossPartitionQuery',
         severity,
-        scope: containerKey(input.databaseId, input.containerId),
+        scope,
         title: l10n.t('Cross-partition query fan-out in {container}', { container: input.containerId }),
         rationale: clampRationale(
             l10n.t(
-                '`{pct}%` of query executions fan out across partitions (the container has `~{partitions} physical partitions`).',
-                { pct, partitions: containerPartitions },
+                '`{pct}%` of query executions matched shapes averaging at least `{fanout} partitions` per run (the container has `~{partitions} physical partitions`).',
+                { pct, fanout: thresholds.fanoutThreshold, partitions: containerPartitions },
             ) +
                 ' ' +
                 l10n.t('The most frequent offender averages `{fanout} partitions` per run. Anonymized shape: {shape}', {
@@ -86,20 +126,22 @@ function evaluateCrossPartitionQuery(
             fanoutRuDescription(worst),
         evidence: {
             totalQueries,
+            crossQueries,
             containerPartitions,
             crossPartitionPct,
             crossQueriesPerSecond,
             ...fanoutRuEvidence(input, worst),
         },
         thresholdReference: l10n.t(
-            'Threshold: ≥ `{pct}%` fan-out share, avg ≥ `{fanout} partitions/query`, and ≥ `0.1 fan-out queries/s`',
+            'Threshold: shapes averaging at least `{fanout} partitions` per run account for ≥ `{pct}%` of all executions and ≥ `{rate} executions/s`.',
             {
                 pct: thresholds.medPct,
                 fanout: thresholds.fanoutThreshold,
+                rate: DIAGNOSTIC_POLICY.crossPartition.minQueriesPerSecond,
             },
         ),
     };
-    return { rootCause: 'cross_partition', advisory };
+    return { rootCause: 'cross_partition', advisory, observation: measured };
 }
 
 export class CrossPartitionQueryDetector extends Detector {

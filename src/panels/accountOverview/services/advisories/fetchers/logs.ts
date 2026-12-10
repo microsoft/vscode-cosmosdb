@@ -4,14 +4,17 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { LogsQueryResultStatus, type LogsQueryResult, type LogsTable } from '@azure/monitor-query-logs';
-import { type UnavailableReason } from '../../shared';
+import { containerKey, parseMonitorTimestamp, type UnavailableReason } from '../../shared';
+import { DAY, HOUR } from '../../units';
 import { DIAGNOSTIC_POLICY } from '../core/thresholds';
 import {
     type CollectionTrafficInput,
     type ConsistencyReadRuInput,
     type CrossPartitionInput,
     type QueryShapeInput,
+    type LogicalStorageSample,
     type RequestLogEvidence,
+    type SharedIntervalTrafficInput,
     type SharedThroughputInput,
     type UncontrolledIngestionInput,
 } from '../core/types';
@@ -26,6 +29,28 @@ import {
 
 export type DataPlaneSource = RequestLogEvidence['sourceTable'];
 const AGGREGATE_BUCKET_MS = 5 * 60 * 1000;
+const TYPED_LOG_SCHEMAS: Partial<
+    Record<LogsOperation, Record<string, LogsTable['columnDescriptors'][number]['type']>>
+> = {
+    crossPartition: {
+        QueryText: 'string',
+        executions: 'long',
+        avgFanout: 'real',
+        maxFanout: 'long',
+        fanoutExecutions: 'long',
+        firstFanoutStart: 'datetime',
+        lastFanoutStart: 'datetime',
+        fanoutStartHours: 'dynamic',
+        invalidVisits: 'long',
+    },
+    logicalStorage: {
+        DatabaseName: 'string',
+        CollectionName: 'string',
+        sizeKiB: 'real',
+        sampleTime: 'datetime',
+        isRecent: 'bool',
+    },
+};
 
 // ─── Tier-2 (Log Analytics) data path ─────────────────────────────────────────────
 //
@@ -180,6 +205,7 @@ async function executeLogsQuery(
     sensitiveValues: readonly string[],
     onDiagnostic?: LogsDiagnosticReporter,
     validateRows?: (rows: Record<string, unknown>[]) => void,
+    columnsOverride?: readonly string[],
 ): Promise<Record<string, unknown>[]> {
     let partialFailure = false;
     try {
@@ -195,7 +221,6 @@ async function executeLogsQuery(
             throw new Error('Log query returned no valid result table.');
         }
         const requiredColumns: Partial<Record<LogsOperation, string[]>> = {
-            crossPartition: ['QueryText', 'executions', 'avgFanout', 'maxFanout'],
             ingestionSummary: ['totalRu', 'writeRu', 'reqs', 'throttles'],
             ingestionBurst: ['peak', 'avg'],
             ingestionUserAgent: ['UserAgent', 'n'],
@@ -203,9 +228,21 @@ async function executeLogsQuery(
             crossPartitionRu: ['QueryText', 'executions', 'matchedExecutions', 'totalQueryRu'],
             consistencyReadRu: ['OperationName', 'requests', 'ru', 'invalidRows'],
         };
-        if (
-            table.rows.length > 0 &&
-            requiredColumns[operation]?.some((name) => !table.columnDescriptors.some((column) => column.name === name))
+        const schema = TYPED_LOG_SCHEMAS[operation];
+        if (schema) {
+            const types = new Map(table.columnDescriptors.map(({ name, type }) => [name, type]));
+
+            if (
+                types.size !== table.columnDescriptors.length ||
+                Object.entries(schema).some(([name, type]) => types.get(name) !== type)
+            ) {
+                throw new Error('Log query returned an invalid result schema.');
+            }
+        } else if (
+            (columnsOverride !== undefined || table.rows.length > 0) &&
+            (columnsOverride ?? requiredColumns[operation])?.some(
+                (name) => !table.columnDescriptors.some((column) => column.name === name),
+            )
         ) {
             throw new Error('Log query returned an incomplete result schema.');
         }
@@ -229,6 +266,67 @@ async function executeLogsQuery(
         reportDiagnostic(diagnostic, onDiagnostic);
         throw new LogsFetchError(diagnostic);
     }
+}
+
+export async function fetchLogicalStorage(
+    executor: LogsQueryExecutor,
+    resourceId: string,
+    end: number,
+    onDiagnostic?: LogsDiagnosticReporter,
+): Promise<ReadonlyMap<string, LogicalStorageSample>> {
+    const timespan = { startTime: new Date(end - 7 * DAY), endTime: new Date(end) };
+    const recent = new Date(end - DAY).toISOString();
+    const query = [
+        'CDBPartitionKeyStatistics',
+        `| where TimeGenerated >= datetime(${timespan.startTime.toISOString()}) and TimeGenerated < datetime(${timespan.endTime.toISOString()})`,
+        '| where isnotempty(DatabaseName) and isnotempty(CollectionName) and isnotempty(PartitionKey)',
+        '| summarize low=min(SizeKb), high=max(SizeKb), invalid=countif(isnull(SizeKb) or SizeKb < 0)',
+        '  by DatabaseName, CollectionName, PartitionKey, TimeGenerated',
+        '| summarize arg_max(TimeGenerated, low, high, invalid) by DatabaseName, CollectionName, PartitionKey',
+        '| where invalid == 0 and isnotnull(high) and low == high',
+        `| extend isRecent = TimeGenerated >= datetime(${recent}), sizeKiB = todouble(high), sampleTime = TimeGenerated`,
+        '| summarize arg_max(sizeKiB, sampleTime) by DatabaseName, CollectionName, isRecent',
+        '| project DatabaseName, CollectionName, sizeKiB, sampleTime, isRecent',
+    ].join('\n');
+    const samples = new Map<string, LogicalStorageSample>();
+    const validateSamples = (rows: Record<string, unknown>[]) => {
+        const seen = new Set<string>();
+        for (const { DatabaseName, CollectionName, sizeKiB, sampleTime, isRecent } of rows) {
+            const timestamp =
+                sampleTime instanceof Date
+                    ? sampleTime.getTime()
+                    : typeof sampleTime === 'string'
+                      ? Date.parse(sampleTime)
+                      : NaN;
+            if (
+                typeof DatabaseName !== 'string' ||
+                !DatabaseName ||
+                typeof CollectionName !== 'string' ||
+                !CollectionName ||
+                typeof sizeKiB !== 'number' ||
+                !Number.isFinite(sizeKiB) ||
+                sizeKiB < 0 ||
+                !Number.isFinite(timestamp) ||
+                timestamp < timespan.startTime.getTime() ||
+                timestamp >= end ||
+                typeof isRecent !== 'boolean' ||
+                isRecent !== timestamp >= end - DAY
+            ) {
+                throw new Error('Invalid logical storage sample.');
+            }
+            const scope = containerKey(DatabaseName, CollectionName);
+            const identity = JSON.stringify([DatabaseName, CollectionName, isRecent]);
+            if (seen.has(identity)) {
+                throw new Error('Duplicate logical storage sample.');
+            }
+            seen.add(identity);
+            if (isRecent || !samples.has(scope)) {
+                samples.set(scope, { sizeKiB, timestamp });
+            }
+        }
+    };
+    await executeLogsQuery(executor, resourceId, query, timespan, 'logicalStorage', [], onDiagnostic, validateSamples);
+    return samples;
 }
 
 /** Folds a Log Analytics table into an array of `column → cell` records for easy field access. Pure. */
@@ -373,8 +471,14 @@ export async function fetchCrossPartitionShapes(
     const kql =
         singleDestinationTable('CDBQueryRuntimeStatistics', timespan) +
         `| where DatabaseName == '${db}' and CollectionName == '${coll}' ` +
-        '| summarize partitionsHit = dcount(PartitionKeyRangeId) by CorrelatedActivityId, QueryText ' +
-        '| summarize executions = count(), avgFanout = avg(partitionsHit), maxFanout = max(partitionsHit) ' +
+        '| summarize partitionsHit = count_distinctif(PartitionKeyRangeId, isnotempty(PartitionKeyRangeId)), ' +
+        'invalidVisits = countif(isempty(CorrelatedActivityId) or isempty(PartitionKeyRangeId) or isempty(QueryText)), ' +
+        'queryStart = min(TimeGenerated) by CorrelatedActivityId, QueryText ' +
+        '| extend provenFanout = partitionsHit >= 2 and invalidVisits == 0 ' +
+        '| summarize executions = count(), avgFanout = avg(partitionsHit), maxFanout = max(partitionsHit), ' +
+        'fanoutExecutions = countif(provenFanout), firstFanoutStart = minif(queryStart, provenFanout), ' +
+        'lastFanoutStart = maxif(queryStart, provenFanout), ' +
+        'fanoutStartHours = make_set_if(bin(queryStart, 1h), provenFanout, 25), invalidVisits = sum(invalidVisits) ' +
         'by QueryText';
     const rows = await executeLogsQuery(
         executor,
@@ -384,6 +488,22 @@ export async function fetchCrossPartitionShapes(
         'crossPartition',
         [databaseId, containerId, db, coll],
         onDiagnostic,
+        (values) => {
+            if (
+                values.some(
+                    (row) =>
+                        typeof row.QueryText !== 'string' ||
+                        !validNumber(row.executions, true) ||
+                        row.executions === 0 ||
+                        !validNumber(row.avgFanout) ||
+                        !validNumber(row.maxFanout, true) ||
+                        row.avgFanout > row.maxFanout ||
+                        row.invalidVisits !== 0,
+                )
+            ) {
+                throw new Error('Query fan-out read returned invalid execution evidence.');
+            }
+        },
     );
     const shapes: QueryShapeInput[] = rows
         .filter((r) => str(r.QueryText).length > 0)
@@ -392,6 +512,7 @@ export async function fetchCrossPartitionShapes(
             executions: Math.round(num(r.executions)),
             avgFanout: num(r.avgFanout),
             maxFanout: Math.round(num(r.maxFanout)),
+            ...parseFanoutStarts(r, timespan),
         }));
     if (includeRequestCharge && shapes.length > 0) {
         const chargeKql =
@@ -479,6 +600,45 @@ export async function fetchCrossPartitionShapes(
     };
 }
 
+function parseFanoutStarts(row: Record<string, unknown>, window: LogsTimespan): Pick<QueryShapeInput, 'fanoutStarts'> {
+    const { fanoutExecutions: count, firstFanoutStart, lastFanoutStart, fanoutStartHours } = row;
+    if (!validNumber(count, true) || count > num(row.executions) || row.invalidVisits !== 0) {
+        return {};
+    }
+    if (count === 0) {
+        return { fanoutStarts: { executions: 0, first: 0, last: 0, hours: [] } };
+    }
+    const start = window.startTime.getTime();
+    const end = window.endTime.getTime();
+    const parse = (value: unknown) =>
+        value instanceof Date || typeof value === 'string' ? parseMonitorTimestamp(value) : undefined;
+    const first = parse(firstFanoutStart);
+    const last = parse(lastFanoutStart);
+    const hours = Array.isArray(fanoutStartHours) ? fanoutStartHours.map(parse) : [];
+    if (
+        first === undefined ||
+        last === undefined ||
+        first < start ||
+        last >= end ||
+        last < first ||
+        hours.length === 0 ||
+        hours.length > Math.min(25, count) ||
+        !hours.every(
+            (hour) =>
+                hour !== undefined &&
+                hour % HOUR === 0 &&
+                hour >= Math.floor(first / HOUR) * HOUR &&
+                hour <= Math.floor(last / HOUR) * HOUR,
+        ) ||
+        new Set(hours).size !== hours.length ||
+        !hours.includes(Math.floor(first / HOUR) * HOUR) ||
+        !hours.includes(Math.floor(last / HOUR) * HOUR)
+    ) {
+        return {};
+    }
+    return { fanoutStarts: { executions: count, first, last, hours: hours.filter((hour) => hour !== undefined) } };
+}
+
 /**
  * Renders a `CDBQueryRuntimeStatistics` `QueryText` for display. The service logs it as a JSON envelope
  * `{"query": "…", "parameters": […]}` with the SQL already anonymized (identifiers → `p1`/`p2`, literals →
@@ -499,6 +659,172 @@ export function cleanQueryText(raw: string): string {
 
 /** The write operations that count toward the DX-010 write-RU share (grounded against live `CDBDataPlaneRequests`). */
 const WRITE_OPS = ['Create', 'Upsert', 'Replace', 'Delete', 'Patch', 'Batch', 'Execute'] as const;
+
+function intervalStart(value: unknown, timespan: LogsTimespan): number {
+    const time = value instanceof Date ? value.getTime() : typeof value === 'string' ? Date.parse(value) : NaN;
+    if (
+        !Number.isFinite(time) ||
+        time % AGGREGATE_BUCKET_MS !== 0 ||
+        time < timespan.startTime.getTime() ||
+        time >= timespan.endTime.getTime()
+    ) {
+        throw new Error('Request logs returned an unverified interval timestamp.');
+    }
+    return time;
+}
+
+function invalidIntervalRows(source: DataPlaneSource) {
+    const charge = requestCharge(source);
+    return source === 'CDBDataPlaneRequests5M'
+        ? invalidAggregates(source).replace(
+              'countif(',
+              'countif(isnull(StatusCode) or StatusCode < 100 or StatusCode > 599 or ',
+          )
+        : `, invalidRows = countif(isnull(StatusCode) or StatusCode < 100 or StatusCode > 599 or isnull(${charge}) or ${charge} < 0 or not(isfinite(${charge})))`;
+}
+
+export async function fetchIngestionIntervals(
+    executor: LogsQueryExecutor,
+    resourceId: string,
+    databaseId: string,
+    containerId: string,
+    timespan: LogsTimespan,
+    onDiagnostic: LogsDiagnosticReporter,
+    source: DataPlaneSource,
+): Promise<UncontrolledIngestionInput> {
+    const end = Math.floor(timespan.endTime.getTime() / AGGREGATE_BUCKET_MS) * AGGREGATE_BUCKET_MS;
+    const window = { startTime: new Date(end - 86_400_000), endTime: new Date(end) };
+    const db = kqlLiteral(databaseId);
+    const coll = kqlLiteral(containerId);
+    const query =
+        requestTable(source, window) +
+        `| where _ResourceId =~ '${kqlLiteral(resourceId)}' and DatabaseName == '${db}' and CollectionName == '${coll}' ` +
+        `| extend operation = case(OperationName in (${WRITE_OPS.map((op) => `'${op}'`).join(', ')}), 'writes', tostring(OperationName)) ` +
+        `| summarize requests = ${requestCount(source)}, throttled = ${requestCount(source, 'StatusCode == 429')}, ` +
+        `ru = sum(${requestCharge(source)})${invalidIntervalRows(source)} by interval = bin(TimeGenerated, 5m), operation`;
+    type Group = NonNullable<UncontrolledIngestionInput['operationIntervals']>[number]['groups'][number];
+    const operations = new Map<number, Map<string, Group>>();
+    await executeLogsQuery(
+        executor,
+        resourceId,
+        query,
+        window,
+        'ingestionSummary',
+        [databaseId, containerId, resourceId],
+        onDiagnostic,
+        (rows) => {
+            for (const row of rows) {
+                const time = intervalStart(row.interval, window);
+                const operation = str(row.operation).trim();
+                const groups = operations.get(time) ?? new Map<string, Group>();
+                const valid =
+                    validNumber(row.requests, true) &&
+                    validNumber(row.throttled, true) &&
+                    row.throttled <= row.requests &&
+                    validNumber(row.ru);
+                const incomplete =
+                    !valid ||
+                    row.invalidRows !== 0 ||
+                    !/^[A-Za-z][A-Za-z0-9]*$/.test(operation) ||
+                    /^(unknown|unattributed|unspecified|none|null)$/i.test(operation) ||
+                    groups.has(operation);
+                const previous = groups.get(operation);
+                groups.set(operation, {
+                    operation,
+                    incomplete,
+                    requests: previous?.requests ?? (validNumber(row.requests, true) ? row.requests : 0),
+                    throttled: previous?.throttled ?? (validNumber(row.throttled, true) ? row.throttled : 0),
+                    ru: previous?.ru ?? (validNumber(row.ru) ? row.ru : 0),
+                });
+                operations.set(time, groups);
+            }
+        },
+        ['interval', 'operation', 'requests', 'throttled', 'ru', 'invalidRows'],
+    );
+    return {
+        databaseId,
+        containerId,
+        writeRu: 0,
+        totalRu: 0,
+        totalRequests: 0,
+        throttledRequests: 0,
+        burstFactor: 0,
+        requestLogEvidence: requestLogEvidence(source, window),
+        operationIntervals: [...operations].map(([start, groups]) => ({ start, groups: [...groups.values()] })),
+    };
+}
+
+export async function fetchSharedTrafficIntervals(
+    executor: LogsQueryExecutor,
+    resourceId: string,
+    databaseId: string,
+    sharedRu: number,
+    timespan: LogsTimespan,
+    onDiagnostic: LogsDiagnosticReporter,
+    source: DataPlaneSource,
+    sharedContainerIds?: readonly string[],
+): Promise<SharedThroughputInput> {
+    const members = sharedContainerIds && new Set(sharedContainerIds);
+
+    // Keep the open raw interval observable, but never bin traffic from a partial leading interval.
+    const window =
+        source === 'CDBDataPlaneRequests'
+            ? {
+                  ...timespan,
+                  startTime: new Date(
+                      Math.ceil(timespan.startTime.getTime() / AGGREGATE_BUCKET_MS) * AGGREGATE_BUCKET_MS,
+                  ),
+              }
+            : timespan;
+    const db = kqlLiteral(databaseId);
+    const query =
+        requestTable(source, window) +
+        `| where _ResourceId =~ '${kqlLiteral(resourceId)}' and DatabaseName == '${db}' and isnotempty(CollectionName) ` +
+        `| summarize requests = ${requestCount(source)}, throttled = ${requestCount(source, 'StatusCode == 429')}, ` +
+        `ru = sum(${requestCharge(source)})${invalidIntervalRows(source)} by interval = bin(TimeGenerated, 5m), CollectionName`;
+    const intervals = new Map<number, { complete: boolean; collections: SharedIntervalTrafficInput[] }>();
+    await executeLogsQuery(
+        executor,
+        resourceId,
+        query,
+        window,
+        'sharedThroughput',
+        [databaseId, resourceId],
+        onDiagnostic,
+        (rows) => {
+            for (const row of rows) {
+                const containerId = typeof row.CollectionName === 'string' ? row.CollectionName : undefined;
+                if (containerId && members && !members.has(containerId)) {
+                    continue;
+                }
+                const start = intervalStart(row.interval, window);
+                const interval = intervals.get(start) ?? { complete: true, collections: [] };
+                const { requests, throttled, ru } = row;
+                const ruConsumed = validNumber(ru) ? ru : undefined;
+
+                if (
+                    containerId &&
+                    validNumber(requests, true) &&
+                    validNumber(throttled, true) &&
+                    throttled <= requests
+                ) {
+                    interval.collections.push({ containerId, requests, throttledRequests: throttled, ruConsumed });
+                } else {
+                    interval.complete = false;
+                }
+                interval.complete &&= row.invalidRows === 0 && ruConsumed !== undefined;
+                intervals.set(start, interval);
+            }
+        },
+    );
+    return {
+        databaseId,
+        sharedRu,
+        collections: [],
+        requestLogEvidence: requestLogEvidence(source, window),
+        trafficIntervals: [...intervals].map(([start, interval]) => ({ start, ...interval })),
+    };
+}
 
 /**
  * DX-010: reads one container's write-dominance + throttling signal from `CDBDataPlaneRequests` — the write/total

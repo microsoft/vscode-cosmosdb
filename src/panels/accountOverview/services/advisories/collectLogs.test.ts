@@ -10,6 +10,7 @@ import { createLogsOutputReporter } from '../../logsOutput';
 import { collectTier2Logs } from './collect';
 import { DEFAULT_ADVISORY_THRESHOLDS } from './core/thresholds';
 import { computeDerivedAdvisories } from './engine';
+import { fanoutLogTable, fanoutSuccess } from './fetchers/fanoutLogFixture';
 import { type LogsQueryExecutor } from './fetchers/logs';
 
 const resource = '/subscriptions/test/resourceGroups/test/providers/Microsoft.DocumentDB/databaseAccounts/test';
@@ -45,7 +46,7 @@ function client(fail?: (query: string) => unknown, hasData = (_query: string) =>
                 );
             }
             if (query.includes('by CorrelatedActivityId')) {
-                return success(['QueryText', 'executions', 'avgFanout', 'maxFanout'], [['SELECT 1', 100, 2, 2]]);
+                return fanoutSuccess([['SELECT 1', 100, 2, 2]]);
             }
             if (query.includes('totalRu =')) {
                 return success(['totalRu', 'writeRu', 'reqs', 'throttles'], [[1000, 900, 500, 50]]);
@@ -97,7 +98,7 @@ describe('Log Analytics collection coverage', () => {
                 return success(['n'], [[1]]);
             }
             if (query.includes('by CorrelatedActivityId')) {
-                return success(['QueryText', 'executions', 'avgFanout', 'maxFanout'], scenario.shapeRows);
+                return fanoutSuccess(scenario.shapeRows);
             }
             return success();
         });
@@ -239,7 +240,7 @@ describe('Log Analytics collection coverage', () => {
                 );
             }
             if (query.startsWith('CDBQueryRuntimeStatistics')) {
-                return success(['QueryText', 'executions', 'avgFanout', 'maxFanout'], [['SELECT 1', 100, 4, 4]]);
+                return fanoutSuccess([['SELECT 1', 100, 4, 4]]);
             }
             if (query.includes('totalRu =')) {
                 return success(['totalRu', 'writeRu', 'reqs', 'throttles', 'invalidRows'], [[1000, 900, 2000, 500, 0]]);
@@ -319,10 +320,7 @@ describe('Log Analytics collection coverage', () => {
                         [['SELECT 1', 100_000, 100_000, 2_000_000]],
                     );
                 }
-                return success(
-                    ['QueryText', 'executions', 'avgFanout', 'maxFanout'],
-                    [['SELECT 1', 100_000, 100, 100]],
-                );
+                return fanoutSuccess([['SELECT 1', 100_000, 100, 100]]);
             });
             const report = vi.fn();
             const result = await collectTier2Logs(
@@ -504,6 +502,47 @@ describe('Log Analytics collection coverage', () => {
         expect(result.logSource).toEqual({ available: true });
         expect(report).not.toHaveBeenCalled();
     });
+
+    it.each(['complete', 'missingFanoutExecutions', 'wrongType', 'duplicate', 'unrelated'] as const)(
+        'distinguishes the %s schema on an empty fan-out result',
+        async (schema) => {
+            const base = client();
+            const table = fanoutLogTable();
+            const columns = table.columnDescriptors;
+            const valid = schema === 'complete';
+            const columnDescriptors: LogsTable['columnDescriptors'] =
+                schema === 'missingFanoutExecutions'
+                    ? columns.filter(({ name }) => name !== 'fanoutExecutions')
+                    : schema === 'wrongType'
+                      ? columns.map((column) =>
+                            column.name === 'fanoutExecutions' ? { ...column, type: 'string' } : column,
+                        )
+                      : schema === 'duplicate'
+                        ? [...columns, { name: 'fanoutExecutions', type: 'long' }]
+                        : schema === 'unrelated'
+                          ? [{ name: 'UnexpectedColumn', type: 'string' }]
+                          : columns;
+            const executor: LogsQueryExecutor = {
+                queryResource: async (...args) =>
+                    args[1].includes('by CorrelatedActivityId')
+                        ? { status: LogsQueryResultStatus.Success, tables: [{ ...table, columnDescriptors }] }
+                        : base.queryResource(...args),
+            };
+
+            const result = await collectTier2Logs(executor, resource, targets, []);
+
+            expect(result.logSource).toMatchObject(
+                valid
+                    ? { available: true }
+                    : {
+                          available: false,
+                          reason: 'noData',
+                          failures: [{ operation: 'crossPartition', reason: 'noData' }],
+                      },
+            );
+            expect(result.crossPartition).toHaveLength(Number(valid));
+        },
+    );
 
     it('reports missing client acquisition to Output', async () => {
         const warn = vi.fn();

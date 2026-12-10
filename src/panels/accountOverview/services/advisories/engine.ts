@@ -10,6 +10,7 @@ import {
     type DerivedAdvisoryAnalysis,
     type DerivedAdvisoryInputs,
     type DerivedAdvisoryThresholds,
+    type DerivedObservation,
     type DetectorCoverage,
     type ScopedCapacityThrottling,
 } from './core/types';
@@ -37,12 +38,14 @@ export function analyzeDerivedAdvisories(
     const collected: DerivedAdvisory[] = [];
     const detectorCoverage: DetectorCoverage[] = [];
     const capacityThrottling: ScopedCapacityThrottling[] = [];
+    const observations: DerivedObservation[] = [];
 
     for (const detector of DETECTORS) {
         const analysis = detector.analyze(ctx);
 
         detectorCoverage.push(analysis.coverage);
         capacityThrottling.push(...(analysis.capacityThrottling ?? []));
+        observations.push(...(analysis.observations ?? []));
         for (const advisory of analysis.advisories) {
             collected.push(advisory);
             for (const rule of detector.supersedes) {
@@ -59,5 +62,10 @@ export function analyzeDerivedAdvisories(
 
     result.sort(compareAdvisories);
 
-    return { advisories: result, detectorCoverage, ...(capacityThrottling.length > 0 && { capacityThrottling }) };
+    return {
+        advisories: result,
+        detectorCoverage,
+        ...(capacityThrottling.length > 0 && { capacityThrottling }),
+        ...(observations.length > 0 && { observations }),
+    };
 }

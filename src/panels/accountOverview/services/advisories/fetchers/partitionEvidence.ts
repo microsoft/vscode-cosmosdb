@@ -12,15 +12,19 @@ export interface PartitionOfferScope {
     databaseId: string;
     containerId?: string;
     ownerRid?: string;
+    createdAt?: number;
 }
 
 export interface RegionalPartitionEvidence {
     readonly regions: readonly PartitionRegion[];
+    readonly firstFullHour?: number;
 }
 
 interface PartitionRegion {
     readonly region: string;
     readonly expected?: number;
+    readonly expectedByHour?: ReadonlyMap<number, number>;
+    readonly splitUnambiguous?: boolean;
     readonly observed: number;
     readonly histories: ReadonlyMap<string, ReadonlyMap<number, number>>;
     readonly issues: readonly string[];
@@ -81,6 +85,7 @@ function readPoints(
     end: number,
     grain: number,
     points = new Map<number, number>(),
+    lowerBound = -Infinity,
 ): { points: Map<number, number>; invalid: boolean } {
     let invalid = false;
     for (const { timeStamp, maximum } of row.data ?? []) {
@@ -88,6 +93,9 @@ function readPoints(
             continue;
         }
         const stamp = parseMonitorTimestamp(timeStamp);
+        if (stamp !== undefined && stamp < lowerBound) {
+            continue;
+        }
         if (stamp === undefined || !Number.isFinite(maximum) || maximum < 0) {
             invalid = true;
         } else if (stamp > start - grain && stamp < end) {
@@ -108,6 +116,7 @@ function splitRows(
     end: number,
     grain: number,
     inScope: (row: TimeSeriesElement) => boolean,
+    lowerBound?: number,
 ) {
     const histories = new Map<string, Map<number, number>>();
     const signatures = new Map<string, string>();
@@ -121,7 +130,7 @@ function splitRows(
             continue;
         }
         const signature = JSON.stringify([...metadata].sort(([a], [b]) => a.localeCompare(b)));
-        const { points, invalid } = readPoints(row, start, end, grain, histories.get(id));
+        const { points, invalid } = readPoints(row, start, end, grain, histories.get(id), lowerBound);
         if (invalid || (signatures.has(id) && signatures.get(id) !== signature)) {
             conflicts.add(id);
         }
@@ -143,6 +152,7 @@ export async function getRegionalPartitionEvidence(
     offer: PartitionOfferScope,
     configuredRegions: readonly string[],
     now: number,
+    affectedHours = false,
 ): Promise<RegionalPartitionEvidence> {
     const regions = new Map<string, string>();
     for (const name of configuredRegions) {
@@ -154,7 +164,19 @@ export async function getRegionalPartitionEvidence(
         return { regions: [] };
     }
     const { bucketMs, interval, windowMs } = observation;
-    const start = now - windowMs;
+    const coverageEnd = affectedHours ? Math.floor(now / HOUR) * HOUR : now;
+    const start = Math.max(coverageEnd - windowMs, (affectedHours ? offer.createdAt : undefined) ?? -Infinity);
+    if (start >= now) {
+        return { regions: [] };
+    }
+    // Azure can label the clipped first bucket with its UTC hour start. It is observable, not a full hour.
+    const firstFullHour = affectedHours ? Math.ceil(start / HOUR) * HOUR : undefined;
+    const earliestBucket = affectedHours ? Math.floor(start / HOUR) * HOUR : undefined;
+    const coverageStart = firstFullHour ?? start;
+    const inCoverageWindow = (stamp: number) => stamp >= (firstFullHour ?? -Infinity) && stamp < coverageEnd;
+    const coversCompletedWindow = (stamps: Iterable<number>, grain: number) =>
+        coverageStart < coverageEnd &&
+        coversWindow([...stamps].filter(inCoverageWindow), coverageStart, coverageEnd, grain);
     const timespan = `${new Date(start).toISOString()}/${new Date(now).toISOString()}`;
     const regionsRead: PartitionRegion[] = [];
 
@@ -189,7 +211,7 @@ export async function getRegionalPartitionEvidence(
             );
         };
         const read = async (name: PartitionMetric | 'PhysicalPartitionCount', filter: string, top: number) => {
-            const countFloor = name === 'PhysicalPartitionCount' && bucketMs < HOUR / 12;
+            const countFloor = name === 'PhysicalPartitionCount' && (affectedHours || bucketMs < HOUR / 12);
             const response = await readMetrics(
                 client,
                 accountId,
@@ -203,26 +225,50 @@ export async function getRegionalPartitionEvidence(
                 },
                 [offer.databaseId, offer.containerId ?? '', owner ?? ''],
             );
-            return response.value
-                .filter((entry) => entry.name.value?.toLowerCase() === name.toLowerCase())
-                .flatMap((entry) => entry.timeseries ?? []);
+            if (affectedHours && response.interval && response.interval !== (countFloor ? 'PT5M' : interval)) {
+                throw new Error('Metric bucket size does not match the requested partition interval.');
+            }
+            const metrics = response.value.filter((entry) => entry.name?.value?.toLowerCase() === name.toLowerCase());
+            if (
+                affectedHours &&
+                (metrics.length > 1 || metrics.some(({ errorCode }) => errorCode && errorCode !== 'Success'))
+            ) {
+                throw new Error('The requested partition metric was ambiguous or failed.');
+            }
+            return metrics.flatMap((entry) => entry.timeseries ?? []);
         };
 
         let expected: number | undefined;
+        const expectedByHour = new Map<number, number>();
         try {
             const countRows = await read('PhysicalPartitionCount', scope, 2);
             if (countRows.length !== 1 || !inScope(countRows[0])) {
                 issues.push('count_missing_or_ambiguous');
             } else {
-                const grain = Math.max(bucketMs, HOUR / 12);
-                const { points, invalid } = readPoints(countRows[0], start, now, grain);
+                const grain = affectedHours ? HOUR / 12 : Math.max(bucketMs, HOUR / 12);
+                const { points, invalid } = readPoints(countRows[0], start, now, grain, undefined, firstFullHour);
                 const values = new Set(points.values());
                 const count = values.values().next().value;
+                if (affectedHours && !invalid) {
+                    for (let hour = coverageStart; hour + HOUR <= now; hour += HOUR) {
+                        const first = points.get(hour);
+                        if (first === undefined || !Number.isSafeInteger(first) || first < 1) {
+                            continue;
+                        }
+                        if (
+                            Array.from({ length: 12 }, (_, slot) => points.get(hour + slot * grain)).every(
+                                (value) => value === first,
+                            )
+                        ) {
+                            expectedByHour.set(hour, first);
+                        }
+                    }
+                }
                 if (invalid || count === undefined || !Number.isSafeInteger(count) || count < 1) {
                     issues.push('count_invalid_or_missing');
                 } else if (values.size !== 1) {
                     issues.push('count_changed');
-                } else if (!coversWindow(points.keys(), start, now, grain)) {
+                } else if (!coversCompletedWindow(points.keys(), grain)) {
                     issues.push('count_history_incomplete');
                 } else {
                     expected = count;
@@ -248,7 +294,7 @@ export async function getRegionalPartitionEvidence(
             });
             continue;
         }
-        let parsed = splitRows(rows, start, now, bucketMs, inScope);
+        let parsed = splitRows(rows, start, now, bucketMs, inScope, earliestBucket);
         let capped = rows.length >= top;
         if (
             top < SERIES_LIMIT &&
@@ -258,13 +304,13 @@ export async function getRegionalPartitionEvidence(
                 const extra = await read(metric, split, SERIES_LIMIT);
                 capped = extra.length >= SERIES_LIMIT;
                 rows = rows.concat(extra);
-                parsed = splitRows(rows, start, now, bucketMs, inScope);
+                parsed = splitRows(rows, start, now, bucketMs, inScope, earliestBucket);
             } catch {
                 issues.push('wider_split_read_failed');
             }
         }
         const gaps = [...parsed.histories].filter(([, points]) => !coversWindow(points.keys(), start, now, bucketMs));
-        for (const [id] of gaps.sort(([a], [b]) => a.localeCompare(b)).slice(0, TARGETED_LIMIT)) {
+        for (const [id] of affectedHours ? [] : gaps.sort(([a], [b]) => a.localeCompare(b)).slice(0, TARGETED_LIMIT)) {
             try {
                 const extra = await read(metric, `${scope} and ${filterValue(partitionDimension, id)}`, 2);
                 const matching = extra.filter((row) => dimensions(row).get(partitionDimension.toLowerCase()) === id);
@@ -278,7 +324,7 @@ export async function getRegionalPartitionEvidence(
             }
         }
         if (gaps.length > 0) {
-            parsed = splitRows(rows, start, now, bucketMs, inScope);
+            parsed = splitRows(rows, start, now, bucketMs, inScope, earliestBucket);
         }
         const observed = parsed.histories.size + parsed.conflicts.size;
         const histories = new Map([...parsed.histories].filter(([, points]) => points.size > 0));
@@ -295,17 +341,31 @@ export async function getRegionalPartitionEvidence(
             issues.push('partition_count_unverified');
         }
         const grids = new Set(
-            [...histories.values()].map((points) => [...points.keys()].sort((a, b) => a - b).join(',')),
+            [...histories.values()].map((points) =>
+                [...points.keys()]
+                    .filter(inCoverageWindow)
+                    .sort((a, b) => a - b)
+                    .join(','),
+            ),
         );
         if (
             grids.size > 1 ||
-            [...histories.values()].some((points) => !coversWindow(points.keys(), start, now, bucketMs))
+            [...histories.values()].some((points) => !coversCompletedWindow(points.keys(), bucketMs))
         ) {
             issues.push('partition_history_incomplete');
         }
-        regionsRead.push({ region, bucketMs, expected, observed, histories, issues });
+        regionsRead.push({
+            region,
+            bucketMs,
+            expected,
+            expectedByHour,
+            splitUnambiguous: !parsed.unidentified && !parsed.conflicts.size && !capped,
+            observed,
+            histories,
+            issues,
+        });
     }
-    return { regions: regionsRead };
+    return firstFullHour === undefined ? { regions: regionsRead } : { regions: regionsRead, firstFullHour };
 }
 
 function regionComplete(region: PartitionRegion): boolean {

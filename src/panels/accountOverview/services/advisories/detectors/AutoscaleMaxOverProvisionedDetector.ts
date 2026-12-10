@@ -14,6 +14,7 @@ import {
     utilizationBand,
 } from '../core/helpers';
 import { DIAGNOSTIC_POLICY } from '../core/thresholds';
+import { trailingThroughputHours } from '../core/throughputHistory';
 import { type AutoscaleUtilizationInput, type DerivedAdvisory, type ProvisioningEvaluation } from '../core/types';
 
 // Analytical minimum autoscale maximum, distinct from the 400 RU/s manual minimum.
@@ -42,20 +43,63 @@ function evaluateAutoscaleMaxOverProvisioned(
 ): ProvisioningEvaluation {
     if (
         !Number.isFinite(input.sampleCount) ||
-        input.sampleCount < DIAGNOSTIC_POLICY.autoscaleUtilization.minSamples ||
+        input.sampleCount <= 0 ||
         input.configuredMaxRu === undefined ||
         !Number.isFinite(input.configuredMaxRu) ||
         input.configuredMaxRu <= 0 ||
         !Number.isFinite(input.peakPercent) ||
-        input.peakPercent < 0 ||
-        !hasMinimumKnownResourceAge(input.resourceAgeDays, DIAGNOSTIC_POLICY.autoscaleUtilization.minResourceAgeDays)
+        input.peakPercent < 0
     ) {
         return { band: 'insufficient_data' };
     }
     const peak = input.peakPercent;
+    const history = input.hourlyHistory;
+    const trailing = history && trailingThroughputHours(history);
+    const review =
+        trailing !== undefined &&
+        trailing >= 168 &&
+        trailing < 720 &&
+        peak < bandPercent &&
+        peak < DIAGNOSTIC_POLICY.overProvisioning.peakGuardPercent;
+    const measured =
+        history &&
+        l10n.t(
+            'Autoscale maximum {max} RU/s: observed peak {peak} RU/s across {hours} completed hours with measured partition contributions.',
+            {
+                max: input.configuredMaxRu,
+                peak: Math.round((input.configuredMaxRu * peak) / 100),
+                hours: history.percentByHour.size,
+            },
+        );
+    const observation = measured
+        ? {
+              rule: 'AutoscaleMaxOverProvisioned' as const,
+              scope: offerScope(input),
+              description: review
+                  ? measured +
+                    ' ' +
+                    l10n.t(
+                        'Review whether low throughput during the measured week is typical; no lower maximum is suggested yet.',
+                    )
+                  : measured,
+          }
+        : undefined;
+    if (trailing !== undefined && trailing < 720) {
+        return { band: utilizationBand(peak, bandPercent), observation, insufficientHistory: true };
+    }
+    if (
+        !history &&
+        (input.sampleCount < DIAGNOSTIC_POLICY.autoscaleUtilization.minSamples ||
+            !hasMinimumKnownResourceAge(
+                input.resourceAgeDays,
+                DIAGNOSTIC_POLICY.autoscaleUtilization.minResourceAgeDays,
+            ))
+    ) {
+        return { band: 'insufficient_data' };
+    }
     // Peak at/above the saturation guard, or at/above the moderate band, means the max is genuinely needed.
     if (peak >= DIAGNOSTIC_POLICY.overProvisioning.peakGuardPercent || peak >= bandPercent) {
-        return { band: 'ok', recommendedRu: input.configuredMaxRu, recoverableRu: 0 };
+        return { band: 'ok', recommendedRu: input.configuredMaxRu, recoverableRu: 0, observation };
     }
     const max = input.configuredMaxRu;
     const peakConsumed = (peak / 100) * max;
@@ -126,7 +170,8 @@ function evaluateAutoscaleMaxOverProvisioned(
         band: utilizationBand(peak, bandPercent),
         recommendedRu: recommended,
         recoverableRu: wastedExact,
-        advisory,
+        advisory: history && wastedExact === 0 ? undefined : advisory,
+        observation,
     };
 }
 

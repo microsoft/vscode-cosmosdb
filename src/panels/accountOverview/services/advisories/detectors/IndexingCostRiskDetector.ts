@@ -4,12 +4,9 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as l10n from '@vscode/l10n';
-import { escapeAdvisoryText } from '../../../advisoryText';
 import { containerKey } from '../../shared';
 import { Detector, type DetectorContext, type DetectorEvaluation } from '../core/Detector';
-import { clampRationale } from '../core/helpers';
-import { DIAGNOSTIC_POLICY } from '../core/thresholds';
-import { type AdvisoryEvaluation, type DerivedAdvisory, type IndexingUsageInput } from '../core/types';
+import { type AdvisoryEvaluation, type IndexingUsageInput } from '../core/types';
 
 /**
  * IndexingCostRisk (DX-024): index storage is a large fraction of data storage.
@@ -34,39 +31,39 @@ function evaluateIndexingCostRisk(
         return { rootCause: 'insufficient_data' };
     }
     const ratio = indexUsageBytes / dataUsageBytes;
+    const observations = { indexDataRatio: ratio, userExcludedPathCount };
+
     if (ratio <= ratioThreshold) {
-        return { rootCause: 'normal_ratio', observations: { indexDataRatio: ratio, userExcludedPathCount } };
+        return { rootCause: 'normal_ratio', observations };
     }
-    const scope = containerKey(input.databaseId, input.containerId);
-    const percent = Math.round(ratio * 100);
-    const threshold = Math.round(ratioThreshold * 100);
-    const advisory: DerivedAdvisory = {
-        id: `IndexingCostRisk:${scope}`,
-        rule: 'IndexingCostRisk',
-        severity: ratio > DIAGNOSTIC_POLICY.indexing.mediumRatio ? 'Medium' : 'Low',
-        title: l10n.t('High indexing overhead in {container}', { container: input.containerId }),
-        rationale: clampRationale(
-            l10n.t(
-                'Index storage in "{container}" is `{percent}%` of its data size, above the `{threshold}%` threshold. This is a storage-footprint warning, not proof of unused indexes or measured write-RU savings.',
-                { container: escapeAdvisoryText(input.containerId), percent, threshold },
+
+    const format = (value: number) => value.toLocaleString(undefined, { maximumSignificantDigits: 4 });
+    const percent = (value: number) =>
+        value.toLocaleString(undefined, { style: 'percent', maximumSignificantDigits: 4 });
+
+    return {
+        rootCause: 'high_index_ratio',
+        observations,
+        observation: {
+            rule: 'IndexingCostRisk',
+            scope: containerKey(input.databaseId, input.containerId),
+            description: l10n.t(
+                'Index storage is {percent} of data ({index} index bytes, {data} data bytes), above the {threshold} review threshold. Review actual filter and sort needs. This ratio does not prove that paths are unused or that changing the index will save RU.',
+                {
+                    percent: percent(ratio),
+                    index: format(indexUsageBytes),
+                    data: format(dataUsageBytes),
+                    threshold: percent(ratioThreshold),
+                },
             ),
-        ),
-        suggestedAction: l10n.t(
-            'Review actual filter and sort requirements before changing indexes. Composite, spatial and vector indexes can legitimately be large; do not exclude paths solely because this ratio is high.',
-        ),
-        evidence: { indexUsageBytes, dataUsageBytes, indexDataRatio: ratio, userExcludedPathCount },
-        actionEligibility: 'requiresValidation',
-        thresholdReference: l10n.t('Threshold: index/data storage > `{threshold}%`', { threshold }),
-        scope,
+        },
     };
-    return { rootCause: 'high_index_ratio', advisory, observations: { indexDataRatio: ratio, userExcludedPathCount } };
 }
 
 export class IndexingCostRiskDetector extends Detector {
     readonly rule = 'IndexingCostRisk' as const;
     protected readonly notApplicableRootCauses = ['indexing_disabled'];
     evaluateResult = evaluateIndexingCostRisk;
-    evaluate = (...args: Parameters<typeof evaluateIndexingCostRisk>) => evaluateIndexingCostRisk(...args).advisory;
     protected evaluateInputs(ctx: DetectorContext): DetectorEvaluation[] {
         return ctx.inputs.indexing.map((indexing) => this.evaluateResult(indexing, ctx.thresholds.indexingUsageRatio));
     }

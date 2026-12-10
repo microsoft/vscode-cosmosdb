@@ -126,7 +126,7 @@
     "coda": {
       "repo": "https://dev.azure.com/msdata/CosmosDB/_git/CODA",
       "trackingRef": "refs/heads/main",
-      "commit": "1b9aa1c431664dba39b393af96d7cc2c8d9cabb1",
+      "commit": "872ecbd89e0600663e22b753b560502e700c5e32",
       "featurePath": "specs/detectors"
     }
   },

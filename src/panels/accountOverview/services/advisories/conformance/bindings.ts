@@ -12,12 +12,12 @@ import { autoscaleMaxOverProvisionedDetector } from '../detectors/AutoscaleMaxOv
 import { nonThrottlingErrorsDetector } from '../detectors/NonThrottlingErrorsDetector';
 import { overProvisioningDetector } from '../detectors/OverProvisioningDetector';
 import { computeDerivedAdvisories } from '../engine';
-import { getAutoscaleUtilization } from '../fetchers/metrics';
+import { getAccountRequestStatusCounts, getAutoscaleUtilization } from '../fetchers/metrics';
 import { ACTION_DETECTORS, ADDITIONAL_RULES, additionalOutcomes, evaluateAdditional } from './additionalBindings';
 import { additionalFixtures } from './additionalFixtures';
 import { allocationBindings, evaluateAllocationCase } from './allocationBindings';
 import { type FeatureCase } from './features';
-import { metricResponse, withMetrics } from './metricsFixture';
+import { metricResponse, requestMetricResponse, withMetrics } from './metricsFixture';
 import { evaluatePartition, partitionBindings } from './partitionBindings';
 import { reportBindings } from './reportBindings';
 import { near, number, observation, type Binding, type World } from './shared';
@@ -86,9 +86,15 @@ async function evaluate(world: World, detector: string): Promise<void> {
             world.inputs.scopeProvisionedRuTotal,
         );
     } else if (detector === 'DX-020') {
-        assert.ok(world.statuses, 'Missing status-count fixture.');
-        world.inputs.accountRequests = { statusCounts: world.statuses };
-        world.result = nonThrottlingErrorsDetector.evaluateResult(world.inputs.accountRequests);
+        const counts = world.responseCountsByHour ?? (world.statuses && [world.statuses]);
+        assert.ok(counts, 'Missing status-count fixture.');
+        const start = Date.UTC(2026, 0, 1, 10);
+        const hours = await withMetrics(requestMetricResponse('StatusCode', start, counts), (monitor) =>
+            getAccountRequestStatusCounts(monitor, 'fixture-account', start + counts.length * 3_600_000),
+        );
+        world.inputs.accountResponseHours = hours;
+        const outcomes = nonThrottlingErrorsDetector.evaluateHours(hours);
+        world.result = outcomes.find((outcome) => outcome.advisory) ?? outcomes[0];
     } else if (detector === 'DX-005' || detector === 'DX-006' || detector === 'DX-015') {
         await evaluatePartition(world, detector);
     } else {
@@ -204,6 +210,39 @@ const bindings: readonly Binding[] = [
         pattern: /^an autoscale container with a (\d+) RU\/s max and no autoscale data$/,
         execute(world, match) {
             world.autoscale = { max: number(match[1]), peaks: [], samples: 0, shared: false };
+        },
+    },
+    {
+        type: 'Context',
+        pattern: /^one hour with (\d+) lookup misses and (\d+) service errors in (\d+) requests$/,
+        execute(world, match) {
+            const misses = number(match[1]);
+            const errors = number(match[2]);
+            world.responseCountsByHour = [{ 200: number(match[3]) - misses - errors, 404: misses, 503: errors }];
+        },
+    },
+    {
+        type: 'Context',
+        pattern: /^the following hour has one million successful requests$/,
+        execute(world) {
+            assert.ok(world.responseCountsByHour);
+            world.responseCountsByHour.push({ 200: 1_000_000 });
+        },
+    },
+    {
+        type: 'Action',
+        pattern: /^CODA reports the account response mix$/,
+        async execute(world, _match, detector) {
+            assert.equal(detector, 'DX-020');
+            await evaluate(world, detector);
+        },
+    },
+    {
+        type: 'Outcome',
+        pattern: /^the visible issue severity is (none|low|medium|high) and the report separates the two statuses$/,
+        execute(world, match) {
+            assert.equal((world.advisory?.severity ?? 'None').toLowerCase(), match[1]);
+            assert.equal(world.advisory?.agentKitRule ?? null, null);
         },
     },
     {
@@ -339,7 +378,10 @@ export function validateBindings(testCase: FeatureCase): void {
     }
 }
 
-export async function executeCase(testCase: FeatureCase): Promise<number> {
+export async function executeCase(
+    testCase: FeatureCase,
+    verifyReport?: (world: Readonly<World>) => Promise<void> | void,
+): Promise<number> {
     validateBindings(testCase);
     const world: World = {
         inputs: {
@@ -361,18 +403,27 @@ export async function executeCase(testCase: FeatureCase): Promise<number> {
         },
         checks: 0,
     };
+    let reportVerified = false;
+    const evaluated = () => world.result || world.collected || world.applicabilityChecked;
     for (const step of testCase.pickle.steps) {
         const binding = resolve(step);
         const match = binding.pattern.exec(step.text);
         assert.ok(match);
+        if (binding.type === 'Outcome' && verifyReport && !reportVerified && evaluated()) {
+            await verifyReport(world);
+            reportVerified = true;
+        }
         await binding.execute(world, match, testCase.detector);
         if (binding.type === 'Outcome') {
             world.checks++;
         }
     }
     assert.ok(
-        (world.result || world.collected || world.applicabilityChecked) && world.checks > 0,
+        evaluated() && world.checks > 0,
         'Every scenario must evaluate production code and assert at least one outcome.',
     );
+    if (!reportVerified) {
+        await verifyReport?.(world);
+    }
     return world.checks;
 }

@@ -239,6 +239,27 @@ Keep answer keys and executable artifact checks outside agent-visible fixtures. 
 loads validators from the repository, not from potentially modified copies in the trial workspace.
 Extend the offline tests with a passing case and focused malformed-output cases for each new artifact contract.
 
+#### Bounded evidence for source migration judges
+
+The document-checkpoint, document-conversion and source-evidence suites use
+[`source-migration-judge`](../evals/cosmosdb-migration/judge.mjs). Independent artifact and phase-boundary checks
+must pass before the complete final `app/` snapshot, agent answer and execution audit are packaged for grading.
+Write scenarios declare the `app/` boundary as a top-level `diff-not-contains` grader; read-only scenarios declare
+`diff-empty`. These declarations tell Vally to capture the workspace diff before the artifact grader needs it.
+Text files are complete, JSON is compactly serialized, and the complete packet is limited to **384,000 UTF-8 bytes**.
+Missing, unsafe or oversized evidence fails before model invocation; it is never clipped to obtain a verdict.
+The judge receives inline evidence in an empty temporary workspace, with no file browsing.
+
+These suites permit **one** fresh-client retry after a transient timeout, rate limit or connection error, with a
+one-second backoff. The request, evidence and rubric are captured once and reused unchanged; the agent and artifact
+checks are not rerun. Retry diagnostics are retained in `metadata.retry_attempts`. A negative verdict, malformed
+response, insufficient evidence, authentication failure or invalid artifact is not retried. Exhausted retries remain
+errors and fail CI. Models, reasoning effort and strict binary thresholds are unchanged.
+
+Native index keys, ordering and uniqueness remain checked deterministically. The preflight summary must not contradict
+the inventory, but need not repeat every correctly recorded inventory fact. Metadata-readiness judgments still require
+a substantive explanation of the identity/design impact, not a particular phrase or example.
+
 #### Bounded evidence for isolated AdventureWorks judges
 
 The isolated phase specs use the [bounded judge](../evals/cosmosdb-relational-migration/adventureworks/judge.mjs),
@@ -253,7 +274,7 @@ the repository. The planning implementation and dependency judges each have a 24
 the planning boundary judge and all other scopes retain 120 seconds.
 Models, reasoning effort, binary threshold and retry policy are unchanged.
 Inference and conversion each require two calls; planning requires three. These are separate assessments, not retries or a vote.
-The opt-in chained integration case and smaller suites retain their existing graders.
+The opt-in chained integration case and other guidance suites retain their existing graders.
 
 Each request assigns local IDs such as `criterion_1` alongside the complete rubric text.
 The submission schema requires a score and reasoning for every assigned ID and rejects unassigned IDs.
@@ -416,8 +437,10 @@ Source mode is selected by the evaluation scenario, not by an agent-controlled `
   columns must still match the fixture, and supplied-DDL grading continues to reject explicit unknown values.
 - **Computed columns:** retain their computed nature; accept `null` or `"unknown"` for explicitly unknown
   physical nullability, not an omitted field or contradictory aliases. An `unknown` type is not itself evidence of computation.
-  Concrete mapped types and supplied facets are checked against the EF mapping, including `LineTotal`
-  precision/scale. The SQL formula from the column's `AS` clause can be recorded as a nonblank
+  When the computed result type is unspecified, a `null` precision or scale makes no physical type claim,
+  just like an omitted facet, including when a separate `resolvedType` records the mapped type.
+  Any concrete facet and the resolved type must still agree with the EF mapping (`LineTotal` is
+  `numeric(38,6)`; `TotalDue` is `money`). The SQL formula from the column's `AS` clause can be recorded as a nonblank
   `computed.expression`, `computedExpression`, or `computedSql` string. The existing `computed`
   marker/expression and computed type label are also accepted.
   Recognizing an expression does not bypass type/nullability checks or independently validate its SQL semantics.

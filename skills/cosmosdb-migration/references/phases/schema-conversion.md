@@ -348,6 +348,21 @@ Every domain sharing a container must declare the same complete policy; the merg
 does not union policies. Record the chosen uniqueness scope and supporting evidence
 in the conversion summary.
 
+### Time to Live (TTL)
+
+Use the [best-practices integration](../workflow/best-practices-integration.md) to find the peer guidance on
+fixed deadlines, sliding expiration, and item overrides. Classify source retention as fixed or sliding from
+source evidence, not storage forecasts. Record the approved `defaultTtl` consistently across domains sharing
+a container. If a source document's root `ttl` is business data, preserve it under another name; map a root
+override only when intentional.
+
+To claim preservation, provide [executable evidence](../contracts/source-inventory.md) for every affected
+target, including projections. For each target, replay a backfill and a subsequent update of the **same item ID
+and complete partition key** and show that both writes preserve the source deadline for that stage.
+For fixed deadlines, also document how backfill handles already-expired records.
+Carry any TTL change on a populated container into the [provisioning handoff](./provisioning.md) for
+impact review and separate approval; conversion sign-off does not authorize deletion.
+
 ## Multi-DocType Container Strategy
 
 - Prefer co-locating related entity types, including parent-child entities, when

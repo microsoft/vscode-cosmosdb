@@ -3,9 +3,10 @@
 import { isDeepStrictEqual } from 'node:util';
 import { encodeSourceIdentity, resolveItemId } from './identity-mapping.mjs';
 import { isPartitionKeyValue, readPartitionKeyValue } from './partition-key-values.mjs';
-import { directIdentityField, isFieldPathPrefix, sourceRefs, validateFieldPath } from './source-contract.mjs';
+import { directIdentityField, entitySource, isFieldPathPrefix, resolvedSourceRefs, sourceRefs, validateFieldPath } from './source-contract.mjs';
+import { classifyItemIdentity, isValidTtl } from './validate-cosmos-model.mjs';
 
-export const DOCUMENT_MAPPING_VERSION = 2;
+export const DOCUMENT_MAPPING_VERSION = 8;
 const SYSTEM_FIELDS = new Set(['id', 'docType', '_rid', '_self', '_etag', '_attachments', '_ts']);
 const DOCUMENT_MODES = new Set(['preserve', 'reshape', 'projection']);
 const WORKLOAD_EVIDENCE = new Set([
@@ -20,6 +21,11 @@ function matchesTargetType(value, attribute) {
     const type = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
     return (value === null && attribute.nullable) || type === attribute.type ||
         (attribute.type === 'integer' && Number.isSafeInteger(value));
+}
+
+function validateMappedAttribute(output, attribute) {
+    if (output.state === 'missing' && !attribute.optional) throw new Error('Mapping produces a missing required target field');
+    if (output.state === 'value' && !matchesTargetType(output.value, attribute)) throw new Error('Executable example does not produce the declared target type');
 }
 
 function assertJson(value, depth = 1) {
@@ -157,7 +163,7 @@ export function executeFieldMapping(mapping, inputs, inventory) {
     return valueState(value);
 }
 
-export function executeDocumentMapping(inventory, entity, mappings, decision, source, { generatedId, partitionKeys = [] } = {}) {
+export function executeDocumentMapping(inventory, entity, mappings, decision, source, { generatedId, partitionKeys = [], defaultTtl } = {}) {
     if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('Document example requires a complete source object');
     assertJson(source);
     const dataset = inventory.datasets.find(entry => entry.id === entity.sourceDataset);
@@ -167,6 +173,7 @@ export function executeDocumentMapping(inventory, entity, mappings, decision, so
     const nativeValue = nativeKey && readFieldValue(source, nativeKey.path);
     if (nativeKey && nativeValue.state !== 'value') throw new Error('Source identity is missing');
     const nativeId = nativeKey ? encodeSourceIdentity(entity, [nativeValue.value]) : undefined;
+    const ttlEnabled = defaultTtl !== undefined && !entity.isEmbeddedOnly;
     const targets = new Set();
     const mappedRoots = new Set();
     if (entity.identity?.sourceKey === 'rename') mappedRoots.add(nativeKey.path[0].name);
@@ -176,6 +183,7 @@ export function executeDocumentMapping(inventory, entity, mappings, decision, so
         const fixedDocType = mapping.target === 'docType' && mapping.operation === 'constant' &&
             attribute.source.generated === 'constant' && mapping.constant === entity.docType;
         if (targets.has(mapping.target) || (SYSTEM_FIELDS.has(mapping.target) && !fixedDocType)) throw new Error('Document mapping has a duplicate or reserved target');
+        if (ttlEnabled && mapping.target === 'ttl' && decision.itemTtl !== true) throw new Error('Mapping an item ttl override requires itemTtl: true');
         targets.add(mapping.target);
         const fields = mapping.inputs.map(reference => {
             if (reference.dataset !== dataset.id) throw new Error('Whole-document examples require explicit single-dataset inputs');
@@ -194,8 +202,11 @@ export function executeDocumentMapping(inventory, entity, mappings, decision, so
                 ['string', 'integer', 'number', 'boolean', 'null'].includes(type));
             const routingConstant = !fields.length && routing && mapping.operation === 'constant' &&
                 attribute.source.generated === 'constant';
-            if (!routingConstant && !fixedDocType && (fields.length !== 1 || (root === undefined && !identity && !routing) ||
-                (root !== mapping.target && !identity && !routing && !SYSTEM_FIELDS.has(root)) ||
+            const ttlConstant = !fields.length && ttlEnabled && decision.itemTtl === true && mapping.target === 'ttl' &&
+                mapping.operation === 'constant' && attribute.source.generated === 'constant';
+            if (!routingConstant && !fixedDocType && !ttlConstant && (fields.length !== 1 || (root === undefined && !identity && !routing) ||
+                (root !== mapping.target && !identity && !routing && !SYSTEM_FIELDS.has(root) &&
+                    !(ttlEnabled && (root === 'ttl' || (decision.itemTtl === true && mapping.target === 'ttl')))) ||
                 (!['copy', 'date-iso8601', 'extended-json-string'].includes(mapping.operation) && !scalarJson))) {
                 throw new Error('Preserve mode keeps document names and nesting; projections or reshaping require a documented Cosmos DB benefit');
             }
@@ -209,7 +220,7 @@ export function executeDocumentMapping(inventory, entity, mappings, decision, so
             delete target[field.path[0].name];
         }
     }
-    for (const key of SYSTEM_FIELDS) {
+    for (const key of ttlEnabled ? [...SYSTEM_FIELDS, 'ttl'] : SYSTEM_FIELDS) {
         const collision = decision.mode === 'projection' ? Object.hasOwn(source, key) && !mappedRoots.has(key) : Object.hasOwn(target, key);
         if (collision) throw new Error(`Source property ${key} collides with target metadata; inventory and map it explicitly`);
     }
@@ -222,6 +233,7 @@ export function executeDocumentMapping(inventory, entity, mappings, decision, so
         });
     }
     target.docType = entity.docType;
+    if (ttlEnabled && Object.hasOwn(target, 'ttl') && !isValidTtl(target.ttl)) throw new Error('Invalid mapped item ttl override');
     if (!entity.isEmbeddedOnly) {
         if (entity.identity?.kind === 'generated-uuid') target.id = generatedId;
         if (entity.identity?.sourceKey === 'rename') target.id = nativeId;
@@ -280,7 +292,7 @@ function validateDocumentMappings(inventory, models, evidence) {
         if (!Array.isArray(decision.examples) || !decision.examples.length) throw new Error('Document mapping needs complete source-to-target examples');
         for (const example of decision.examples) {
             const result = executeDocumentMapping(inventory, entry.entity, mappings, decision, example.source, {
-                generatedId: example.output?.id, partitionKeys: entry.container.partitionKeys,
+                generatedId: example.output?.id, partitionKeys: entry.container.partitionKeys, defaultTtl: entry.container.defaultTtl,
             });
             if (!isDeepStrictEqual(result, example.output)) throw new Error('Whole-document mapping example loses, duplicates, or changes unaccounted source content');
             if (!entry.entity.isEmbeddedOnly) {
@@ -305,48 +317,138 @@ export function executeBehaviorExample(example) {
         assertJson(keys);
         return { supported: keys.every(key => isDeepStrictEqual(key, keys[0])) && keys.length <= 100 && bytes <= 2 * 1024 * 1024 };
     }
-    if (example.operation === 'ttl-relative') {
-        const { lastModifiedSeconds, ttl, sourceExpiresAtSeconds } = example.input ?? {};
-        if (![lastModifiedSeconds, ttl, sourceExpiresAtSeconds].every(Number.isFinite) || ttl <= 0) throw new Error('TTL example requires positive TTL and numeric timestamps');
-        const expiresAtSeconds = lastModifiedSeconds + ttl;
-        return { expiresAtSeconds, equivalent: expiresAtSeconds === sourceExpiresAtSeconds };
-    }
     throw new Error('Unsupported behavior example; this helper does not execute application hooks');
+}
+
+function replayExpirationMapping(mapping, references, sources, inventory, entity) {
+    const inputs = references.map(({ dataset, field }) => {
+        const source = Object.hasOwn(sources ?? {}, dataset.id) ? sources[dataset.id] : undefined;
+        if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('Expiration evidence requires source records for mapping inputs');
+        assertJson(source);
+        return readFieldValue(source, field.path);
+    });
+    const output = executeFieldMapping(mapping, inputs, inventory);
+    validateMappedAttribute(output, entity.attributes.find(attribute => attribute.target === mapping.target));
+    return output;
+}
+
+function validateExpirationExamples(semantic, examples, inventory, models, evidence, refsByMapping) {
+    if (!['fixed', 'sliding'].includes(semantic.expirationBasis)) throw new Error('Preserved expiration requires a fixed or sliding source deadline');
+    const declaredTargets = (evidence.sourceDispositions ?? [])
+        .filter(disposition => semantic.datasets.includes(entitySource(disposition)))
+        .flatMap(disposition => disposition.targets);
+    const targets = models.flatMap(({ domainName, model }) => model.containers.flatMap(container =>
+        container.entities.filter(entity => semantic.datasets.includes(entitySource(entity)) ||
+            declaredTargets.some(target => target.domain === domainName && target.container === container.name && target.entity === entity.name) ||
+            entity.attributes.some(attribute => sourceRefs(attribute.source).some(ref => semantic.datasets.includes(ref.dataset))))
+            .map(entity => ({ domainName, container, entity }))));
+    if (!targets.length) throw new Error('Expiration evidence requires a modeled target');
+    const covered = new Set();
+    for (const example of examples) {
+        const matchesTarget = entry => entry.domain === example.domain && entry.container === example.container && entry.entity === example.entity;
+        const target = targets.find(({ domainName, container, entity }) =>
+            domainName === example.domain && container.name === example.container && entity.name === example.entity);
+        if (!target || target.entity.isEmbeddedOnly || !isValidTtl(target.container.defaultTtl)) throw new Error('Expiration requires a standalone target with TTL enabled');
+        const documents = evidence.documentMappings?.find(matchesTarget);
+        const identities = evidence.identityExamples.find(matchesTarget);
+        const mappings = evidence.fieldMappings.filter(matchesTarget);
+        const mapping = mappings.find(entry => entry.target === 'ttl');
+        const identityColumns = [...(target.entity.idTemplate ?? '').matchAll(/\{([^{}]+)\}/gu)].map(match => match[1]);
+        const routeTargets = new Set([
+            ...target.container.partitionKeys.map(key => key.path.slice(1)),
+            ...target.entity.attributes.filter(attribute => attribute.target !== 'id' &&
+                (target.entity.identity?.fields?.some(reference =>
+                    attribute.source?.dataset === reference.dataset && attribute.source?.field === reference.field) ||
+                    identityColumns.includes(attribute.source?.column))).map(attribute => attribute.target),
+        ]);
+        const { backfill, update } = example.input ?? {};
+        if (example.operation !== 'ttl-relative' || !isDeepStrictEqual(example.expected, { equivalent: true }) ||
+            !backfill || !update || update.lastModifiedSeconds < backfill.lastModifiedSeconds ||
+            update.lastModifiedSeconds >= backfill.sourceExpiresAtSeconds ||
+            (semantic.expirationBasis === 'fixed' && update.sourceExpiresAtSeconds !== backfill.sourceExpiresAtSeconds)) {
+            throw new Error('Expiration evidence requires backfill and a subsequent update before expiry, preserving the source deadline');
+        }
+        const routes = [backfill, update].map(stage => {
+            if (!Number.isSafeInteger(stage.exampleIndex) || stage.exampleIndex < 0 ||
+                !Number.isSafeInteger(stage.lastModifiedSeconds) || !Number.isSafeInteger(stage.sourceExpiresAtSeconds)) throw new Error('Invalid expiration example index or timestamps');
+            const identityCase = identities?.cases[stage.exampleIndex];
+            const item = documents ? documents.examples[stage.exampleIndex]?.output : identityCase?.item;
+            if (!item) throw new Error('Expiration example must reference a mapped target item');
+            const override = Object.hasOwn(item, 'ttl');
+            if (!documents && (mapping || override)) {
+                if (!mapping) throw new Error('Item ttl is not supported by an executable field mapping');
+                if (!isDeepStrictEqual(replayExpirationMapping(mapping, refsByMapping.get(mapping), identityCase.sources, inventory, target.entity),
+                    override ? valueState(item.ttl) : missing)) throw new Error('Item ttl does not match the mapping replay for its source inputs');
+            }
+            const ttl = override ? item.ttl : target.container.defaultTtl;
+            if (!isValidTtl(ttl) || ttl === -1 || stage.lastModifiedSeconds + ttl !== stage.sourceExpiresAtSeconds) throw new Error('Required source expiration is not preserved');
+            const id = documents ? item.id : identityCase.id;
+            const route = [id, ...target.container.partitionKeys.map(key => readPartitionKeyValue(item, key.path))];
+            if (!documents) {
+                const replayed = {};
+                for (const fieldMapping of mappings.filter(entry => routeTargets.has(entry.target))) {
+                    const result = replayExpirationMapping(fieldMapping, refsByMapping.get(fieldMapping), identityCase.sources, inventory, target.entity);
+                    if (result.state === 'array') throw new Error('Expiration route mappings must produce JSON values');
+                    if (result.state === 'value') Object.defineProperty(replayed, fieldMapping.target, {
+                        value: result.value, enumerable: true, writable: true, configurable: true,
+                    });
+                }
+                replayed.docType = target.entity.docType;
+                if (classifyItemIdentity(target.entity) === 'generated-uuid') replayed.id = item.id;
+                replayed.id = resolveItemId(target.entity, replayed);
+                const sourceRoute = [replayed.id, ...target.container.partitionKeys.map(key => readPartitionKeyValue(replayed, key.path))];
+                if (!isDeepStrictEqual(sourceRoute, route)) throw new Error('Expiration target route does not match the mapping replay for its source inputs');
+            }
+            return route;
+        });
+        if (!isDeepStrictEqual(routes[0], routes[1])) throw new Error('Expiration examples must update the same target item');
+        covered.add(target);
+    }
+    if (covered.size !== targets.length) throw new Error('Expiration examples must cover every affected target');
 }
 
 export function validateMappingEvidence(inventory, models, evidence, owners) {
     const mappings = evidence.fieldMappings;
     if (!Array.isArray(mappings)) throw new Error('Conversion requires executable fieldMappings');
     const expected = new Map(models.flatMap(({ domainName, model }) => model.containers.flatMap(container =>
-        container.entities.flatMap(entity => entity.attributes.filter(attribute => attribute.target !== 'id').map(attribute =>
-            [JSON.stringify([domainName, container.name, entity.name, attribute.target]), attribute])))));
+        container.entities.flatMap(entity => entity.attributes.filter(attribute => attribute.target !== 'id').map(attribute => [
+            JSON.stringify([domainName, container.name, entity.name, attribute.target]),
+            { attribute, isItemTtl: attribute.target === 'ttl' && !entity.isEmbeddedOnly && container.defaultTtl !== undefined },
+        ])))));
+    const refsByMapping = new Map();
+    const resolveDataset = id => {
+        const dataset = inventory.datasets.find(entry => entry.id === id);
+        if (!dataset) throw new Error(`Unknown source dataset ID: ${id}`);
+        return dataset;
+    };
     for (const mapping of mappings) {
         const key = JSON.stringify([mapping.domain, mapping.container, mapping.entity, mapping.target]);
-        const attribute = expected.get(key);
-        if (!attribute) throw new Error('Unknown or duplicate field mapping');
+        const target = expected.get(key);
+        if (!target) throw new Error('Unknown or duplicate field mapping');
+        const { attribute, isItemTtl } = target;
         expected.delete(key);
         if (!isDeepStrictEqual(mapping.inputs, sourceRefs(attribute.source))) throw new Error('Executable mapping inputs differ from target lineage');
+        const references = resolvedSourceRefs(attribute.source, resolveDataset);
+        refsByMapping.set(mapping, references);
         if (!Array.isArray(mapping.examples) || !mapping.examples.length) throw new Error('Every field mapping requires executable examples');
         for (const example of mapping.examples) {
             if (example.inputs?.length !== mapping.inputs.length ||
                 !isDeepStrictEqual(executeFieldMapping(mapping, example.inputs, inventory), example.output)) throw new Error('Executable field mapping example failed');
             const output = example.output;
-            if (output.state === 'missing' && !attribute.optional) throw new Error('Mapping produces a missing required target field');
             if (output.state === 'value') {
                 const value = output.value;
-                if (!matchesTargetType(value, attribute)) throw new Error('Executable example does not produce the declared target type');
+                if (isItemTtl && !isValidTtl(value)) throw new Error(`Invalid mapped item ttl override for ${mapping.domain}/${mapping.container}/${mapping.entity}: expected -1 or an integer from 1 to 2147483647 seconds`);
             }
+            validateMappedAttribute(output, attribute);
             if (output.state === 'array') throw new Error('Traversal states are evidence, not JSON values; use an explicit array envelope');
         }
-        for (const reference of mapping.inputs) {
-            const field = inventory.datasets.find(dataset => dataset.id === reference.dataset)?.fields.find(value => value.id === reference.field);
-            const inputIndex = mapping.inputs.indexOf(reference);
+        for (const [inputIndex, { field }] of references.entries()) {
             if (!mapping.examples.some(example => example.inputs[inputIndex]?.state === 'array' ||
-                (example.inputs[inputIndex]?.state === 'value' && (example.inputs[inputIndex].value !== null || field?.nativeTypes.includes('null'))))) throw new Error('Field mapping requires a present-value example, not only missing/null cases');
-            if (field?.presence !== 'required' && !mapping.examples.some(example => example.inputs.some(input => input.state === 'missing'))) throw new Error('Optional/unknown fields need a missing example');
-            if (field?.nullable !== false && !mapping.examples.some(example => example.inputs.some(input => input.state === 'value' && input.value === null))) throw new Error('Nullable/unknown fields need a null example');
-            if (field?.nativeTypes.some(type => /(?:objectid|decimal128|int64|long|binary|bson)/iu.test(type)) && mapping.operation === 'copy' && attribute.type !== 'object') throw new Error('Native BSON/precision-sensitive values require explicit conversion');
-            if (field?.nativeTypes.length > 1) {
+                (example.inputs[inputIndex]?.state === 'value' && (example.inputs[inputIndex].value !== null || field.nativeTypes.includes('null'))))) throw new Error('Field mapping requires a present-value example, not only missing/null cases');
+            if (field.presence !== 'required' && !mapping.examples.some(example => example.inputs.some(input => input.state === 'missing'))) throw new Error('Optional/unknown fields need a missing example');
+            if (field.nullable !== false && !mapping.examples.some(example => example.inputs.some(input => input.state === 'value' && input.value === null))) throw new Error('Nullable/unknown fields need a null example');
+            if (field.nativeTypes.some(type => /(?:objectid|decimal128|int64|long|binary|bson)/iu.test(type)) && mapping.operation === 'copy' && attribute.type !== 'object') throw new Error('Native BSON/precision-sensitive values require explicit conversion');
+            if (field.nativeTypes.length > 1) {
                 for (const nativeType of field.nativeTypes) {
                     if (!mapping.examples.some(example => example.nativeTypes?.[inputIndex] === nativeType && example.inputs[inputIndex].state === 'value')) throw new Error('Every native variant requires a typed executable example');
                 }
@@ -366,6 +468,7 @@ export function validateMappingEvidence(inventory, models, evidence, owners) {
         identities.delete(key);
     }
     if (identities.size) throw new Error('Every standalone entity needs an identity example');
+    validateDocumentMappings(inventory, models, evidence);
     const obligations = new Map(inventory.semantics.filter(semantic => semantic.datasets.some(id => owners.has(id))).map(semantic => [semantic.id, semantic]));
     if (!Array.isArray(evidence.behaviorDecisions)) throw new Error('Conversion requires behaviorDecisions');
     for (const decision of evidence.behaviorDecisions) {
@@ -380,14 +483,17 @@ export function validateMappingEvidence(inventory, models, evidence, owners) {
         if (decision.action === 'preserve' && semantic.required) {
             const operation = { atomicity: 'partition-batch', expiration: 'ttl-relative' }[semantic.kind];
             if (!operation || !Array.isArray(decision.examples) || !decision.examples.length) throw new Error('Required preservation lacks executable evidence; obtain an explicit replacement/waiver decision rather than claim parity');
-            for (const example of decision.examples) {
-                const actual = executeBehaviorExample(example);
-                if (example.operation !== operation || !isDeepStrictEqual(actual, example.expected) ||
-                    actual.supported === false || actual.equivalent === false) throw new Error('Required source behavior is not preserved');
+            if (semantic.kind === 'expiration') {
+                validateExpirationExamples(semantic, decision.examples, inventory, models, evidence, refsByMapping);
+            } else {
+                for (const example of decision.examples) {
+                    const actual = executeBehaviorExample(example);
+                    if (example.operation !== operation || !isDeepStrictEqual(actual, example.expected) ||
+                        actual.supported === false) throw new Error('Required source behavior is not preserved');
+                }
             }
         }
         obligations.delete(decision.semantic);
     }
     if (obligations.size) throw new Error('Unresolved source behavior obligations require explicit decisions');
-    validateDocumentMappings(inventory, models, evidence);
 }

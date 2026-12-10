@@ -189,8 +189,10 @@ Before phase work, write the complete record through `project-state.mjs --set /e
 `phase` is the requested named phase, or `all` for an unscoped invocation. Keep that scope throughout the request,
 including preflight preparation within discovery. `step` is the requested preflight/provisioning step, `plan` or
 `migrate` for code migration, or explicitly `null` for a whole phase. Always supply all fields when starting a new run
-so a merged update cannot inherit an old step or message. Use current ISO UTC timestamps, retaining `startedAt` and the
-same `runId` until the requested scope ends. `detail` is a short factual status or blocker of at most 500 characters,
+so a merged update cannot inherit an old step or message. For `startedAt` and `updatedAt`, use UTC timestamps ending
+in `Z`, with seconds and optionally 1-3 fractional digits. Both `date -u '+%FT%TZ'` and `new Date().toISOString()`
+produce accepted values. Keep `startedAt` and `runId` unchanged until the requested scope ends; `updatedAt` must
+not precede `startedAt`. `detail` is a short factual status or blocker of at most 500 characters,
 not a transcript, secret, user instruction, or authorization. Never store `allow-provisioning` in this record.
 
 Update activity with a fresh `updatedAt` at these boundaries:

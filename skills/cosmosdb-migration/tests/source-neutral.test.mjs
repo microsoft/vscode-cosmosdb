@@ -272,12 +272,387 @@ test('required behavior needs a passing executable check or explicit approved re
     assert.deepEqual(executeBehaviorExample({
         operation: 'partition-batch', input: { partitionKeys: [['tenant-a'], ['tenant-a']], payloadBytes: 2 * 1024 * 1024 + 1 },
     }), { supported: false });
-    assert.deepEqual(executeBehaviorExample({
-        operation: 'ttl-relative', input: { lastModifiedSeconds: 100, ttl: 30, sourceExpiresAtSeconds: 130 },
-    }), { expiresAtSeconds: 130, equivalent: true });
-    assert.deepEqual(executeBehaviorExample({
-        operation: 'ttl-relative', input: { lastModifiedSeconds: 120, ttl: 30, sourceExpiresAtSeconds: 130 },
-    }), { expiresAtSeconds: 150, equivalent: false });
+});
+
+test('TTL-enabled document preservation separates business fields from intentional item overrides', t => {
+    const data = fixture(workspace(t));
+    const decision = data.evidence.documentMappings[0];
+    const source = { ...decision.examples[0].source, ttl: 60, details: { ttl: -2 } };
+    const run = defaultTtl => executeDocumentMapping(data.inventory, data.entity, data.evidence.fieldMappings, decision, source, { defaultTtl });
+    assert.equal(run(undefined).ttl, 60);
+    assert.throws(() => run(-1), /collides/u);
+    data.inventory.datasets[0].fields.push({ id: 'ttl', path: [property('ttl')], nativeTypes: ['integer'] });
+    const attribute = { target: 'businessTtl', type: 'integer', source: { dataset: 'orders', field: 'ttl' } };
+    const mapping = { ...data.evidence.fieldMappings[1], target: 'businessTtl', inputs: [attribute.source] };
+    data.entity.attributes.push(attribute);
+    data.evidence.fieldMappings.push(mapping);
+    const renamed = run(3600);
+    assert.equal(renamed.businessTtl, 60);
+    assert.equal(Object.hasOwn(renamed, 'ttl'), false);
+    assert.deepEqual(renamed.details, { ttl: -2 });
+    attribute.target = mapping.target = 'ttl';
+    assert.throws(() => run(-1), /itemTtl/u);
+    decision.itemTtl = true;
+    for (const ttl of [-1, 1, 2147483647]) {
+        source.ttl = ttl;
+        assert.equal(run(3600).ttl, ttl);
+    }
+    for (const ttl of [null, 0, 0.5, 2147483648]) {
+        source.ttl = ttl;
+        assert.throws(() => run(-1), /Invalid mapped item ttl/u);
+    }
+});
+
+test('preserve mode permits only declared constant TTL metadata with explicit opt-in', t => {
+    const data = fixture(workspace(t));
+    const decision = data.evidence.documentMappings[0];
+    const source = structuredClone(decision.examples[0].source);
+    const attribute = { target: 'ttl', type: 'integer', source: { generated: 'constant', type: 'integer' } };
+    const mapping = { domain: 'Orders', container: 'Orders', entity: 'Order', target: 'ttl',
+        inputs: [], operation: 'constant', constant: -1 };
+    data.entity.attributes.push(attribute);
+    data.evidence.fieldMappings.push(mapping);
+    const run = defaultTtl => executeDocumentMapping(data.inventory, data.entity, data.evidence.fieldMappings, decision, source, { defaultTtl });
+    assert.throws(() => run(30), /itemTtl/u);
+    decision.itemTtl = true;
+    for (const ttl of [-1, 1, 2147483647]) {
+        mapping.constant = ttl;
+        assert.deepEqual(run(30), { ...data.item, ttl });
+    }
+    for (const ttl of [null, 0, 0.5, 2147483648]) {
+        mapping.constant = ttl;
+        assert.throws(() => run(30), /Invalid mapped item ttl/u);
+    }
+    mapping.constant = -1;
+    assert.throws(() => run(undefined), /Preserve mode/u);
+    source.ttl = 60;
+    assert.throws(() => run(30), /collides/u);
+    delete source.ttl;
+    attribute.target = mapping.target = 'retention';
+    assert.throws(() => run(30), /Preserve mode/u);
+});
+
+test('non-document field examples validate root TTL overrides even without a retention decision', t => {
+    const data = fixture(workspace(t));
+    const dataset = data.inventory.datasets[0];
+    dataset.kind = 'other';
+    data.evidence.documentMappings = [];
+    const duration = { ...dataset.fields[1], id: 'duration', path: [property('duration')], nativeTypes: ['number'], presence: 'optional' };
+    dataset.fields.push(duration);
+    const source = { dataset: dataset.id, field: duration.id };
+    data.entity.attributes.push({ target: 'ttl', type: 'number', optional: true, nullable: true, source });
+    const mapping = { domain: 'Orders', container: 'Orders', entity: 'Order', target: 'ttl', operation: 'copy', inputs: [source] };
+    data.evidence.fieldMappings.push(mapping);
+    const validate = (...extra) => {
+        mapping.examples = [missing, value(-1), value(1), value(2147483647), ...extra].map(input => ({ inputs: [input], output: input }));
+        validateMappingEvidence(data.inventory, data.models, data.evidence, new Map([['orders', 'Orders']]));
+    };
+
+    const container = data.model.containers[0];
+    for (const defaultTtl of [-1, 30]) {
+        container.defaultTtl = defaultTtl;
+        assert.doesNotThrow(() => validate());
+        for (const invalid of [-2, 0, 0.5, 2147483648]) {
+            assert.throws(() => validate(value(invalid)), /Invalid mapped item ttl override/u);
+        }
+    }
+    duration.nullable = true;
+    assert.throws(() => validate(value(null)), /Invalid mapped item ttl override/u);
+    delete container.defaultTtl;
+    assert.doesNotThrow(() => validate(value(null)));
+    container.defaultTtl = 30;
+    data.entity.isEmbeddedOnly = true;
+    data.evidence.identityExamples = [];
+    assert.doesNotThrow(() => validate(value(null)));
+});
+
+test('expiration preservation replays backfill and update against the modeled target', t => {
+    const data = fixture(workspace(t));
+    const semantic = { id: 'retention', kind: 'expiration', required: true, datasets: ['orders'], expirationBasis: 'sliding' };
+    const example = { domain: 'Orders', container: 'Orders', entity: 'Order', operation: 'ttl-relative', expected: { equivalent: true },
+        input: { backfill: { exampleIndex: 0, lastModifiedSeconds: 100, sourceExpiresAtSeconds: 130 },
+            update: { exampleIndex: 0, lastModifiedSeconds: 120, sourceExpiresAtSeconds: 150 } } };
+    data.inventory.semantics.push(semantic);
+    data.evidence.behaviorDecisions = [{ semantic: 'retention', action: 'preserve', rationale: 'Source retention', implementation: 'Item TTL', examples: [example] }];
+    const container = data.model.containers[0];
+    const validate = () => validateMappingEvidence(data.inventory, data.models, data.evidence, new Map([['orders', 'Orders']]));
+    assert.throws(validate, /TTL enabled/u);
+    container.defaultTtl = -1;
+    assert.throws(validate, /not preserved/u);
+    container.defaultTtl = 30;
+    assert.doesNotThrow(validate);
+    container.defaultTtl = 1;
+    const { backfill, update } = example.input;
+    backfill.sourceExpiresAtSeconds = 101;
+    Object.assign(update, { lastModifiedSeconds: 100, sourceExpiresAtSeconds: 101 });
+    assert.doesNotThrow(validate);
+    semantic.expirationBasis = 'fixed';
+    assert.doesNotThrow(validate);
+    semantic.expirationBasis = 'sliding';
+    for (const second of [99, 101, 102]) {
+        Object.assign(update, { lastModifiedSeconds: second, sourceExpiresAtSeconds: second + 1 });
+        assert.throws(validate, /subsequent update before expiry/u);
+    }
+    container.defaultTtl = 30;
+    backfill.sourceExpiresAtSeconds = 130;
+    Object.assign(update, { lastModifiedSeconds: 120, sourceExpiresAtSeconds: 150 });
+    semantic.expirationBasis = 'fixed';
+    assert.throws(validate, /source deadline/u);
+    example.input.update.sourceExpiresAtSeconds = 130;
+    assert.throws(validate, /not preserved/u);
+
+    const documents = data.evidence.documentMappings[0];
+    documents.itemTtl = true;
+    const field = { ...data.inventory.datasets[0].fields[1], id: 'remaining', path: [property('remaining')], nativeTypes: ['integer'] };
+    data.inventory.datasets[0].fields.push(field);
+    data.entity.attributes.push({ target: 'ttl', type: 'integer', source: { dataset: 'orders', field: field.id } });
+    data.evidence.fieldMappings.push({ domain: 'Orders', container: 'Orders', entity: 'Order', target: 'ttl', operation: 'copy',
+        inputs: [{ dataset: 'orders', field: field.id }], examples: [30, 10].map(ttl => ({ inputs: [value(ttl)], output: value(ttl) })) });
+    documents.examples = [30, 10].map(ttl => ({
+        source: { ...documents.examples[0].source, remaining: ttl }, output: { ...data.item, ttl },
+    }));
+    container.defaultTtl = -1;
+    example.input.update.exampleIndex = 1;
+    assert.doesNotThrow(validate);
+    documents.examples[1].source.tenant = documents.examples[1].output.tenant = 'different partition';
+    assert.throws(validate, /same target item/u);
+});
+
+test('expiration evidence for non-document sources uses resolved IDs and covers derived copies', t => {
+    const data = fixture(workspace(t));
+    data.inventory.datasets[0].kind = 'other';
+    data.evidence.documentMappings = [];
+    data.model.containers[0].defaultTtl = 30;
+    const cases = [data.item.sourceId, '507f1f77bcf86cd799439012'].map(sourceId => {
+        const item = { sourceId, tenant: 'a' };
+        return { sources: { orders: { _id: { $oid: sourceId }, tenant: 'a' } }, item, id: resolveItemId(data.entity, item) };
+    });
+    data.evidence.identityExamples[0].cases = cases;
+    data.inventory.semantics.push({ id: 'retention', kind: 'expiration', required: true, datasets: ['orders'], expirationBasis: 'sliding' });
+    const example = { domain: 'Orders', container: 'Orders', entity: 'Order', operation: 'ttl-relative', expected: { equivalent: true },
+        input: { backfill: { exampleIndex: 0, lastModifiedSeconds: 100, sourceExpiresAtSeconds: 130 },
+            update: { exampleIndex: 1, lastModifiedSeconds: 120, sourceExpiresAtSeconds: 150 } } };
+    const examples = [example];
+    data.evidence.behaviorDecisions = [{ semantic: 'retention', action: 'preserve', rationale: 'Sliding retention', implementation: 'Container TTL', examples }];
+    const validate = () => validateMappingEvidence(data.inventory, data.models, data.evidence, new Map([['orders', 'Orders'], ['archive', 'Orders']]));
+    assert.throws(validate, /same target item/u);
+    example.input.update.exampleIndex = 0;
+    assert.doesNotThrow(validate);
+
+    const copy = structuredClone(data.entity);
+    copy.name = 'ArchiveEntry';
+    copy.sourceDataset = 'archive';
+    data.inventory.datasets.push({ ...data.inventory.datasets[0], id: 'archive' });
+    data.model.containers.push({ ...data.model.containers[0], name: 'Archive', entities: [copy] });
+    const target = { domain: 'Orders', container: 'Archive', entity: copy.name };
+    data.evidence.fieldMappings.push(...data.evidence.fieldMappings.map(mapping => ({ ...mapping, ...target })));
+    data.evidence.identityExamples.push({ ...target, cases: cases.map(({ item, sources }) => ({ sources, item, id: resolveItemId(copy, item) })) });
+    assert.throws(validate, /every affected target/u);
+    data.evidence.sourceDispositions = [{ sourceDataset: 'orders', targets: [{ domain: 'Orders', container: 'Orders', entity: 'Order', kind: 'authoritative' },
+        { ...target, kind: 'projection' }] }];
+    assert.throws(validate, /every affected target/u);
+    examples.push({ ...example, ...target });
+    assert.doesNotThrow(validate);
+    delete data.model.containers[1].defaultTtl;
+    assert.throws(validate, /TTL enabled/u);
+});
+
+test('non-document expiration replays TTL mappings against each referenced source record', t => {
+    const data = fixture(workspace(t));
+    const source = data.evidence.documentMappings[0].examples[0].source;
+    data.inventory.datasets[0].kind = 'other';
+    data.evidence.documentMappings = [];
+    data.model.containers[0].defaultTtl = 30;
+    const field = { ...data.inventory.datasets[0].fields[1], id: 'duration', path: [property('duration')], nativeTypes: ['integer'] };
+    data.inventory.datasets[0].fields.push(field);
+    for (const target of ['duration', 'ttl']) {
+        data.entity.attributes.push({ target, type: 'integer', source: { dataset: 'orders', field: field.id } });
+        data.evidence.fieldMappings.push({ domain: 'Orders', container: 'Orders', entity: 'Order', target, operation: 'copy',
+            inputs: [{ dataset: 'orders', field: field.id }], examples: [30, 10].map(ttl => ({ inputs: [value(ttl)], output: value(ttl) })) });
+    }
+    const cases = [30, 10].map(ttl => ({
+        sources: { orders: { ...source, duration: 30 } },
+        item: { ...data.item, duration: 30, ttl }, id: data.item.id,
+    }));
+    data.evidence.identityExamples[0].cases = cases;
+    const semantic = { id: 'retention', kind: 'expiration', required: true, datasets: ['orders'], expirationBasis: 'fixed' };
+    data.inventory.semantics.push(semantic);
+    const example = { domain: 'Orders', container: 'Orders', entity: 'Order', operation: 'ttl-relative', expected: { equivalent: true },
+        input: { backfill: { exampleIndex: 0, lastModifiedSeconds: 100, sourceExpiresAtSeconds: 130 },
+            update: { exampleIndex: 1, lastModifiedSeconds: 120, sourceExpiresAtSeconds: 130 } } };
+    data.evidence.behaviorDecisions = [{ semantic: 'retention', action: 'preserve',
+        rationale: 'Fixed source deadline', implementation: 'Copy remaining duration', examples: [example] }];
+    const validate = () => validateMappingEvidence(data.inventory, data.models, data.evidence, new Map([['orders', 'Orders']]));
+    assert.throws(validate, /mapping replay/u);
+    cases[1].sources.orders.duration = cases[1].item.duration = 10;
+    assert.doesNotThrow(validate);
+    cases[0].item.ttl = 10;
+    assert.throws(validate, /mapping replay/u);
+    cases[0].item.ttl = 30;
+    delete cases[1].sources.orders;
+    assert.throws(validate, /requires source records/u);
+    cases[1].sources.orders = { ...source, duration: 10 };
+    assert.doesNotThrow(validate);
+
+    data.model.containers[0].defaultTtl = 10;
+    delete cases[1].sources.orders.duration;
+    delete cases[1].item.ttl;
+    assert.throws(validate, /missing required target field/u);
+    field.presence = 'optional';
+    for (const target of ['duration', 'ttl']) {
+        data.entity.attributes.find(attribute => attribute.target === target).optional = true;
+        data.evidence.fieldMappings.find(mapping => mapping.target === target).examples.push({
+            inputs: [missing], output: missing,
+        });
+    }
+    delete cases[1].item.duration;
+    assert.doesNotThrow(validate);
+    cases[1].sources.orders.duration = cases[1].item.duration = cases[1].item.ttl = 10;
+
+    const mapping = data.evidence.fieldMappings.find(entry => entry.target === 'ttl');
+    data.entity.attributes.find(attribute => attribute.target === 'ttl').source = { generated: 'constant', type: 'integer' };
+    Object.assign(mapping, { operation: 'constant', inputs: [], constant: 30, examples: [{ inputs: [], output: value(30) }] });
+    for (const entry of cases) {
+        delete entry.sources.orders.duration;
+        entry.item.ttl = 30;
+    }
+    semantic.expirationBasis = 'sliding';
+    example.input.update.sourceExpiresAtSeconds = 150;
+    assert.doesNotThrow(validate);
+});
+
+test('non-document TTL and partition replay resolve legacy columns by name, not field ID', t => {
+    const data = fixture(workspace(t));
+    const dataset = data.inventory.datasets[0];
+    dataset.kind = 'other';
+    const source = data.evidence.documentMappings[0].examples[0].source;
+    data.evidence.documentMappings = [];
+    data.model.containers[0].defaultTtl = -1;
+    const tenant = dataset.fields.find(field => field.id === 'tenant');
+    tenant.id = '$.tenant';
+    data.entity.attributes.find(attribute => attribute.target === 'tenant').source = { table: 'orders', column: 'tenant', type: 'string' };
+    dataset.fields.push({ ...tenant, id: '$.duration', path: [property('duration')], nativeTypes: ['integer'] });
+    const ttl = { target: 'ttl', type: 'integer', source: { table: 'orders', column: 'duration', type: 'integer' } };
+    data.entity.attributes.push(ttl);
+    const target = { domain: 'Orders', container: 'Orders', entity: 'Order' };
+    const mapping = { ...target, target: 'ttl', operation: 'copy', inputs: [{ dataset: 'orders', field: 'duration' }],
+        examples: [30, 10].map(seconds => ({ inputs: [value(seconds)], output: value(seconds) })) };
+    data.evidence.fieldMappings.push(mapping);
+    const cases = [30, 10].map(seconds => ({
+        sources: { orders: { ...source, duration: seconds } }, item: { ...data.item, ttl: seconds }, id: data.item.id,
+    }));
+    data.evidence.identityExamples[0].cases = cases;
+    data.inventory.semantics.push({ id: 'retention', kind: 'expiration', required: true, datasets: ['orders'], expirationBasis: 'fixed' });
+    data.evidence.behaviorDecisions = [{ semantic: 'retention', action: 'preserve', rationale: 'Fixed deadline',
+        implementation: 'Copy remaining duration', examples: [{ ...target, operation: 'ttl-relative', expected: { equivalent: true },
+            input: { backfill: { exampleIndex: 0, lastModifiedSeconds: 100, sourceExpiresAtSeconds: 130 },
+                update: { exampleIndex: 1, lastModifiedSeconds: 120, sourceExpiresAtSeconds: 130 } } }] }];
+    const validate = () => validateMappingEvidence(data.inventory, data.models, data.evidence, new Map([['orders', 'Orders']]));
+    assert.doesNotThrow(validate);
+    cases[1].sources.orders.tenant = 'other';
+    assert.throws(validate, /target route does not match/u);
+    cases[1].sources.orders.tenant = source.tenant;
+
+    ttl.source = { dataset: 'orders', field: 'duration', type: 'integer' };
+    assert.throws(validate, /Unknown source field: orders\.duration/u);
+    ttl.source = { table: 'orders', column: '$.duration', type: 'integer' };
+    mapping.inputs[0].field = '$.duration';
+    assert.throws(validate, /Unknown source field: orders\.\$\.duration/u);
+});
+
+test('non-document expiration binds each source identity and full partition tuple to the claimed target route', t => {
+    for (const ttlMode of ['mapped', 'constant', 'inherited']) {
+        const data = fixture(workspace(t));
+        const source = data.evidence.documentMappings[0].examples[0].source;
+        data.inventory.datasets[0].kind = 'other';
+        data.evidence.documentMappings = [];
+        const container = data.model.containers[0];
+        container.defaultTtl = 30;
+        container.partitionKeys.push({ path: '/region' });
+        const target = { domain: 'Orders', container: 'Orders', entity: 'Order' };
+        const region = { ...data.inventory.datasets[0].fields[1], id: 'region', path: [property('region')], presence: 'optional', nullable: true };
+        data.inventory.datasets[0].fields.push(region);
+        data.entity.attributes.push({ target: 'region', type: 'string', optional: true, nullable: true, source: { dataset: 'orders', field: region.id } });
+        data.evidence.fieldMappings.push({ ...target, target: 'region', operation: 'copy', inputs: [{ dataset: 'orders', field: region.id }],
+            examples: [value('west'), value(null), missing].map(input => ({ inputs: [input], output: input })) });
+        const cases = [30, ttlMode === 'mapped' ? 10 : 30].map(ttl => ({
+            sources: { orders: { ...structuredClone(source), region: null, duration: ttl } },
+            item: { ...data.item, region: null, ...(ttlMode === 'inherited' ? {} : { ttl }) }, id: data.item.id,
+        }));
+        data.evidence.identityExamples[0].cases = cases;
+        if (ttlMode !== 'inherited') {
+            const reference = { dataset: 'orders', field: 'duration' };
+            const duration = { ...data.inventory.datasets[0].fields[1], id: reference.field, path: [property('duration')], nativeTypes: ['integer'] };
+            data.inventory.datasets[0].fields.push(duration);
+            data.entity.attributes.push({ target: 'ttl', type: 'integer', source: ttlMode === 'mapped' ? reference : { generated: 'constant', type: 'integer' } });
+            data.evidence.fieldMappings.push({ ...target, target: 'ttl', operation: ttlMode === 'mapped' ? 'copy' : 'constant',
+                inputs: ttlMode === 'mapped' ? [reference] : [], constant: 30,
+                examples: [30, 10].slice(0, ttlMode === 'mapped' ? 2 : 1).map(ttl => ({
+                    inputs: ttlMode === 'mapped' ? [value(ttl)] : [], output: value(ttl),
+                })) });
+        }
+        data.inventory.semantics.push({ id: 'retention', kind: 'expiration', required: true,
+            datasets: ['orders'], expirationBasis: ttlMode === 'mapped' ? 'fixed' : 'sliding' });
+        data.evidence.behaviorDecisions = [{ semantic: 'retention', action: 'preserve',
+            rationale: 'Source retention', implementation: 'Same-item retention replay', examples: [{
+                ...target, operation: 'ttl-relative', expected: { equivalent: true },
+                input: { backfill: { exampleIndex: 0, lastModifiedSeconds: 100, sourceExpiresAtSeconds: 130 },
+                    update: { exampleIndex: 1, lastModifiedSeconds: 120, sourceExpiresAtSeconds: ttlMode === 'mapped' ? 130 : 150 } },
+            }] }];
+        const validate = () => validateMappingEvidence(data.inventory, data.models, data.evidence, new Map([['orders', 'Orders']]));
+        assert.doesNotThrow(validate);
+        for (const entry of cases) {
+            const original = structuredClone(entry.sources.orders);
+            for (const change of [{ _id: { $oid: '507f1f77bcf86cd799439012' } }, { tenant: 'b' }, { region: 'west' },
+                { _id: { $oid: '507f1f77bcf86cd799439012' }, tenant: 'b' }]) {
+                entry.sources.orders = { ...original, ...change };
+                assert.throws(validate, /target route does not match/u, ttlMode);
+            }
+            entry.sources.orders = structuredClone(original);
+            delete entry.sources.orders.region;
+            assert.throws(validate, /target route does not match/u, ttlMode);
+            delete entry.item.region;
+            assert.throws(validate, /same target item/u);
+            entry.sources.orders.region = entry.item.region = null;
+            delete entry.sources;
+            assert.throws(validate, /requires source records/u, ttlMode);
+            entry.sources = { orders: original };
+        }
+        for (const state of [missing, value(null), value(42)]) {
+            for (const entry of cases) {
+                if (state.state === 'missing') {
+                    delete entry.sources.orders.tenant;
+                    delete entry.item.tenant;
+                } else {
+                    entry.sources.orders.tenant = entry.item.tenant = state.value;
+                }
+            }
+            assert.throws(validate, /missing required target field|declared target type/u, ttlMode);
+        }
+        for (const entry of cases) {
+            entry.sources.orders.tenant = entry.item.tenant = source.tenant;
+            delete entry.sources.orders.region;
+            delete entry.item.region;
+        }
+        assert.doesNotThrow(validate);
+    }
+});
+
+test('provisioning samples allow only declared, valid root TTL overrides in enabled containers', t => {
+    const data = fixture(workspace(t));
+    const container = data.root.containers[0];
+    const check = fields => validateSampleData(data.root, {
+        sampleData: [{ containerName: container.name, items: [{ ...data.item, ...fields }] }],
+    }, undefined, data.inventory);
+    assert.deepEqual(check({ ttl: 0 }), []);
+    container.defaultTtl = -1;
+    assert.deepEqual(check({ details: { ttl: 0 } }), []);
+    assert(check({ ttl: 60 }).some(error => error.path.endsWith('.ttl') && error.message.includes('declared')));
+    container.entities[0].attributes.push({ target: 'ttl', type: 'number', optional: true, nullable: true, source: { generated: 'constant', type: 'number' } });
+    for (const ttl of [0, 1.5, 2147483648, null]) {
+        assert(check({ ttl }).some(error => error.path.endsWith('.ttl') && error.message.includes('2147483647')));
+    }
+    for (const fields of [{}, { ttl: 1 }, { ttl: -1 }, { ttl: 2147483647 }]) assert.deepEqual(check(fields), []);
 });
 
 test('batch evidence distinguishes null from missing components without shortening hierarchical keys', () => {

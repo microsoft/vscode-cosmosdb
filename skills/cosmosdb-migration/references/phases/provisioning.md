@@ -298,9 +298,15 @@ summaries for embedding and relationship context that the canonical model omits.
    embedded-only handling, field names and types, IDs, partition-key values,
    uniqueness, references, nesting depth, and item size.
 5. Generate an idempotent `seed-data.csh` script.
-6. Compare model capabilities with generated Bicep. Unsupported TTL,
-   regional, consistency, or other fields block deployment or produce an explicit
-   warning; never drop them silently.
+6. Compare approved settings with generated Bicep. If the generator cannot express
+   a required setting, record what is missing and how it will be applied and verified.
+   Do not patch generated artifacts or mark provisioning complete with the requirement unmet.
+   Before deployment, compare each existing container's observed TTL setting with the model. If a populated
+   container would change, use the [peer guidance on TTL rollout](../workflow/best-practices-integration.md)
+   to identify which items would expire under the proposed policy, including those with existing overrides.
+   Record the impact and **obtain separate approval before applying the TTL change**.
+   In TTL-enabled containers, seed items may set a root `ttl` only when their entity models that override;
+   omit it for items that should inherit the default.
 
 Generate only synthetic sample data. Preserve modeled fields, including credential-named
 fields such as `password` or `token`, and populate sensitive fields with clearly fake,
@@ -527,8 +533,8 @@ creation, indexing, and throughput. Do not replay `create`, `index set`, or
 produce data-only scripts; select and verify a target before execution.
 
 Only emulator scripts without shared throughput, container-level full-text, or unique-key policies
-include resource operations. They reuse configured names, apply `index set` after
-create-if-missing, and use `--scale=auto --ru=<maxThroughput>` plus
+include resource operations; `defaultTtl` must also be absent. They reuse configured names,
+apply `index set` after create-if-missing, and use `--scale=auto --ru=<maxThroughput>` plus
 `throughput autoscale` for provisioned capacity. Review changes and immutable settings
 first. On a mismatch, resolve the target using
 [Target Names and Existing Data](#target-names-and-existing-data);
@@ -538,9 +544,10 @@ Check every modeled container name and its immutable settings before the first
 mutation, not incrementally during execution. Treat failed lookups as unresolved,
 not evidence of absence.
 
-Emulator models containing `fullTextPolicy` or `uniqueKeyPolicy` also use seed-only
-scripts. Provision and verify those containers through a supported SDK first;
-Shell's `--index_policy` cannot configure these container-level policies.
+Emulator models containing `fullTextPolicy`, `uniqueKeyPolicy`, or `defaultTtl` also use seed-only
+scripts. Provision and verify resources separately before executing the unchanged seed script.
+This generator restriction is not a Shell capability limit. Prefer available Shell tooling;
+consult its documentation and use a supported SDK only for unmet configuration or evidence requirements.
 For unique keys, compare every existing container's policy before mutation. Policies
 are creation-only; a mismatch can be avoided with an approved fresh database using the
 modeled container names. Replacing an existing container instead requires a separate
@@ -650,6 +657,8 @@ Record observed `uniqueKeyPolicy` beside those policies. Constraint/path order i
 ignored during comparison, but path case and constraint membership must match.
 An absent policy and the service default `{ "uniqueKeys": [] }` both mean no constraints.
 Read the settings from the target, never copy expected configuration as evidence.
+Record the observed container `defaultTtl` in seconds (`-1` enables item-only expiry).
+An absent or null readback means TTL is off; it does not match `-1`.
 
 Record each container's observed `capacityMode` and, for dedicated provisioned capacity, its
 autoscale `maxThroughput`. Models with explicit allocation on provisioned targets use the allocation observations described above.

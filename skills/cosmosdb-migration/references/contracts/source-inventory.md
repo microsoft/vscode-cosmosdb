@@ -138,6 +138,8 @@ The example uses a fictional document-oriented database engine.
 - `semantics[]`: `{id,kind,datasets,description,required,status,evidence}`. Kind is
   `atomicity | concurrency | ordering | expiration | deletion | uniqueness | native`;
   status is `known | unresolved`; required is boolean. IDs are inventory-wide.
+  For required expiration to be preserved, record `expirationBasis:"fixed"` (absolute
+  deadline) or `"sliding"` (source writes reset the window), grounded in source evidence.
   Unknown native behavior stays an explicit obligation, not an empty constraints list.
 
 ### Readable field identifiers
@@ -283,10 +285,18 @@ Record one `documentMappings[]` entry per document-sourced target entity:
 Examples must be complete documents matching the actual entity mappings, not isolated field samples.
 `executeDocumentMapping` in `mapping-examples.mjs` replays the field mappings, preserves unaccounted root properties by default,
 checks metadata collisions, and resolves identity. It takes the inventory, entity, that entity's field mappings,
-document decision, source object, and optional `{partitionKeys, generatedId}`. A generated UUID example supplies
+document decision, source object, and optional `{partitionKeys, generatedId, defaultTtl}`. A generated UUID example supplies
 its already assigned ID; the helper does not generate production assignments. Source objects are not mutated.
 Copied subtrees preserve unlisted nested properties. A source `id`, `docType`, or Cosmos system-property collision
 must be inventoried and explicitly remapped; never silently overwrite or drop it.
+In TTL-enabled containers a standalone item's root `ttl` also needs an explicit mapping.
+Rename an unrelated source field in preserve mode, or set `itemTtl:true` on the document
+decision and map the intended override as an attribute. An override is `-1` (never expire)
+or an integer from 1 through 2147483647 seconds; omit the property to inherit the default.
+Preserve mode also permits a declared `ttl` attribute with `source.generated:"constant"`, a zero-input `constant`
+mapping, and `itemTtl:true`. For example, a constant `-1` opts that document type out of a shared container's default
+expiration without restructuring source content. TTL must be enabled, and the override still passes TTL-value validation.
+Nested properties named `ttl` are ordinary data.
 Fixed routing metadata may be supplied by a generated constant mapping (including a matching `docType` discriminator).
 This can preserve collection namespaces in a composite partition key without re-encoding otherwise compatible IDs.
 Examples from distinct target entities that collide on the same container, full partition tuple, and ID are rejected.
@@ -316,6 +326,9 @@ Freshness records the document-mapping contract version. Version-1 relational ev
 
 `fieldMappings[]` has `{domain,container,entity,target,inputs,operation,examples,constant?}`.
 Inputs exactly match ordered attribute source references. Cover every non-id target attribute once.
+For a standalone item in a TTL-enabled container, every example that emits a root `ttl` must produce `-1`
+or an integer from 1 through 2147483647 seconds, even if the source has no expiration requirement.
+An optional mapping may output `{state:"missing"}` to inherit the container default; emitting `null` is not omission.
 Supported bounded operations are `copy`, `tuple` (ordered present values), `constant`,
 `extended-json-string` (canonical BSON wrappers, exact digits), `json-string` (lossless JSON text),
 and `array-envelope` (typed traversal to JSON arrays with `{present:false}`, `{present:true,value}`,
@@ -354,7 +367,7 @@ names, array dimensions, order, missing/null distinctions, and unknown propertie
 subtree before and after conversion. Apply the same native-value policy consistently instead of keeping a raw copy
 and a separately converted projection of the same value.
 
-`identityExamples[]` has `{domain,container,entity,cases:[{item,id}]}`. Cover every standalone entity.
+`identityExamples[]` has `{domain,container,entity,cases:[{item,id,sources?}]}`. Cover every standalone entity.
 The helper actually resolves each supplied item's identity and compares the expected ID.
 
 `behaviorDecisions[]` has `{semantic,action,rationale,implementation,approval?,examples?}`.
@@ -362,8 +375,43 @@ Cover every selected dataset's semantic obligation. Action is `preserve | replac
 Replacement, waiver, or an unresolved native obligation requires `{by,at}` approval (ISO timestamp).
 Required preservation must include a supported bounded executable check:
 `{operation:"partition-batch",input:{partitionKeys:[[...],...],payloadBytes:100},expected:{supported:true}}` or
-`{operation:"ttl-relative",input:{lastModifiedSeconds,ttl,sourceExpiresAtSeconds},
-expected:{expiresAtSeconds,equivalent:true}}`.
+for expiration, a `ttl-relative` example for each affected standalone target:
+
+```json
+{"operation":"ttl-relative","domain":"Sales","container":"orders","entity":"Order",
+ "input":{"backfill":{"exampleIndex":0,"lastModifiedSeconds":100,"sourceExpiresAtSeconds":130},
+          "update":{"exampleIndex":1,"lastModifiedSeconds":120,"sourceExpiresAtSeconds":130}},
+ "expected":{"equivalent":true}}
+```
+
+Each zero-based index selects a verified whole-document output for that entity, or an
+identity case's item for non-document sources. Each referenced non-document identity case supplies
+`sources:{<datasetId>:<source record>}` for every dataset read by its identity, partition-key, and TTL mappings.
+For example, `sources:{"orders":{"_id":1,"tenant":"a","duration":10}}` binds that case's source key, partition, and duration,
+not another mapping example. Field examples and expiration replay resolve lineage the same way: `table`/`column`
+uses the exact source column name, while `dataset`/`field` uses the exact inventory field ID. Neither is an alias
+for the other. The helper reads the inventory's typed field paths, replays the routing and TTL mappings,
+resolves the item ID, and requires the complete route and TTL override or missing property to match the claimed item.
+Replayed TTL and routing values must satisfy their target attribute types and nullability.
+A missing mapped value is allowed only for an optional target attribute; a container default
+does not excuse a missing required `ttl`.
+Missing source records and mismatched outputs are rejected before comparing the backfill and update routes;
+matching an unrelated field-mapping example is not evidence for the selected write. Constant mappings have no source inputs,
+but source-based routing still needs its records even with constant or inherited TTL. Generated UUID identities reuse the
+case's persisted assignment, as in whole-document replay; the helper does not generate IDs.
+Targets without a TTL mapping can still inherit the modeled container default.
+Include projected and consolidated copies identified by source dispositions or field lineage,
+even when their primary dataset differs. Both writes must have the same resolved item ID
+and complete partition key; use **target write times** and source
+deadlines in integer epoch seconds. The update must not precede backfill and must occur
+before the original deadline. Sequential writes may share a timestamp because its precision is one second.
+In the fixed-deadline example above, effective TTL must be 30 then 10 seconds. For a sliding
+30-second source window the second deadline would instead be 150. An unchanged target item
+shape can reuse an example index. The check uses the mapped root `ttl` or modeled container
+default, not a duration asserted by the behavior example. Disabled TTL and non-expiring
+items cannot demonstrate finite expiration. An embedded value cannot expire independently.
+Replace old arithmetic-only examples before claiming preservation.
+
 Partition tuples use JSON scalars or null; represent each missing/undefined component as
 `{state:"missing"}`. This evidence marker is not a document value or an SDK request value.
 Keep every configured component in order; a missing component is not a shorter prefix tuple.

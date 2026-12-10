@@ -90,14 +90,6 @@ function isWithinWorkspace(workspace, filePath) {
     return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative));
 }
 
-function isRealPathWithinWorkspace(workspace, filePath) {
-    try {
-        return isWithinWorkspace(fs.realpathSync(workspace), fs.realpathSync(filePath));
-    } catch {
-        return false;
-    }
-}
-
 function isUtcIsoDateTime(value) {
     if (!nonEmptyString(value) || !Number.isFinite(Date.parse(value))) return false;
     return new Date(value).toISOString() === value;
@@ -122,9 +114,18 @@ function resolveOutputPath(workspace, value, jsonPath, errors, checkCurrentFiles
         addError(errors, jsonPath, 'must not target migration checkpoint artifacts');
         return undefined;
     }
-    if (checkCurrentFiles && fs.existsSync(resolved) && !isRealPathWithinWorkspace(workspace, resolved)) {
-        addError(errors, jsonPath, 'must remain inside the workspace after resolving symlinks');
-        return undefined;
+    if (checkCurrentFiles && fs.existsSync(resolved)) {
+        const realWorkspace = fs.realpathSync(workspace);
+        const realOutput = fs.realpathSync(resolved);
+        const checkpoint = path.join(realWorkspace, '.cosmosdb-migration');
+        if (!isWithinWorkspace(realWorkspace, realOutput)) {
+            addError(errors, jsonPath, 'must remain inside the workspace after resolving symlinks');
+            return undefined;
+        }
+        if (fs.existsSync(checkpoint) && isWithinWorkspace(fs.realpathSync(checkpoint), realOutput)) {
+            addError(errors, jsonPath, 'must not target migration checkpoint artifacts after resolving symlinks');
+            return undefined;
+        }
     }
     return resolved;
 }
@@ -138,14 +139,16 @@ export function contentSha256(content) {
 }
 
 export function validateCodeMigrationPlan(markdown, manifest, options) {
-    return validatePlan(markdown, manifest, options, true);
+    return validatePlan(markdown, manifest, options, options.beforeExecution ? 'before-execution' : 'completion');
 }
 
 export function validateCodeMigrationRecord(markdown, manifest, options) {
-    return validatePlan(markdown, manifest, options, false);
+    return validatePlan(markdown, manifest, options, 'history');
 }
 
-function validatePlan(markdown, manifest, { workspace, project, modelContent, sdkReport, sdkReportContent }, checkCurrentFiles) {
+function validatePlan(markdown, manifest, { workspace, project, modelContent, sdkReport, sdkReportContent }, purpose) {
+    const checkCurrentFiles = purpose !== 'history';
+    const beforeExecution = purpose === 'before-execution';
     const errors = validateMigrationProject(project).map((error) => ({
         path: `$.project${error.path.slice(1)}`,
         message: error.message,
@@ -244,11 +247,12 @@ function validatePlan(markdown, manifest, { workspace, project, modelContent, sd
         errors.push(...sdkValidation.errors.map(error => ({ path: `$.sdkReport${error.path.slice(1)}`, message: error.message })));
     }
     const codeMigration = isObject(project.phases) ? project.phases.codeMigration : undefined;
+    const unfinished = beforeExecution && codeMigration?.status === 'in-progress';
     const expectedPlanPath = path.normalize('.cosmosdb-migration/code-migration-plan.md');
-    if (path.normalize(codeMigration?.planPath ?? '') !== expectedPlanPath) {
+    if ((!unfinished || codeMigration.planPath !== undefined) && path.normalize(codeMigration?.planPath ?? '') !== expectedPlanPath) {
         addError(errors, '$.project.phases.codeMigration.planPath', `must equal ${expectedPlanPath}`);
     }
-    if (!isUtcIsoDateTime(codeMigration?.completedAt)) {
+    if ((!unfinished || codeMigration.completedAt !== undefined) && !isUtcIsoDateTime(codeMigration?.completedAt)) {
         addError(errors, '$.project.phases.codeMigration.completedAt', 'must be an ISO 8601 UTC timestamp');
     }
 
@@ -276,6 +280,7 @@ function validatePlan(markdown, manifest, { workspace, project, modelContent, sd
 
     const validation = Array.isArray(manifest.validation) ? manifest.validation : [];
     const accountedChecks = new Set();
+    const resumingMigration = unfinished && manifest.mode === 'migrate';
     for (const [index, result] of validation.entries()) {
         const resultPath = `$.manifest.validation[${index}]`;
         const errorCount = errors.length;
@@ -290,10 +295,13 @@ function validatePlan(markdown, manifest, { workspace, project, modelContent, sd
         if (!nonEmptyString(result.coverage)) {
             addError(errors, `${resultPath}.coverage`, 'must describe the validation scope and coverage');
         }
-        if (result.status === 'passed') {
+        if (result.status === 'passed' || (resumingMigration && result.status === 'failed')) {
             if (!nonEmptyString(result.command)) addError(errors, `${resultPath}.command`, 'must be a non-empty string');
-            if (result.exitCode !== 0) addError(errors, `${resultPath}.exitCode`, 'must equal 0 when status is passed');
-            if (result.reason !== undefined) addError(errors, `${resultPath}.reason`, 'must be omitted when status is passed');
+            if (result.status === 'passed' && result.exitCode !== 0) addError(errors, `${resultPath}.exitCode`, 'must equal 0 when status is passed');
+            if (result.status === 'failed' && (!Number.isSafeInteger(result.exitCode) || result.exitCode === 0)) {
+                addError(errors, `${resultPath}.exitCode`, 'must be a nonzero integer when status is failed');
+            }
+            if (result.reason !== undefined) addError(errors, `${resultPath}.reason`, `must be omitted when status is ${result.status}`);
         } else if (result.status === 'not-applicable') {
             if (result.command !== undefined) addError(errors, `${resultPath}.command`, 'must be omitted when no check applies');
             if (!nonEmptyString(result.reason)) {
@@ -303,35 +311,46 @@ function validatePlan(markdown, manifest, { workspace, project, modelContent, sd
                 addError(errors, `${resultPath}.exitCode`, 'must be omitted when status is not-applicable');
             }
         } else {
-            addError(errors, `${resultPath}.status`, 'must be passed or not-applicable');
+            addError(errors, `${resultPath}.status`, resumingMigration ? 'must be passed, failed or not-applicable' : 'must be passed or not-applicable');
         }
-        if (errors.length === errorCount) {
+        if (errors.length === errorCount && result.status !== 'failed') {
             for (const check of result.checks) accountedChecks.add(check);
         }
     }
 
+    if (checkCurrentFiles && (beforeExecution || manifest.mode === 'migrate') && sdkValidation?.codeMigrationAllowed !== true) {
+        addError(errors, '$.sdkReport.codeMigrationAllowed', 'validated language results must permit migration');
+    }
     if (manifest.mode === 'plan') {
         if (outputFiles.length > 0) addError(errors, '$.manifest.outputFiles', 'must be empty in plan mode');
     } else if (manifest.mode === 'migrate') {
-        if (checkCurrentFiles && sdkValidation?.codeMigrationAllowed !== true) {
-            addError(errors, '$.sdkReport.codeMigrationAllowed', 'validated language results must permit migration');
-        }
         if (manifest.blockingSteps?.length > 0) {
             addError(errors, '$.manifest.blockingSteps', 'must be empty in migrate mode');
         }
-        for (const check of ['build', 'behavior']) {
-            if (!accountedChecks.has(check)) {
-                addError(errors, '$.manifest.validation', `must account for ${check} checks with coverage and a passing result or a reason they do not apply`);
+        if (!unfinished) {
+            for (const check of ['build', 'behavior']) {
+                if (!accountedChecks.has(check)) {
+                    addError(errors, '$.manifest.validation', `must account for ${check} checks with coverage and a passing result or a reason they do not apply`);
+                }
             }
         }
-        const checkpointPathList = (codeMigration?.outputPaths ?? []).map((value) =>
-            path.normalize(value),
-        );
-        const checkpointPaths = new Set(checkpointPathList);
-        if (checkpointPaths.size !== checkpointPathList.length) {
+    }
+
+    if (manifest.mode === 'migrate' || unfinished) {
+        const outputPaths = codeMigration?.outputPaths ?? [];
+        const checkpointPaths = new Set(outputPaths.map(value => path.normalize(value)));
+        if (checkpointPaths.size !== outputPaths.length) {
             addError(errors, '$.project.phases.codeMigration.outputPaths', 'must not contain duplicate paths');
         }
-        if (checkpointPaths.size !== seenPaths.size || [...checkpointPaths].some((value) => !seenPaths.has(value))) {
+        if (unfinished) {
+            for (const [index, value] of outputPaths.entries()) {
+                const label = `$.project.phases.codeMigration.outputPaths[${index}]`;
+                const resolved = resolveOutputPath(workspace, value, label, errors, true);
+                if (resolved && !fs.statSync(resolved, { throwIfNoEntry: false })?.isFile()) {
+                    addError(errors, label, 'does not identify an existing file');
+                }
+            }
+        } else if (checkpointPaths.size !== seenPaths.size || [...checkpointPaths].some((value) => !seenPaths.has(value))) {
             addError(errors, '$.manifest.outputFiles', 'must match project codeMigration.outputPaths');
         }
     }
@@ -340,7 +359,7 @@ function validatePlan(markdown, manifest, { workspace, project, modelContent, sd
 
 export function runCli(argv) {
         if (showHelp(argv, `
-Usage: node validate-code-migration-plan.mjs --project <project.json> --sdk-report <manifest.json> --manifest <manifest.json> <summary.md> [--workspace <path>]
+Usage: node validate-code-migration-plan.mjs --project <project.json> --sdk-report <manifest.json> --manifest <manifest.json> <summary.md> [--workspace <path>] [--before-execution]
 
 Read-only validation of the code-migration plan and evidence; never edits application code.
 Paths resolve from the current working directory, not from --workspace.
@@ -349,9 +368,11 @@ Paths resolve from the current working directory, not from --workspace.
     --project <path>    Required migration project.json.
     --sdk-report <path> Required discovery manifest containing SDK compatibility evidence.
     --manifest <path>   Required code-migration manifest.
+    --before-execution Check current inputs and SDK eligibility without requiring completion of an in-progress iteration.
     <summary.md>       Required plan Markdown, positional (not --summary).
 
 Outputs JSON {valid, errors}. Exit: 0 when valid; 1 for invalid or missing evidence/arguments.
+On a valid resume, outstandingChecks lists manifest paths to failed checks requiring correction and rerun, if any.
 Checks declared coverage and result consistency, not command names, execution, or test quality.
 `)) return 0;
     try {
@@ -360,17 +381,19 @@ Checks declared coverage and result consistency, not command names, execution, o
         let sdkReportPath;
         let manifestPath;
         let planPath;
+        let beforeExecution = false;
         for (let index = 0; index < argv.length; index++) {
             if (argv[index] === '--workspace') workspace = path.resolve(requireOptionValue(argv, index++));
             else if (argv[index] === '--project') projectPath = path.resolve(requireOptionValue(argv, index++));
             else if (argv[index] === '--sdk-report') sdkReportPath = path.resolve(requireOptionValue(argv, index++));
             else if (argv[index] === '--manifest') manifestPath = path.resolve(requireOptionValue(argv, index++));
+            else if (argv[index] === '--before-execution') beforeExecution = true;
             else if (!planPath) planPath = path.resolve(argv[index]);
             else throw new Error(`Unexpected argument: ${argv[index]}`);
         }
         if (!projectPath || !sdkReportPath || !manifestPath || !planPath) {
             process.stderr.write(
-                'Usage: validate-code-migration-plan.mjs [--workspace <path>] --project <project.json> --sdk-report <manifest.json> --manifest <manifest.json> <summary.md>\n',
+                'Usage: validate-code-migration-plan.mjs [--workspace <path>] [--before-execution] --project <project.json> --sdk-report <manifest.json> --manifest <manifest.json> <summary.md>\n',
             );
             return 1;
         }
@@ -381,14 +404,19 @@ Checks declared coverage and result consistency, not command names, execution, o
         const manifest = parseJson(fs.readFileSync(manifestPath, 'utf8'));
         const markdown = fs.readFileSync(planPath, 'utf8');
         const errors = validateCodeMigrationPlan(markdown, manifest, {
+            beforeExecution,
             workspace,
             project,
             modelContent,
             sdkReport,
             sdkReportContent,
         });
-        process.stdout.write(`${JSON.stringify({ valid: errors.length === 0, errors }, null, 2)}\n`);
-        return errors.length === 0 ? 0 : 1;
+        const valid = errors.length === 0;
+        const outstandingChecks = beforeExecution && valid
+            ? manifest.validation.flatMap((result, index) => result.status === 'failed' ? [`$.manifest.validation[${index}]`] : [])
+            : [];
+        process.stdout.write(`${JSON.stringify({ valid, errors, ...(outstandingChecks.length ? { outstandingChecks } : {}) }, null, 2)}\n`);
+        return valid ? 0 : 1;
     } catch (error) {
         process.stderr.write(`${error.message}\n`);
         return 1;

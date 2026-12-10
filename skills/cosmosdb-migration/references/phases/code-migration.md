@@ -79,8 +79,8 @@ Production handoff items do not gate code completion or establish production rea
 ## Inputs
 
 - Canonical `phases/3-schema-conversion/model.json`.
-- Typed source identities, field mappings, executable examples, and approved behavior decisions from the
-  [source contract](../contracts/source-inventory.md). Carry native type conversion, missing/null,
+- Typed source identities from the [source inventory](../contracts/source-inventory.md); field mappings, executable
+  examples, and approved behavior decisions from [target mapping](../contracts/target-mapping.md). Carry native type conversion, missing/null,
   arrays, source routing, concurrency, and transaction obligations into implementation tasks.
   Do not implement invented foreign keys or assume source database operators map directly to NoSQL.
 - Root `schema-conversion` summary and manifest, plus each converted domain's
@@ -456,8 +456,8 @@ Record the unique model-selected rule paths and unresolved concerns under `bestP
 rule path must also appear in `Applied Rules`. `unresolvedConcerns` records advisory
 design, tuning, or operational follow-ups and may remain non-empty in plan or migrate
 mode. Explain their impact and follow-up in the summary; they do not veto completion.
-Concrete correctness failures belong in `blockingSteps` and failed validation results,
-not solely in advisory notes. Required execution checks, SDK compatibility, and output
+Record failed checks in `validation`, not solely in advisory notes. Reserve `blockingSteps` for unresolved prerequisites.
+A failed check blocks completion, not authorized work to fix it. Required execution checks, SDK compatibility, and output
 evidence still determine acceptance. Use exactly
 `.cosmosdb-migration/code-migration-plan.md` for `planPath`. Persist a UTC ISO 8601
 `completedAt`. Output paths must remain in the workspace after symlink resolution.
@@ -525,10 +525,16 @@ coverage text and category labels are not proof of adequate validation; the host
 truthful execution and substantive coverage review. This distinction also applies to
 non-applicability reasons. No additional evidence sidecar is required.
 
-Validate the current iteration before recording completion:
+### Current-iteration check
+
+Before declaring a saved plan executable, applying it, or resuming it, run the read-only check below.
+It compares `modelSha256` and `sdkReportSha256` with the current canonical model and Discovery SDK report.
+A mismatch blocks **this plan as written**, even if the SDK is supported and the planning handoff is ready.
+Identify the changed input and recommend reviewing and revising the affected tasks before revalidation;
+do not refresh hashes merely to pass or invalidate the historical record.
 
 ```bash
-node <skill-root>/scripts/validate-code-migration-plan.mjs \
+node <skill-root>/scripts/validate-code-migration-plan.mjs --before-execution \
    --workspace <workspace> \
    --project <workspace>/.cosmosdb-migration/project.json \
    --sdk-report <workspace>/.cosmosdb-migration/phases/1-discovery/discovery-manifest.json \
@@ -536,7 +542,15 @@ node <skill-root>/scripts/validate-code-migration-plan.mjs \
    <workspace>/.cosmosdb-migration/code-migration-plan.md
 ```
 
-The host executes repository checks and records truthful results. This command validates
+This checks SDK eligibility and the evidence already recorded; an `in-progress` iteration need not have
+final output lists, build/behavior results, or a completion timestamp. Inspect the diff and apply the
+[readiness gates](#readiness-gates) to the remaining tasks; a passing check does not clear a task's blockers.
+On a migrate resume, `outstandingChecks` points to failed commands (`status: "failed"`, nonzero integer `exitCode`,
+otherwise the same fields as a passing command). Report these as work to fix and rerun, never as passing coverage.
+Corrective work still needs authorization. Do not remove failures merely to pass completion; record the actual rerun results.
+
+Before recording completion, rerun **without `--before-execution`**. The host executes repository checks and
+records truthful results. The completion check validates
 current model/SDK hashes, current output files and optional hashes, safe paths, and
 recorded coverage and test results. It cannot prove that arbitrary commands ran or
 that declared coverage is adequate. Never place

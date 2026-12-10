@@ -198,7 +198,8 @@ test('defines local advisory memory with automatic capture and explicit model pr
     assert.match(memory, /Use ordinary file tools, not a host-specific memory tool/u);
     assert.match(memory, /automatically retain important research findings/u);
     assert.match(memory, /Read before writing/u);
-    assert.match(memory, /do not write memory during read-only or validation-only tasks unless the user also requests it/u);
+    assert.match(skill, /Validation-only means no writes, even if asked to remember something in the same request/u);
+    assert.match(memory, /validate without writing, say it was not saved, and offer a separate\s+memory-only request/u);
     assert.match(memory, /Memory does not override supplied DDL, current user requirements/u);
     assert.match(memory, /memory-models\/<name>\.json/u);
     assert.match(memory, /do not regenerate it or reconstruct it from recollection/u);
@@ -275,7 +276,8 @@ test('permits advisory code-migration concerns without relaxing execution checks
     const codeMigration = fs.readFileSync(path.join(skillRoot, 'references/phases/code-migration.md'), 'utf8');
     assert.match(codeMigration, /may remain non-empty in plan or migrate\s+mode/u);
     assert.match(codeMigration, /they do not veto completion/u);
-    assert.match(codeMigration, /Concrete correctness failures belong in `blockingSteps` and failed validation results/u);
+    assert.match(codeMigration, /Record failed checks in `validation`, not solely in advisory notes/u);
+    assert.match(codeMigration, /Reserve `blockingSteps` for unresolved prerequisites/u);
     assert.match(codeMigration, /Required execution checks, SDK compatibility, and output\s+evidence still determine acceptance/u);
 });
 

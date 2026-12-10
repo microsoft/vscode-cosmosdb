@@ -1,35 +1,16 @@
 # Migration Preflight (`preflight`)
 
-`preflight` prepares four inputs before source discovery: application details, typed source inventory,
-volumetrics, and access patterns. It reuses the existing
-discovery fields and folders; it does not add a `preflight` directory.
-
-Run the steps in numbered order: application details, schema acquisition, volumetrics,
-then access patterns. Discovery can invoke this preparation itself; completed preflight
-is not a prerequisite for launching Discovery. Review existing inputs at each step,
-preserve valid supplied values, and fill or repair missing or invalid generated evidence.
-
-When `preflight-step` is supplied, execute only the named input step and preserve the
-other input artifacts unchanged. Always reconcile `preflight-summary.md` and `preflight-manifest.json`
-against the current contract: remove superseded warnings, decisions, and readiness
-claims that are no longer true. Then run the final consistency checks that can be
-evaluated from current artifacts and report whether the complete readiness gate
-passes. Do not mark `preflight` complete unless every gate already passes.
-
-SDK compatibility is not a preflight step or readiness condition. It belongs to
-`discovery`. Never evaluate it during preflight, report it as missing or unevaluated,
-or use it to keep `preflightStatus` in progress. A preflight summary from an older
-contract may contain such claims; remove them whenever the summary is updated.
+Prepare four inputs in numbered order using existing discovery fields/folders, not a new `preflight` directory.
+Discovery may launch this preparation. Preserve valid supplied values; fill or repair missing/invalid generated evidence.
+For `preflight-step`, read Enumerate Inputs First, Expected Output Artifacts, the named step and Final Consistency Gate.
+Change only that step's inputs; reconcile `preflight-summary.md` and `preflight-manifest.json`, removing obsolete
+warnings, decisions and readiness claims. Run all currently evaluable checks; mark complete only if every gate passes.
+SDK compatibility belongs to Discovery: never evaluate it or report it missing/unevaluated here; remove such claims on update.
 
 ## Enumerate Inputs First
 
-Before preparing or regenerating any input, enumerate all source evidence and workload inputs:
-
-```bash
-node <skill-root>/scripts/inspect-migration-state.mjs --workspace <workspace> --inputs source-evidence
-node <skill-root>/scripts/inspect-migration-state.mjs --workspace <workspace> --inputs volumetrics
-node <skill-root>/scripts/inspect-migration-state.mjs --workspace <workspace> --inputs access-patterns
-```
+Before preparing or regenerating any input, run `node <skill-root>/scripts/inspect-migration-state.mjs --workspace <workspace>`
+once each with `--inputs source-evidence`, `--inputs volumetrics` and `--inputs access-patterns`.
 
 Follow `nextOffset` with `--offset` until every page has been read. The returned paths,
 byte counts, and hashes describe selected raw inputs; generated templates are excluded.
@@ -119,7 +100,8 @@ valid. This classification step does not require Cosmos DB design guidance.
 
 ## 2. Schema Acquisition
 
-Follow the [source inventory contract](../contracts/source-inventory.md) for all sources.
+Follow [storage, authority and compatibility](../contracts/source-inventory.md#storage-authority-and-compatibility)
+and the [exact inventory shape](../contracts/source-inventory.md#exact-inventory-shape) for all sources.
 Acquire version-2 inventory directly from selected declarations, metadata, code, documentation,
 and bounded samples. Do not require a bundled guide or source connector.
 Only for selected SQL/DDL, follow [DDL interpretation](../workflow/ddl-interpretation.md) to choose SQLGlot or
@@ -246,7 +228,8 @@ absent.
 
 When already populated, review before editing:
 
-- Verify unique deterministic read/write IDs and table names against DDL.
+- Verify unique deterministic read/write IDs. Resolve datasets against the validated source inventory;
+  cross-check table names against selected DDL when applicable.
 - Check operation classification, filter fields, single/batch semantics,
   frequency, latency, and source links.
 - Preserve valid engineer-entered patterns and report material conflicts with

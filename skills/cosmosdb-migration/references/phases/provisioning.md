@@ -394,17 +394,18 @@ or manifest fields. Record the deployment outcome and any retry in the existing 
 - Generate 3-5 distinct sample documents per standalone entity type in every
    modeled container, not 3-5 per container in total. Include every standalone
    `docType`; never duplicate item keys just to meet the count.
-- Include every mapped attribute with the exact canonical name, JSON type, and
+- Include every required mapped attribute. Use exact canonical field names, JSON types, and the modeled
    entity `docType` value. Use varied, plausible synthetic values, including
    representative dates, amounts, and relationship cardinalities. Distribute
    unrelated aggregates across realistic partition-key values while keeping
    documents belonging to one transactional aggregate in the same full key tuple.
 - Follow the [target attribute type contract](./schema-conversion.md#target-attribute-types)
    for standalone and embedded fields. Unsupported target labels fail model validation;
-   sample values are never coerced. Null is accepted only for an explicit `null` type,
-   and missing mapped fields still fail. A string representation of a precise decimal
-   or large integer must remain a string with its exact digits. Identity and partition-key
-   requirements remain unchanged; explicit null support does not relax them.
+   sample values are never coerced. Only `optional:true` permits omission. A present null must match `type:"null"`
+   or be allowed by `nullable:true`. For example, an optional, non-nullable string may be absent but not null;
+   a required, nullable string must be present. Identity inputs remain required and non-null. For partition keys,
+   preserve permitted missing and null as distinct components of the ordered routing tuple; never substitute one for the other.
+   Keep exact digits in a string representation of a precise decimal or large integer.
    JSON-encoded values are not placeholders merely because they contain braces;
    reject actual placeholders within their decoded values without changing the stored strings.
    Inspect JSON strings and arrays even when escape sequences hide placeholder text in their stored representation.

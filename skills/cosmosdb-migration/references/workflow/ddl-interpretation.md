@@ -93,7 +93,7 @@ consent and fallback rules; inference does not require a separate SQLGlot opt-in
   review pass against the original evidence and disclose that no fresh-context review completed.
 
 The root agent evaluates findings, makes evidence-supported corrections under the
-[preservation rules](../phases/preflight.md#inferred-ddl-branch), and rechecks affected constructs.
+[preservation rules](../phases/preflight.md#code-metadata-and-other-evidence-branch), and rechecks affected constructs.
 Only the root agent writes DDL, inventories, and checkpoints; reviewer disagreement alone is not
 a correctness failure. Record the check performed, review coverage, unresolved findings, and any
 delegation fallback reason in the existing preflight summary. Keep `sqlglot-assisted` or

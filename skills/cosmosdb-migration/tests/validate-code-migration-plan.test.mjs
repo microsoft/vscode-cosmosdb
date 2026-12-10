@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { buildCompatibilityReport } from '../scripts/check-sdk-compatibility.mjs';
 import { readSdkCompatibility } from '../scripts/phase-summary.mjs';
 import {
@@ -151,6 +153,113 @@ test('hashes only the pretty-printed SDK compatibility object including its newl
         }
     } finally {
         fs.rmSync(workspace, { recursive: true, force: true });
+    }
+});
+
+test('pre-execution can resume an unfinished iteration without accepting it as complete', t => {
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'code-resume-'));
+    t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+    const root = path.join(workspace, '.cosmosdb-migration');
+    const model = path.join(root, 'phases/3-schema-conversion/model.json');
+    const script = fileURLToPath(new URL('../scripts/validate-code-migration-plan.mjs', import.meta.url));
+    const migrationProject = project('start');
+    const record = manifest('migrate', { outputFiles: [{ path: 'orders.ts' }] });
+    migrationProject.phases.codeMigration = { status: 'in-progress' };
+    fs.mkdirSync(path.dirname(model), { recursive: true });
+    fs.writeFileSync(model, MODEL_CONTENT);
+    fs.writeFileSync(path.join(workspace, 'orders.ts'), 'export {};\n');
+    fs.writeFileSync(path.join(root, 'project.json'), JSON.stringify(migrationProject));
+    fs.writeFileSync(path.join(root, 'discovery.json'), JSON.stringify({ version: 1, blockingIssues: [], sdkCompatibility: SDK_REPORT }));
+    fs.writeFileSync(path.join(root, 'code-migration-manifest.json'), JSON.stringify(record));
+    fs.writeFileSync(path.join(root, 'code-migration-plan.md'), markdown(record));
+
+    function check(...flags) {
+        const run = spawnSync(process.execPath, [script, '--workspace', workspace, '--project', 'project.json',
+            '--sdk-report', 'discovery.json', '--manifest', 'code-migration-manifest.json', 'code-migration-plan.md', ...flags],
+        { cwd: root, encoding: 'utf8' });
+        assert.equal(run.stderr, '');
+        const report = JSON.parse(run.stdout);
+        assert.equal(run.status, report.valid ? 0 : 1, run.stderr);
+        return report;
+    }
+
+    assert.deepEqual(check('--before-execution'), { valid: true, errors: [] });
+    record.validation.push(passedCheck('./build', { checks: ['build'] }),
+        passedCheck('./test-orders', { checks: ['behavior'], status: 'failed', exitCode: 1 }));
+    fs.writeFileSync(path.join(root, 'code-migration-manifest.json'), JSON.stringify(record));
+    assert.deepEqual(check('--before-execution'), { valid: true, errors: [], outstandingChecks: ['$.manifest.validation[1]'] });
+    const completionErrors = check().errors.map(error => error.path);
+    assert(completionErrors.includes('$.manifest.validation[1].status'));
+    for (const field of ['$.project.phases.codeMigration.completedAt', '$.manifest.outputFiles', '$.manifest.validation']) {
+        assert(completionErrors.includes(field));
+    }
+    fs.writeFileSync(model, `${MODEL_CONTENT}\n`);
+    assert.deepEqual(check('--before-execution').errors.map(error => error.path), ['$.manifest.modelSha256']);
+});
+
+test('only an in-progress migration can resume after a well-formed failed command', () => {
+    const record = manifest('migrate');
+    const migrationProject = project('start');
+    const context = { ...options(process.cwd(), migrationProject), beforeExecution: true };
+    const failed = passedCheck('./test-orders', { status: 'failed', exitCode: 2 });
+    const check = () => validateCodeMigrationPlan(markdown(record), record, context);
+
+    record.validation = [failed];
+    assert(check().some(error => error.path === '$.manifest.validation[0].status'));
+    migrationProject.phases.codeMigration.status = 'in-progress';
+    assert.deepEqual(check(), []);
+    assert(validateCodeMigrationRecord(markdown(record), record, context).some(error => error.path === '$.manifest.validation[0].status'));
+    record.mode = 'plan';
+    assert(check().some(error => error.path === '$.manifest.validation[0].status'));
+    record.mode = 'migrate';
+    record.blockingSteps = ['SDK-001: Obtain test-environment approval.'];
+    assert(check().some(error => error.path === '$.manifest.blockingSteps'));
+    record.blockingSteps = [];
+    for (const [field, value] of [['command', ''], ['exitCode', 0], ['exitCode', undefined], ['exitCode', '1'],
+        ['exitCode', 1.5], ['checks', []], ['coverage', ''], ['reason', 'not applicable']]) {
+        record.validation = [{ ...failed, [field]: value }];
+        assert.deepEqual(check().map(error => error.path), [`$.manifest.validation[0].${field}`]);
+    }
+});
+
+test('pre-execution still rejects invalid SDK evidence, unsupported languages and recorded migration blockers', () => {
+    const migrationProject = project('start');
+    migrationProject.phases.codeMigration.status = 'in-progress';
+    const record = manifest('migrate', { blockingSteps: ['SDK-001: Choose a supported boundary.'] });
+    const context = { ...options(process.cwd(), migrationProject), beforeExecution: true };
+    assert.deepEqual(validateCodeMigrationPlan(markdown(record), record, context).map(error => error.path), ['$.manifest.blockingSteps']);
+
+    const report = buildCompatibilityReport(['Perl']);
+    const content = `${JSON.stringify(report, null, 2)}\n`;
+    const savedPlan = manifest('plan', { sdkReportSha256: contentSha256(content) });
+    const perlContext = { ...options(process.cwd(), migrationProject, report, content), beforeExecution: true };
+    assert(validateCodeMigrationPlan(markdown(savedPlan), savedPlan, perlContext).some(error => error.path.startsWith('$.sdkReport.results')));
+    migrationProject.phases.discovery.applicationAnalysis.language = 'Perl';
+    assert.deepEqual(validateCodeMigrationPlan(markdown(savedPlan), savedPlan, perlContext).map(error => error.path), ['$.sdkReport.codeMigrationAllowed']);
+});
+
+test('pre-execution accepts a partial checkpoint output list but checks the files it claims', t => {
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'code-resume-outputs-'));
+    t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(workspace, 'orders.ts'), 'export {};\n');
+    const migrationProject = project('start');
+    const phase = migrationProject.phases.codeMigration;
+    const context = { ...options(workspace, migrationProject), beforeExecution: true };
+    const record = manifest('migrate');
+    phase.status = 'in-progress';
+    const check = () => validateCodeMigrationPlan(markdown(record), record, context);
+
+    phase.outputPaths = ['orders.ts'];
+    assert.deepEqual(check(), []);
+    phase.outputPaths.push('./orders.ts');
+    assert.deepEqual(check().map(error => error.message), ['must not contain duplicate paths']);
+    for (const [output, message] of [
+        ['../orders.ts', 'must remain inside the workspace'],
+        ['.cosmosdb-migration/project.json', 'must not target migration checkpoint artifacts'],
+        ['missing.ts', 'does not identify an existing file'],
+    ]) {
+        phase.outputPaths = [output];
+        assert.deepEqual(check(), [{ path: '$.project.phases.codeMigration.outputPaths[0]', message }]);
     }
 });
 
@@ -580,6 +689,19 @@ test('rejects output symlinks that escape the workspace', (context) => {
             options(workspace, project('start', [relativePath])),
         );
         assert(errors.some((error) => error.message.includes('after resolving symlinks')));
+        const checkpoint = path.join(workspace, '.cosmosdb-migration');
+        fs.mkdirSync(checkpoint);
+        const evidence = path.join(checkpoint, 'report.txt');
+        fs.renameSync(outsidePath, evidence);
+        fs.unlinkSync(symlinkPath);
+        fs.symlinkSync(evidence, symlinkPath);
+        const current = options(workspace, project('start', [relativePath]));
+        current.project.phases.codeMigration.status = 'in-progress';
+        for (const beforeExecution of [false, true]) {
+            const result = validateCodeMigrationPlan(markdown(migrateManifest), migrateManifest, { ...current, beforeExecution });
+            assert(result.some(error => error.message.includes('checkpoint artifacts after resolving symlinks')));
+        }
+        assert.deepEqual(validateCodeMigrationRecord(markdown(migrateManifest), migrateManifest, current), []);
     } finally {
         fs.rmSync(root, { recursive: true });
     }

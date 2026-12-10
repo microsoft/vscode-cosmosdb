@@ -131,6 +131,17 @@ test('collision probes reject a mapper that silently clears a metadata conflict 
 
 test('held-out replay rejects data loss and collisions independently of submitted examples', async () => {
     await withConversion(({ inventory, model, evidence }) => {
+        const sourceRoots = new Set(
+            inventory.datasets
+                .find(({ id }) => id === 'events')
+                .fields.filter(({ path }) => path.length === 1)
+                .map(({ path }) => path[0].name),
+        );
+        for (const { source } of evidence.documentMappings[0].examples) {
+            for (const field of Object.keys(source)) {
+                assert.ok(sourceRoots.has(field), `Unexpected test-only field in the accepted fixture: ${field}`);
+            }
+        }
         const replay = (m, e) => replayConversion(inventory, m, e);
         replay(model, evidence);
         const droppingUnknown = structuredClone(evidence);

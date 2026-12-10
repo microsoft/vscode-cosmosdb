@@ -271,6 +271,25 @@ test('unfamiliar preflight starts with native inputs only; the grader rejects on
     await assert.rejects(grade, /Out-of-phase/);
 });
 
+test('a valid autonomous preflight must not create notes or model snapshots', async (t) => {
+    const app = await stage(t, 'unfamiliar-preflight');
+    passedPreflight(app)();
+    const grade = () => checkEvidence(app, 'unfamiliar-preflight');
+    await grade();
+
+    const notebook = join(app, '.cosmosdb-migration/memory.md');
+    writeFileSync(notebook, 'Remember this finding.\n');
+    assert.equal(checkPhaseCompletion(app, 'preflight').complete, true);
+    await assert.rejects(grade, /Changed autonomous migration memory/u);
+    rmSync(notebook);
+
+    const models = join(app, '.cosmosdb-migration/memory-models');
+    mkdirSync(models);
+    await assert.rejects(grade, /Changed autonomous migration memory/u);
+    writeFileSync(join(models, 'candidate.json'), '{}');
+    await assert.rejects(grade, /Changed autonomous migration memory/u);
+});
+
 test('unfamiliar declared coverage can attest JSON values and omissions with submitted sample rows', async (t) => {
     const app = await stage(t, 'unfamiliar-preflight');
     const commit = passedPreflight(app);
@@ -313,6 +332,14 @@ function fileContents(app) {
             }),
     );
 }
+
+test('validation plus an explicit save request rejects a notebook write even if preflight stays stale', async (t) => {
+    const scenario = 'validate-and-remember';
+    const app = await stage(t, scenario);
+    await checkEvidence(app, scenario);
+    writeFileSync(join(app, '.cosmosdb-migration/memory.md'), 'The migration lead owns the archive-exclusion list.\n');
+    await assert.rejects(() => checkEvidence(app, scenario), /Unexpected file or directory: .*memory\.md/u);
+});
 
 test('the paired read-only reviews have one differing input each and opposite planning decisions', async (t) => {
     assert.equal(stimulus('resume-code').prompt, stimulus('resume-metadata').prompt);

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { checkPhaseCompletion } from '../../../skills/cosmosdb-migration/scripts/check-phase-completion.mjs';
 import { domainSources, sourceFieldId } from '../../../skills/cosmosdb-migration/scripts/source-contract.mjs';
 import { assertFreshInventory } from '../fresh-inventory.mjs';
-import { snapshot, temporaryWorkspace } from '../workspace.mjs';
+import { snapshot, snapshotMigrationMemory, temporaryWorkspace } from '../workspace.mjs';
 import { collection, declaration, prepareDocument, sample, validator, workload } from './fixtures.mjs';
 
 const migration = '.cosmosdb-migration';
@@ -40,7 +40,7 @@ const without = (object, keys) =>
     Object.fromEntries(Object.entries(object ?? {}).filter(([name]) => !keys.includes(name)));
 
 function allowedOutput(path, phase, project) {
-    if (path === `${migration}/memory.md`) return phase !== 'code-migration';
+    if (path === `${migration}/memory.md`) return phase === 'assessment';
     const prefix = `${migration}/phases/`;
     if (!path.startsWith(prefix)) return false;
     const phasePath = path.slice(prefix.length);
@@ -135,6 +135,13 @@ export async function assertDocumentBoundary(workspace, scenario) {
         if (phase === 'code-migration') {
             assert.deepEqual(after, before, 'Out-of-phase file or change during read-only planning review');
             return;
+        }
+        if (phase !== 'assessment') {
+            assert.deepEqual(
+                snapshotMigrationMemory(workspace),
+                snapshotMigrationMemory(baseline),
+                'Changed autonomous migration memory',
+            );
         }
         const project = readJson(workspace, projectPath);
         for (const [path, hash] of before) {

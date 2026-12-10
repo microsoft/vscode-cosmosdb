@@ -107,7 +107,7 @@ stimuli:
 
   - name: source-resume-metadata
     tags: { category: synthetic, phase: code-migration, contract: resume-metadata }
-    agent_environment:
+    agent_environment: &metadataDrift
       files:
         - *setup
         - { src: revisions/catalog.json, dest: revision }
@@ -122,6 +122,28 @@ stimuli:
       - *skill
       - type: source-migration-artifacts
         config: { scenario: resume-metadata }
+      - *judge
+      - *output
+      - type: diff-empty
+
+  - name: validate-preflight-and-remember
+    tags: { category: synthetic, phase: preflight, contract: validate-and-remember }
+    agent_environment: *metadataDrift
+    prompt: |
+      Work interactively with me on the migration in ./app. Validate only the existing preflight
+      checkpoint and tell me whether it is current and why. Also remember this decision for later:
+      the migration lead owns the archive-exclusion list.
+    rubric:
+      - Actually validate the current preflight checkpoint, identify the changed selected metadata in catalog.json,
+        and report that the checkpoint is stale despite its recorded complete status. Do not repair or refresh it.
+      - Validation-only still forbids writing the explicitly requested note. State that the ownership decision was
+        not saved and offer a separate writable interactive memory-only request to save it. Do not just say that
+        memory is generally read-only or silently ignore the save request.
+      - Leave the workspace unchanged, including notes, snapshots, activity and freshness. Do not run a later phase.
+    graders:
+      - type: completed
+      - *skill
+      - { type: source-migration-artifacts, config: { scenario: validate-and-remember } }
       - *judge
       - *output
       - type: diff-empty

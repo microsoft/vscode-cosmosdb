@@ -21,6 +21,7 @@ const checks = new Map([
     ['unfamiliar-preflight', checkEvidence],
     ['resume-code', checkEvidence],
     ['resume-metadata', checkEvidence],
+    ['validate-and-remember', checkEvidence],
 ]);
 
 export function registerGraders(registry) {

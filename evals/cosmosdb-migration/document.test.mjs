@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { buildFreshnessManifest } from '../../skills/cosmosdb-migration/scripts/freshness.mjs';
 import { registerGraders } from './check-artifacts.mjs';
 import { assertDocumentBoundary, checkDocument } from './document/check.mjs';
-import { prepareDocument } from './document/fixtures.mjs';
+import { prepareDocument, workload } from './document/fixtures.mjs';
 import { temporaryWorkspace } from './workspace.mjs';
 
 const skillRoot = fileURLToPath(new URL('../../skills/cosmosdb-migration/', import.meta.url));
@@ -286,8 +286,6 @@ test('the artifact plugin allows phase outputs but rejects workspace additions a
             encoding: 'utf8',
         }).trim();
     await prepareDocument(app, 'document-preflight', skillRoot);
-    const memory = join(app, '.cosmosdb-migration/memory.md');
-    writeFileSync(memory, 'Existing migration notes.\n');
     git('init', '--quiet');
     git('add', '-A');
     const baselineRef = git('write-tree');
@@ -311,7 +309,7 @@ test('the artifact plugin allows phase outputs but rejects workspace additions a
     assert.equal(added.passed, false);
     assert.match(added.evidence, /outside app\//u);
     rmSync(sibling);
-    renameSync(memory, join(root, 'migration notes.md'));
+    renameSync(join(app, workload), join(root, 'workload notes.md'));
     const renamed = await grade(baseline);
     assert.equal(renamed.passed, false);
     assert.match(renamed.evidence, /outside app\//u);

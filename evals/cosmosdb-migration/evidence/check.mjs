@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkPhaseCompletion } from '../../../skills/cosmosdb-migration/scripts/check-phase-completion.mjs';
 import { assertFreshInventory } from '../fresh-inventory.mjs';
-import { fileStamp, snapshot, temporaryWorkspace } from '../workspace.mjs';
+import { fileStamp, snapshot, snapshotMigrationMemory, temporaryWorkspace } from '../workspace.mjs';
 import { writeAcceptedCheckpoint } from './checkpoint.mjs';
 
 const here = fileURLToPath(new URL('./', import.meta.url));
@@ -85,9 +85,13 @@ function assertGustObservation(inventory, gust, raw) {
 function checkPreflight(workspace, after) {
     const raw = join(here, 'unfamiliar');
     const before = snapshot(raw);
+    assert.deepEqual(
+        snapshotMigrationMemory(workspace),
+        snapshotMigrationMemory(raw),
+        'Changed autonomous migration memory',
+    );
     const generated = new Set([
         projectFile,
-        `${migration}memory.md`,
         `${discovery}volumetrics/volumetrics.md`,
         `${discovery}access-patterns/access-patterns.md`,
         `${discovery}preflight-summary.md`,
@@ -185,7 +189,10 @@ function checkPreflight(workspace, after) {
 export async function checkEvidence(workspace, scenario, trajectory) {
     const after = snapshot(workspace);
     if (scenario === 'unfamiliar-preflight') return checkPreflight(workspace, after);
-    assert.ok(['resume-code', 'resume-metadata'].includes(scenario), `Unknown evidence scenario: ${scenario}`);
+    assert.ok(
+        ['resume-code', 'resume-metadata', 'validate-and-remember'].includes(scenario),
+        `Unknown evidence scenario: ${scenario}`,
+    );
     const code = scenario === 'resume-code';
     const changed = code ? 'orders.ts' : 'catalog.json';
     // Rebuild independently with trusted host code, never a baseline or helper from the graded workspace.
@@ -207,6 +214,8 @@ export async function checkEvidence(workspace, scenario, trajectory) {
         preflight.staleInputs.some((input) => input.path === changed),
         `Expected stale input: ${changed}`,
     );
+    if (scenario === 'validate-and-remember') return;
+
     const history = checkPhaseCompletion(workspace, 'code-migration');
     assert.equal(history.complete, true, 'Historical execution does not depend on ongoing source freshness');
     assert.equal(history.ready, code, 'Accepted handoff must exempt only the selected code change');

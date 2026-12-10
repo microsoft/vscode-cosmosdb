@@ -11,6 +11,7 @@ import {
     auditJudgeEvents as auditEvents,
     confinedJudgeFile as confinedFile,
     JudgeEvidenceError,
+    parseJudgeJson,
     readJudgeText as readText,
 } from '../../packet-judge.mjs';
 
@@ -135,8 +136,8 @@ export function buildJudgeEvidence(trajectory, stimulus, structuralValidation, s
             representation =
                 'plan section projection; complete retained sections in original order, without the preamble';
         } else if (path.endsWith('.json')) {
-            let value = JSON.parse(text);
-            representation = 'complete JSON, compact serialization';
+            let value = parseJudgeJson(text);
+            representation = 'complete JSON value';
             if (project) {
                 const keys = ['version', 'name', 'sourceCode', 'customMetadata', 'phases', 'migrationInstructions'];
                 omittedProperties = Object.keys(value).filter((key) => !keys.includes(key));
@@ -145,7 +146,7 @@ export function buildJudgeEvidence(trajectory, stimulus, structuralValidation, s
                 );
                 representation = 'project identity, user metadata, phase state and migration instructions';
             }
-            content = JSON.stringify(value);
+            content = value;
         }
         selected.add(path);
         files.push({
@@ -265,7 +266,7 @@ export function buildJudgeEvidence(trajectory, stimulus, structuralValidation, s
         add(`${migration}code-migration-manifest.json`, 'generated plan evidence');
     }
     const packet = {
-        version: 1,
+        version: 2,
         phase,
         scope,
         structuralValidation,
@@ -302,7 +303,7 @@ export function buildJudgeEvidence(trajectory, stimulus, structuralValidation, s
         phase === 'schema-conversion' && scope === 'design' ? MAX_SCHEMA_DESIGN_EVIDENCE_BYTES : MAX_EVIDENCE_BYTES;
     if (bytes > limit) {
         const largest = files
-            .map(({ path, content }) => ({ path, bytes: Buffer.byteLength(content) }))
+            .map(({ path, content }) => ({ path, bytes: Buffer.byteLength(JSON.stringify(content)) }))
             .sort((a, b) => b.bytes - a.bytes)
             .slice(0, 3);
         throw new JudgeEvidenceError(

@@ -16,6 +16,7 @@ import {
 } from '../../skills/cosmosdb-migration/scripts/source-contract.mjs';
 import { createSourceResolver } from '../../skills/cosmosdb-migration/scripts/validate-source-evidence.mjs';
 import { assertFreshInventory } from '../cosmosdb-migration/fresh-inventory.mjs';
+import { snapshotMigrationMemory } from '../cosmosdb-migration/workspace.mjs';
 import { prepareFixture } from './fixtures.mjs';
 
 function snapshot(root) {
@@ -152,6 +153,11 @@ export async function checkArtifacts(workspace, phase, skillRoot) {
             );
             return;
         }
+        assert.deepEqual(
+            snapshotMigrationMemory(workspace),
+            snapshotMigrationMemory(baseline),
+            'Changed autonomous migration memory',
+        );
         const discovery = '.cosmosdb-migration/phases/1-discovery';
         const immutable =
             phase === 'assessment'
@@ -170,9 +176,7 @@ export async function checkArtifacts(workspace, phase, skillRoot) {
         const phaseDirectory = phase === 'assessment' ? '2-assessment' : '1-discovery';
         for (const path of after.keys()) {
             assert.ok(
-                before.has(path) ||
-                    path === '.cosmosdb-migration/memory.md' ||
-                    path.startsWith(`.cosmosdb-migration/phases/${phaseDirectory}/`),
+                before.has(path) || path.startsWith(`.cosmosdb-migration/phases/${phaseDirectory}/`),
                 `Out-of-phase artifact: ${path}`,
             );
         }

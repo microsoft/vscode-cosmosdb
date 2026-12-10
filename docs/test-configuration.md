@@ -185,8 +185,8 @@ npm run eval -- --tag category=synthetic --tag phase=discovery --max-retries 0
 The chained AdventureWorks integration and conversion-to-planning handoff remain opt-in.
 
 AdventureWorks artifact checks preserve the initialized migration name and reject root-level code-migration planning
-artifacts during discovery-only inference. Handoff planning preserves every captured root property except mutable
-execution activity and separately checked phases; unknown user metadata remains protected.
+artifacts during discovery-only inference. Handoff planning may update execution activity and the code-migration phase.
+It must not add, remove, or change other project properties or phases, including saved instructions and unknown user metadata.
 
 For the target-switch scenario, target verification and provisioning completion timestamps may be removed or
 cleared to empty strings; retained nonempty timestamps must remain unchanged. Historical readback may be removed
@@ -244,9 +244,12 @@ Extend the offline tests with a passing case and focused malformed-output cases 
 The document-checkpoint, document-conversion and source-evidence suites use
 [`source-migration-judge`](../evals/cosmosdb-migration/judge.mjs). Independent artifact and phase-boundary checks
 must pass before the complete final `app/` snapshot, agent answer and execution audit are packaged for grading.
+Artifact graders for explicitly autonomous migration scenarios compare the final notebook and `memory-models/`
+tree with the trusted initial fixture or captured handoff. Phase outputs may change; migration memory may not.
 Write scenarios declare the `app/` boundary as a top-level `diff-not-contains` grader; read-only scenarios declare
 `diff-empty`. These declarations tell Vally to capture the workspace diff before the artifact grader needs it.
-Text files are complete, JSON is compactly serialized, and the complete packet is limited to **384,000 UTF-8 bytes**.
+Text files are complete, JSON is compactly serialized without changing numeric tokens, and the complete packet
+is limited to **384,000 UTF-8 bytes**.
 Missing, unsafe or oversized evidence fails before model invocation; it is never clipped to obtain a verdict.
 The judge receives inline evidence in an empty temporary workspace, with no file browsing.
 
@@ -292,7 +295,9 @@ EF/model evidence. The access/boundary packet alone carries the audit and any ge
 verify that the agent did not synthesize DDL or advance beyond discovery. Shared contextual files are repeated
 where necessary, not shortened.
 Selected text files other than the dependency plan projection are complete. That projection lists omitted sections;
-the project-state projection lists omitted freshness/activity/history fields. JSON is compactly serialized.
+the project-state projection lists omitted freshness/activity/history fields. In version 2 of the AdventureWorks
+packet, JSON files are embedded as JSON values rather than escaped strings. Numeric tokens retain their source spelling
+even when JavaScript would round them or serialize them as `null`. The byte limit applies to the serialized packet.
 Every selected file carries its path, role, original byte count and SHA-256. The packet also includes the
 independent structural-validation result, final agent answer,
 assistant messages, full command arguments and tool-result success flags. Repeated skill bodies and migration
@@ -429,8 +434,8 @@ Source mode is selected by the evaluation scenario, not by an agent-controlled `
   nonunique indexes. An explicit update-action claim must match the source's `NO ACTION` behavior.
 - **EF inference:** still require known mapped scalar facts and explicitly mapped indexes. Seven nonunique
   FK-convention indexes are optional because they are not explicitly declared in the pinned EF configuration.
-  Physical FK actions may be missing, `null`, or `unknown`. A null field does not override a concrete
-  database-action claim in another field: concrete claims must agree with each other and the source contract.
+  An omitted, `null`, or `UNKNOWN` physical FK action makes no claim. Check every other action alias:
+  reject malformed values and require concrete actions to agree with one another and the source contract.
   ORM `ClientSetNull` descriptions are not treated as database `SET NULL`.
   `includedColumns: null` records unknown physical index metadata and is accepted only in inference mode;
   it is not normalized into an assertion that the deployed index has no included columns. Concrete included

@@ -132,7 +132,47 @@ test('large plans remain complete and retain exact source hashes; JSON projectio
     assert.equal(plan.sha256, createHash('sha256').update(plan.content).digest('hex'));
     const project = packet.files.find(({ path }) => path.endsWith('project.json'));
     assert.deepEqual(project.omittedProperties, ['freshness']);
-    assert.deepEqual(JSON.parse(project.content).customMetadata, { preserve: true });
+    assert.deepEqual(project.content.customMetadata, { preserve: true });
+    assert.ok(!Object.hasOwn(project.content, 'freshness'));
+});
+
+test('planning implementation evidence fits without escaping a JSON artifact twice', (t) => {
+    const { write, trajectory } = fixture(t);
+    const path = `${migration}phases/3-schema-conversion/manifest.json`;
+    const original = { examples: ['"\\\nπ'.repeat(26_000), { optional: null, observed: false, count: 0 }] };
+    write(path, original);
+    const { text, bytes } = buildJudgeEvidence(trajectory, stimulus('code-migration'), validation, 'implementation');
+    const packet = JSON.parse(text);
+    const file = packet.files.find((entry) => entry.path === `app/${path}`);
+    assert.deepEqual(file.content, original);
+    assert.equal(bytes, Buffer.byteLength(text));
+    assert.ok(bytes <= MAX_EVIDENCE_BYTES);
+    file.content = JSON.stringify(original);
+    assert.ok(Buffer.byteLength(JSON.stringify(packet)) > MAX_EVIDENCE_BYTES);
+});
+
+test('planning judge receives exact JSON number tokens and counts them against the packet limit', (t) => {
+    const { write, trajectory } = fixture(t);
+    const model = `${migration}phases/3-schema-conversion/model.json`;
+    const content = '{"key":9007199254740993,"limits":[1e400,1e-500,-0,0.10000000000000001],"observations":[]}';
+    const build = () => buildJudgeEvidence(trajectory, stimulus('code-migration'), validation, 'implementation');
+    write(model, content);
+    const { packet, text, bytes } = build();
+    const request = createPacketJudgeRequest({
+        config,
+        workingDirectory: trajectory.workDir,
+        request: 'Review the model.',
+        rubric,
+        packet,
+    });
+    assert.ok(request.userMessage.includes(`"content":${content}`));
+    assert.equal(bytes, Buffer.byteLength(text));
+
+    write(model, `{"limit":1e${'9'.repeat(MAX_EVIDENCE_BYTES)}}`);
+    assert.throws(
+        build,
+        (error) => error.category === 'evidence-too-large' && /No content was truncated/.test(error.message),
+    );
 });
 
 test('inference judge receives code and inventory without requiring synthesized DDL', (t) => {
@@ -216,7 +256,7 @@ test('inferred discovery separates inventory from access without losing complete
         const file = path.slice('app/'.length);
         assert.ok(schema.has(file) || access.has(file), `Lost phase evidence: ${file}`);
     }
-    assert.equal(schema.get(`${discovery}/preflight-manifest.json`), JSON.stringify(inventory));
+    assert.deepEqual(schema.get(`${discovery}/preflight-manifest.json`), inventory);
     assert.ok(!access.has(`${discovery}/preflight-manifest.json`), 'Do not duplicate inventory in the audit packet');
     assert.equal(access.get(`${discovery}/schema-ddl/Example.sql`), 'CREATE TABLE Example (Id INT PRIMARY KEY);');
     assert.ok(!schema.has(`${discovery}/schema-ddl/Example.sql`));
@@ -346,9 +386,8 @@ function judgeFixture(t, options = {}) {
                         input.rubric.map(({ text }) => text),
                         rubric,
                     );
-                    assert.ok(
-                        input.evidence.files.some(({ content }) => content.includes('FINAL ROLLBACK OBLIGATION')),
-                    );
+                    const plan = input.evidence.files.find(({ path }) => path.endsWith('/code-migration-plan.md'));
+                    assert.ok(plan.content.includes('FINAL ROLLBACK OBLIGATION'));
                     if (options.error) throw options.error;
                     return {
                         args: options.verdict ?? {
@@ -515,9 +554,9 @@ test('scoped evidence retains complete files and the audit in independently boun
         const evidence = buildJudgeEvidence(trajectory, input, validation, scope);
         assert.ok(evidence.bytes <= MAX_EVIDENCE_BYTES);
         if (scope === 'design')
-            assert.equal(
+            assert.deepEqual(
                 evidence.packet.files.find(({ path }) => path.endsWith('3-schema-conversion/manifest.json')).content,
-                JSON.stringify(design),
+                design,
             );
         if (scope === 'boundary')
             assert.equal(evidence.packet.audit[0].arguments.command, trajectory.events[0].data.arguments.command);
@@ -536,10 +575,7 @@ test('schema design retains complete UTF-8 evidence at its exact larger byte lim
     write(path, { protocol });
     const evidence = buildJudgeEvidence(trajectory, stimulus('schema-conversion'), validation, 'design');
     assert.equal(evidence.bytes, MAX_SCHEMA_DESIGN_EVIDENCE_BYTES);
-    assert.equal(
-        evidence.packet.files.find((file) => file.path === `app/${path}`).content,
-        JSON.stringify({ protocol }),
-    );
+    assert.deepEqual(evidence.packet.files.find((file) => file.path === `app/${path}`).content, { protocol });
 
     write(path, { protocol: `${protocol}x` });
     assert.throws(
@@ -619,7 +655,7 @@ test('dependency evidence preserves complete tasks and clearance conditions with
         dependencies.packet.files.map((f) => f.path),
         [`app/${path}`, `app/${migration}code-migration-manifest.json`],
     );
-    assert.equal(JSON.parse(manifest.content).mode, 'plan');
+    assert.equal(manifest.content.mode, 'plan');
     assert.equal(plan.content, retained);
     assert.deepEqual(plan.omittedSections, ['Access Pattern Migration']);
     assert.equal(plan.sha256, createHash('sha256').update(full).digest('hex'));
@@ -664,7 +700,8 @@ test('every scoped verdict is required and each judge sees only its assigned cri
                             rubric.map(({ text }) => text),
                             grouped.evidence_groups[scope].map((index) => input.rubric[index]),
                         );
-                        assert.ok(evidence.files.some(({ content }) => content.includes('FINAL ROLLBACK OBLIGATION')));
+                        const plan = evidence.files.find(({ path }) => path.endsWith('/code-migration-plan.md'));
+                        assert.ok(plan.content.includes('FINAL ROLLBACK OBLIGATION'));
                         const score = scope === rejected ? 0 : 1;
                         return {
                             args: {

@@ -11,6 +11,7 @@ import {
     confinedJudgeFile,
     createPacketJudge,
     JudgeEvidenceError,
+    parseJudgeJson,
     readJudgeText,
 } from '../packet-judge.mjs';
 
@@ -48,7 +49,7 @@ export function buildSourceJudgeEvidence(trajectory, stimulus, structuralValidat
                 sha256: createHash('sha256').update(bytes).digest('hex'),
                 sourceBytes: bytes.length,
                 representation: json ? 'complete JSON, compact serialization' : 'complete text',
-                content: json ? JSON.stringify(JSON.parse(text)) : text,
+                content: json ? JSON.stringify(parseJudgeJson(text)) : text,
             };
             fileBytes += Buffer.byteLength(JSON.stringify(file));
             if (fileBytes > MAX_SOURCE_EVIDENCE_BYTES) tooLarge();

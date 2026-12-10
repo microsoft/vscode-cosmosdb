@@ -124,6 +124,13 @@ test('handoff baseline freezes fresh artifacts, project identity and predecessor
     writeFileSync(join(migration, 'code-migration-plan.md'), taskPlan);
     checkHandoffBoundary(root, baseline);
     assert.throws(() => checkHandoffBoundary(root), /host-captured/);
+    writeFileSync(path, JSON.stringify({ ...project, migrationInstructions: 'Use this plan for future migrations.' }));
+    assert.throws(() => checkHandoffBoundary(root, baseline), /Changed handoff project migrationInstructions/);
+    writeFileSync(
+        path,
+        JSON.stringify({ ...project, phases: { ...project.phases, assessment: { status: 'not-started' } } }),
+    );
+    assert.throws(() => checkHandoffBoundary(root, baseline), /Changed handoff phase assessment/);
     for (const [key, replacement] of [
         ['userMetadata', { preserve: false }],
         ['userPreferences', ['changed']],
@@ -156,6 +163,27 @@ test('handoff refuses skipped or failed grading even when the process succeeds',
         JSON.stringify({ type: 'trial-result', status: 'success', gradeResult: { passed: false } }) + '\n',
     );
     assert.throws(() => acceptedTrial(root), /required grader/);
+});
+
+test('autonomous handoff keeps the supplied notebook and model snapshots unchanged', (t) => {
+    const app = temporary(t);
+    const migration = join(app, '.cosmosdb-migration');
+    const models = join(migration, 'memory-models');
+    const notebook = join(migration, 'memory.md');
+    const model = join(models, 'reviewed.json');
+    mkdirSync(models, { recursive: true });
+    writeFileSync(join(migration, 'project.json'), '{"phases":{}}');
+    writeFileSync(notebook, 'Original decision\n');
+    writeFileSync(model, '{"version":1}\n');
+    const baseline = captureHandoffBaseline(app);
+    writeFileSync(join(migration, 'code-migration-plan.md'), taskPlan);
+    checkHandoffBoundary(app, baseline);
+
+    writeFileSync(notebook, 'Revised decision\n');
+    assert.throws(() => checkHandoffBoundary(app, baseline), /Changed autonomous migration memory/u);
+    writeFileSync(notebook, 'Original decision\n');
+    rmSync(model);
+    assert.throws(() => checkHandoffBoundary(app, baseline), /Changed autonomous migration memory/u);
 });
 
 test('handoff reuses phase specifications in separate bounded sessions without reference substitution', async (t) => {
@@ -993,6 +1021,28 @@ test('null inferred FK actions cannot mask concrete claims or substitute for sup
     assert.throws(() => check('inferred'), /update action/);
     fk.updateAction = 'NO ACTION';
     assert.throws(() => check('inferred'), /contradictory fields/);
+});
+
+test('inferred UNKNOWN aliases neither contradict concrete FK actions nor hide invalid evidence', () => {
+    const inventory = schemaInventory();
+    const detail = inventory.tables.find(({ name }) => name === 'SalesLT.SalesOrderDetail');
+    const fk = detail.foreignKeys.find(({ columns }) => columns.includes('SalesOrderID'));
+    const check = () => checkAdventureWorksInventory(inventory, { source: 'inferred' });
+    Object.assign(fk, {
+        onDelete: ' unknown ',
+        databaseDeleteAction: 'CASCADE',
+        onUpdate: 'NO ACTION',
+        databaseUpdateAction: 'UNKNOWN',
+    });
+    check();
+    assert.throws(() => checkAdventureWorksInventory(inventory), /contradictory fields/);
+
+    fk.databaseDeleteAction = 'SET NULL';
+    assert.throws(check, /delete action/);
+    fk.deleteAction = 'CASCADE';
+    assert.throws(check, /contradictory fields/);
+    fk.databaseDeleteAction = 'ClientSetNull';
+    assert.throws(check, /invalid action/);
 });
 
 test('source semantics reject missing, combined, invented or filtered uniqueness', async (t) => {

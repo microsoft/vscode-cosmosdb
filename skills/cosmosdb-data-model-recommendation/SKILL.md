@@ -4,12 +4,12 @@ description: |
   Recommend Azure Cosmos DB for NoSQL partition keys from container schemas, query
   patterns, write rates, cardinality, and growth estimates. Use for Data Modeler
   recommendations or direct Chat requests to choose, compare, score, or explain
-  partition keys, including hierarchical and synthetic keys. Reuses the
+  single-path partition keys, including nested paths and synthetic keys. Reuses the
   cosmosdb-best-practices skill and prefers suitable scenario hints for unchanged defaults.
 license: MIT
 metadata:
   author: vscode-cosmosdb
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # Cosmos DB data model recommendation
@@ -224,6 +224,13 @@ For each container:
    how the other candidates compare: a candidate's merit is not inherited from, or created by, its neighbours.
    A tie between candidates is broken on their own evidence, not by combining or reshaping them.
    If no candidate is justified, apply the evidence/failure policy.
+   **Nested paths are single fields.** A schema property such as `customer/customerId` is the existing key path
+   `/customer/customerId`. Cosmos DB partitions on its leaf value alone; its parent objects add no scope, grouping,
+   or cardinality. Judge it exactly like a top-level field, on the leaf value's own evidence.
+   Never present a nested path as combining its parent with its leaf, or as a substitute for a synthetic key.
+   When the workload needs values combined, compare a derived synthetic key on its own evidence instead.
+   A property marked `hasArrayAncestor` or `hasNonScalarValues`, or typed `object`, `array`, or `number[]`, or nested
+   under an array-typed property, is never a candidate.
 4. Score overall suitability from 0 to 100: 0 = unsuitable, 25 = major risks, 50 = substantial trade-offs,
    75 = good fit, 100 = excellent fit supported by the workload. These are consistent qualitative planning judgments,
    not measurements or probabilities. Unsupported choices/assessments require failure, not arbitrary scores.

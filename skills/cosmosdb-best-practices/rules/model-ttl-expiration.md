@@ -11,13 +11,13 @@ Use Azure Cosmos DB time to live (TTL) for data that has a natural retention win
 
 TTL is configured in seconds. The expiration countdown is based on the item's last modified timestamp (`_ts`), so updating an item resets its TTL window.
 
-**Incorrect (scheduled cleanup job scans and deletes expired items):**
+**Incorrect for a sliding one-hour session timeout (scheduled cleanup job):**
 
 ```csharp
 // Anti-pattern: periodic cleanup query scans old items and deletes them one by one.
 var query = new QueryDefinition(
-    "SELECT * FROM c WHERE c.type = 'session' AND c.expiresAt < @now")
-    .WithParameter("@now", DateTimeOffset.UtcNow);
+    "SELECT * FROM c WHERE c.type = 'session' AND c._ts <= @cutoff")
+    .WithParameter("@cutoff", DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeSeconds());
 
 using var iterator = container.GetItemQueryIterator<Session>(query);
 while (iterator.HasMoreResults)
@@ -35,12 +35,11 @@ while (iterator.HasMoreResults)
 {
   "id": "session-123",
   "userId": "user-42",
-  "type": "session",
-  "expiresAt": "2026-06-11T13:00:00Z"
+  "type": "session"
 }
 ```
 
-**Correct (enable TTL and set per-item expiration):**
+**Correct for the same sliding timeout (enable TTL and set per-item expiration):**
 
 ```csharp
 // Enable TTL on the container without a default expiration.
@@ -71,12 +70,14 @@ await container.CreateItemAsync(session, new PartitionKey(session.userId));
 }
 ```
 
+**For a fixed deadline, do not copy the original duration.** A backfill is a new write. If a session must expire at epoch second `130`, a backfill at `100` needs `ttl: 30`. Updating that same item at `120` needs `ttl: 10`; writing `30` again moves expiry to `150`. Keep the absolute deadline and recompute the remaining seconds on every write. Skip already-expired items during backfill rather than writing `ttl: 0` (invalid) or `ttl: -1` (never expires).
+
 Use the right TTL mode for the retention pattern:
 
 - Leave container TTL unset or `null` when items should never expire automatically.
 - Set container `DefaultTimeToLive` to a positive number when every item should expire after the same retention period.
 - Set container `DefaultTimeToLive` to `-1` when TTL should be enabled but only specific items should expire.
-- Set item-level `ttl` to a positive number to override the container default for that item.
+- Omit the root `ttl` property to inherit the container default; item-level `null` is not supported. To override the default, use an integer from `1` through `2147483647` seconds.
 - Set item-level `ttl` to `-1` for items that should not expire in a TTL-enabled container.
 
 TTL is best for automatic retention, not exact scheduling. Expired items stop appearing in query results after the TTL expires, but physical deletion happens asynchronously in the background. In provisioned throughput accounts, TTL deletes use leftover RUs; in serverless accounts, deletes are charged like delete item operations.

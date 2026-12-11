@@ -25,6 +25,7 @@ export type DiagnosticsRouterContext = BaseRouterContext & {
     rerun(): void;
     cancel(): void;
     addDataRole(runId: string, context: IActionContext): Promise<RoleActionOutcome>;
+    signIn(runId: string): Promise<DiagnosticsState | 'unavailable' | undefined>;
 };
 
 function reportProcedure(
@@ -51,6 +52,9 @@ export const connectionDiagnosticsRouter = diagnosticsRouter({
         return ctx.getState();
     }),
     cancel: diagnosticsAction.mutation(({ ctx }) => ctx.cancel()),
+    signIn: diagnosticsAction
+        .input(z.object({ runId: z.string().uuid() }))
+        .mutation(({ ctx, input }) => ctx.signIn(input.runId)),
     showReport: reportProcedure((ctx, state) => showDiagnosticsReport(state, ctx.getLocalTrace())),
     copy: reportProcedure((_, state) => copyDiagnosticsReport(state)),
     save: reportProcedure((_, state) => saveDiagnosticsReport(state)),

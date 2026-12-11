@@ -30,9 +30,16 @@ type CheckRowProps = {
     helpFailed: boolean;
     roleAction?: ReactNode;
     roleFeedback?: string;
+    signInAction?: ReactNode;
 };
 
-function CheckStatus({ status }: { status: CheckResult['status'] | 'checking' | 'waiting' | 'notRun' }) {
+function CheckStatus({
+    status,
+    labelId,
+}: {
+    status: CheckResult['status'] | 'checking' | 'waiting' | 'notRun';
+    labelId: string;
+}) {
     const styles = useDiagnosticsStyles();
     const label =
         status === 'checking'
@@ -50,7 +57,13 @@ function CheckStatus({ status }: { status: CheckResult['status'] | 'checking' | 
         pending: <CircleHintFilled aria-hidden className={styles.pending} />,
     }[status === 'notRun' || status === 'waiting' || status === 'skipped' ? 'pending' : status];
     return (
-        <span className={styles.icon} role={label ? 'img' : undefined} aria-label={label}>
+        <span
+            className={styles.icon}
+            role={label ? 'img' : undefined}
+            aria-label={label}
+            aria-describedby={label ? labelId : undefined}
+            aria-hidden={!label || undefined}
+        >
             {icon}
         </span>
     );
@@ -59,12 +72,12 @@ function CheckStatus({ status }: { status: CheckResult['status'] | 'checking' | 
 function CheckDetails({
     check,
     state,
-    labelId,
     openHelp,
     helpFailed,
     roleAction,
     roleFeedback,
-}: Omit<CheckRowProps, 'step' | 'state'> & { check: CheckResult; state: DiagnosticsState; labelId: string }) {
+    signInAction,
+}: Omit<CheckRowProps, 'step' | 'state'> & { check: CheckResult; state: DiagnosticsState }) {
     const styles = useDiagnosticsStyles();
     const evidence = checkEvidence(check);
     const topics = checkHelpTopics(check, state.kind);
@@ -80,14 +93,10 @@ function CheckDetails({
             {needsRole && !state.canAddDataRole && !roleFeedback && (
                 <span>{l10n.t('Ask an account administrator to grant the required data-plane permissions.')}</span>
             )}
-            {(remediation || topics.length > 0) && (
-                <div
-                    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Group non-form documentation and remediation actions.
-                    role="group"
-                    className={styles.actions}
-                    aria-labelledby={labelId}
-                >
+            {(remediation || signInAction || topics.length > 0) && (
+                <div className={styles.actions}>
                     {remediation}
+                    {signInAction}
                     {topics.map((topic) => (
                         <Button
                             key={topic}
@@ -118,24 +127,39 @@ export function DiagnosticsCheckRow({ step, state, ...details }: CheckRowProps) 
     const checking = active || (state?.active === 'accountOverview' && isOverviewStep(step));
     const notRun = !check && state && state.phase !== 'running';
     const duration = check?.status !== 'skipped' ? state?.trace?.checkDurations?.[step] : undefined;
+    const durationText =
+        duration === undefined
+            ? undefined
+            : new Intl.NumberFormat(document.documentElement.lang || 'en', {
+                  style: 'unit',
+                  unit: duration < 1000 ? 'millisecond' : 'second',
+                  maximumFractionDigits: 2,
+              }).format(duration < 1000 ? duration : duration / 1000);
+    const durationLabel = durationText && l10n.t('Check duration: {0}', durationText);
+
     return (
         <li className={styles.row} aria-current={active ? 'step' : undefined}>
             <Text className={styles.rowHeading}>
                 <span id={labelId}>{stepLabel(step)}</span>
                 {duration !== undefined && (
-                    <span className={styles.duration}>
-                        {new Intl.NumberFormat(document.documentElement.lang || 'en', {
-                            style: 'unit',
-                            unit: duration < 1000 ? 'millisecond' : 'second',
-                            maximumFractionDigits: 2,
-                        }).format(duration < 1000 ? duration : duration / 1000)}
-                    </span>
+                    <time
+                        className={styles.duration}
+                        dateTime={`PT${duration / 1000}S`}
+                        title={durationLabel}
+                        aria-label={durationLabel}
+                        aria-describedby={labelId}
+                    >
+                        {durationText}
+                    </time>
                 )}
             </Text>
-            <CheckStatus status={checking ? 'checking' : (check?.status ?? (notRun ? 'notRun' : 'waiting'))} />
+            <CheckStatus
+                status={checking ? 'checking' : (check?.status ?? (notRun ? 'notRun' : 'waiting'))}
+                labelId={labelId}
+            />
             <div className={styles.details}>
                 {check && state ? (
-                    <CheckDetails {...details} check={check} state={state} labelId={labelId} />
+                    <CheckDetails {...details} check={check} state={state} />
                 ) : (
                     notRun && <span>{l10n.t('Not run')}</span>
                 )}

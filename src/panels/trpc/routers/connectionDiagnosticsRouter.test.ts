@@ -62,6 +62,7 @@ it('tracks explicit actions and export outcomes but does not emit events for pro
         rerun,
         cancel,
         addDataRole: vi.fn(),
+        signIn: vi.fn(),
     });
     mocks.copy.mockResolvedValue('done');
     mocks.preview.mockResolvedValue('done');
@@ -111,6 +112,7 @@ it('only handles role requests for a current, eligible RBAC finding', async () =
         rerun: vi.fn(),
         cancel: vi.fn(),
         addDataRole,
+        signIn: vi.fn(),
     });
 
     await expect(caller.addDataRole({ runId })).resolves.toBe('unavailable');
@@ -133,6 +135,7 @@ it('opens an allowlisted help topic and never opens an arbitrary URL', async () 
         rerun: vi.fn(),
         cancel: vi.fn(),
         addDataRole: vi.fn(),
+        signIn: vi.fn(),
     });
     await expect(caller.openHelp('forbidden')).resolves.toBe(true);
     expect(mocks.openExternal).toHaveBeenCalledExactlyOnceWith(

@@ -19,7 +19,7 @@
   "cosmosdb.command.account.overview.advisories": "Bildirimler",
   "cosmosdb.command.connection.add": "Yeni Bağlantı…",
   "cosmosdb.command.connection.copy": "Bağlantı Dizesini Kopyala",
-  "cosmosdb.command.connection.diagnose": "Diagnose Connection",
+  "cosmosdb.command.connection.diagnose": "Bağlantı Sorunlarını Tanıla",
   "cosmosdb.command.connection.emulator.add": "Yeni Emülatör Bağlantısı...",
   "cosmosdb.command.connection.remove": "Bağlantıyı Kaldır…",
   "cosmosdb.command.container.create": "Kapsayıcı Oluştur…",

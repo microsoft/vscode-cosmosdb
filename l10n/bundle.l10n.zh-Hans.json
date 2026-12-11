@@ -1911,7 +1911,7 @@
   "Show report includes local network details. Use Share report to copy or save a redacted report.": "显示报告包括本地网络详细信息。使用“共享报告”复制或保存已编辑的报告。",
   "Showing Results": "正在显示结果",
   "Showing the first {0}. The complete JSON result has not been opened.": "显示第一个 {0}。尚未打开完整的 JSON 结果。",
-  "Sign in": "Sign in",
+  "Sign in": "登录",
   "Sign in to Azure...": "登录到 Azure…",
   "Sign-in required": "需要登录",
   "Sign-in required. Check your Azure sign-in, tenant and credentials; assigning a role alone may not resolve this failure.": "需要登录。检查 Azure 登录、租户和凭据;单独分配角色可能无法解决此故障。",

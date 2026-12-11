@@ -19,7 +19,7 @@
   "cosmosdb.command.account.overview.advisories": "권고",
   "cosmosdb.command.connection.add": "새 연결…",
   "cosmosdb.command.connection.copy": "연결 문자열 복사",
-  "cosmosdb.command.connection.diagnose": "Diagnose Connection",
+  "cosmosdb.command.connection.diagnose": "연결 진단",
   "cosmosdb.command.connection.emulator.add": "새 에뮬레이터 연결...",
   "cosmosdb.command.connection.remove": "연결 제거…",
   "cosmosdb.command.container.create": "컨테이너 만들기…",

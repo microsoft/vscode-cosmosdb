@@ -49,8 +49,8 @@ describe('isNoSqlQueryConnection', () => {
     });
 
     it('rejects when a required field is missing', () => {
-        const { databaseId, ...withoutDatabaseId } = validConnection() as Record<string, unknown>;
-        void databaseId;
+        const withoutDatabaseId = validConnection() as Record<string, unknown>;
+        delete withoutDatabaseId.databaseId;
         expect(isNoSqlQueryConnection(withoutDatabaseId)).toBe(false);
     });
 

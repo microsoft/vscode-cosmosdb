@@ -20,6 +20,7 @@ import { ViewItemButton } from './ViewItemButton';
 const { state, dispatcher, hotkeys, hotkeyDisabled } = vi.hoisted(() => ({
     state: {
         selectedRows: [] as number[],
+        deletedRows: new Set<number>(),
         isConnected: true,
         isChangingConnection: false,
         isExecuting: false,
@@ -75,6 +76,10 @@ const selections = [
     { label: 'one selected row', rows: [1], expected: ['second'] },
     { label: 'multiple selected rows', rows: [0, 2], expected: ['first', 'third'] },
 ];
+
+afterEach(() => {
+    state.deletedRows = new Set();
+});
 
 const actions = [
     {
@@ -172,6 +177,34 @@ for (const {
             });
         }
 
+        it.each([
+            { rows: [], csvSelection: [0, 2], documents: [{ id: 'first' }, { id: 'third' }] },
+            { rows: [1, 2], csvSelection: [2], documents: [{ id: 'third' }] },
+            { rows: [1], csvSelection: [], documents: [] },
+        ])(
+            'excludes deleted rows from CSV and JSON with selection $rows',
+            async ({ rows, csvSelection, documents }) => {
+                state.selectedRows = rows;
+                state.deletedRows = new Set([1]);
+                renderAction();
+
+                fireEvent.click(screen.getByRole('button'));
+                fireEvent.click(screen.getByRole('menuitem', { name: 'CSV' }));
+                await waitFor(() =>
+                    expect(csvSink).toHaveBeenCalledWith(
+                        ...csvPrefix,
+                        state.currentQueryResult,
+                        state.partitionKey,
+                        csvSelection,
+                    ),
+                );
+                await act(async () => {
+                    await hotkeys.get(hotkey)?.();
+                });
+                expect(JSON.parse(jsonSink.mock.calls[0][0] as string)).toEqual(documents);
+            },
+        );
+
         it('describes query metrics on the Stats tab', () => {
             state.selectedRows = [0, 1];
             render(
@@ -232,6 +265,37 @@ describe('result actions connection ownership', () => {
             expect(screen.getByRole('menuitem')).toHaveAccessibleName(`${label}.`);
         });
     }
+
+    it.each([
+        { Component: DeleteItemButton, command: 'DeleteItem' },
+        { Component: EditItemButton, command: 'EditItem' },
+        { Component: ViewItemButton, command: 'ViewItem' },
+    ])('disables $command and its hotkey when only a deleted row is selected', ({ Component, command }) => {
+        state.deletedRows = new Set([0]);
+        render(
+            <FluentProvider theme={webLightTheme}>
+                <Component type="button" />
+            </FluentProvider>,
+        );
+        expect(screen.getByRole('button')).toBeDisabled();
+        expect(hotkeyDisabled.get(command)).toBe(true);
+    });
+
+    it('deletes only live documents from a mixed selection', () => {
+        state.selectedRows = [0, 1];
+        state.deletedRows = new Set([0]);
+        render(
+            <FluentProvider theme={webLightTheme}>
+                <DeleteItemButton type="button" />
+            </FluentProvider>,
+        );
+        fireEvent.click(screen.getByRole('button'));
+        expect(dispatcher.deleteDocument).toHaveBeenCalledWith(
+            expect.objectContaining({ id: 'second' }),
+            'execution-A',
+        );
+        expect(dispatcher.deleteDocuments).not.toHaveBeenCalled();
+    });
 
     it('sends the originating execution ID for single and bulk deletion', () => {
         const { rerender } = render(

@@ -5,8 +5,13 @@
 
 import { type PartitionKeyDefinition, type PriorityLevel } from '@azure/cosmos';
 import { type JSONSchema } from '@azure/cosmosdb-schema-analyzer';
-import { DEFAULT_PAGE_SIZE, type SerializedQueryResult } from '../../../../cosmosdb/types/queryResult';
+import {
+    type CosmosDBRecordIdentifier,
+    DEFAULT_PAGE_SIZE,
+    type SerializedQueryResult,
+} from '../../../../cosmosdb/types/queryResult';
 import { isSelectStar } from '../../../../utils/queryAnalysis';
+import { getDeletedRows } from './getDeletedRows';
 
 export type TableViewMode = 'Tree' | 'JSON' | 'Table';
 
@@ -54,6 +59,11 @@ export type DispatchAction =
           executionId: string;
           result: SerializedQueryResult;
           currentPage: number;
+      }
+    | {
+          type: 'documentsDeleted';
+          executionId: string;
+          documentIds: CosmosDBRecordIdentifier[];
       }
     | {
           type: 'setTableViewMode';
@@ -127,6 +137,9 @@ export type QueryEditorState = {
     pageSize: number;
 
     currentQueryResult: SerializedQueryResult | null;
+    // Keep successful deletes for this execution so pages can be marked even if navigation races the mutation.
+    deletedDocumentIds: readonly CosmosDBRecordIdentifier[];
+    deletedRows: ReadonlySet<number>;
     selectedRows: number[];
 
     throughputBuckets?: boolean[];
@@ -165,6 +178,8 @@ export const defaultState: QueryEditorState = {
     pageSize: DEFAULT_PAGE_SIZE,
 
     currentQueryResult: null,
+    deletedDocumentIds: [],
+    deletedRows: new Set(),
     selectedRows: [],
 
     throughputBuckets: undefined,
@@ -180,6 +195,8 @@ export const defaultState: QueryEditorState = {
 
 const clearedConnectionResults = {
     currentQueryResult: null,
+    deletedDocumentIds: defaultState.deletedDocumentIds,
+    deletedRows: defaultState.deletedRows,
     selectedRows: [],
     currentExecutionId: '',
     pageNumber: 1,
@@ -234,6 +251,8 @@ export function dispatch(state: QueryEditorState, action: DispatchAction): Query
                 currentExecutionId: action.executionId,
                 pageNumber: 1,
                 currentQueryResult: null,
+                deletedDocumentIds: defaultState.deletedDocumentIds,
+                deletedRows: defaultState.deletedRows,
                 selectedRows: [],
                 startExecutionTime: action.startExecutionTime,
                 isEditMode: isSelectStar(state.querySelectedValue || state.queryValue || ''),
@@ -266,10 +285,24 @@ export function dispatch(state: QueryEditorState, action: DispatchAction): Query
             return {
                 ...state,
                 currentQueryResult: action.result,
+                deletedRows: getDeletedRows(action.result, state.partitionKey, state.deletedDocumentIds),
                 selectedRows: [],
                 pageNumber: action.currentPage,
                 pageSize: action.result.metadata.countPerPage || DEFAULT_PAGE_SIZE,
             };
+        case 'documentsDeleted': {
+            if (!action.executionId || action.executionId !== state.currentExecutionId || !action.documentIds.length) {
+                return state;
+            }
+
+            const deletedDocumentIds = [...state.deletedDocumentIds, ...action.documentIds];
+
+            return {
+                ...state,
+                deletedDocumentIds,
+                deletedRows: getDeletedRows(state.currentQueryResult, state.partitionKey, deletedDocumentIds),
+            };
+        }
         case 'setTableViewMode':
             return { ...state, tableViewMode: action.mode };
         case 'setSelectedRows':

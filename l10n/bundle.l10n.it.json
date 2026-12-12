@@ -2340,7 +2340,7 @@
   "Update access-patterns template": "Aggiorna il modello access-patterns",
   "Update Azure Account Extension to at least version \"{0}\"...": "Aggiornare l'estensione dell'account Azure almeno alla versione \"{0}\"...",
   "Update existing {accountType} connection?": "Aggiornare la connessione {accountType} esistente?",
-  "Update volumetrics template": "Apri il modello delle metriche volume",
+  "Update volumetrics template": "Aggiorna il modello delle metriche volume",
   "Updated entity \"{name}\".": "L'entità \"{name}\" è stata aggiornata.",
   "Updates / sec": "Aggiornamenti/sec",
   "Updating": "Aggiornamento",

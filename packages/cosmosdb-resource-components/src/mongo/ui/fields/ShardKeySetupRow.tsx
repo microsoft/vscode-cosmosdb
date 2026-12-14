@@ -79,7 +79,7 @@ export const ShardKeySetupRow: React.FunctionComponent<ShardKeySetupRowProps> = 
                             id="unshardedOption"
                             value="unsharded"
                             label={t('addCollection.unshardedLabel')}
-                            aria-label={t('addCollection.unsharded')}
+                            aria-label={t('addCollection.unshardedLabel')}
                         />
                         <Radio
                             input={{ ...testIdProps('sharded-option') }}

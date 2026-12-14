@@ -13,6 +13,7 @@ import {
     TeachingPopoverTitle,
     Text,
     tokens,
+    useId,
 } from '@fluentui/react-components';
 import * as React from 'react';
 
@@ -66,9 +67,9 @@ const useStyles = makeStyles({
 export const QuickstartTour: React.FunctionComponent<QuickstartTourProps> = ({ labels, steps, rootRef, onDismiss }) => {
     const styles = useStyles();
     const [index, setIndex] = React.useState(0);
-    const headerId = React.useId();
-    const titleId = React.useId();
-    const descriptionId = React.useId();
+    const headerId = useId();
+    const titleId = useId();
+    const descriptionId = useId();
     const nextRef = React.useRef<HTMLButtonElement>(null);
     // The form's fields commit before effects run; re-render once so the first step resolves an attached anchor.
     const [, setTick] = React.useState(0);

@@ -38,7 +38,7 @@ export interface CreateDatabaseFormBaseProps extends CreateDatabaseFormProps {
 /**
  * "New Database" / "New Keyspace" form in the "Recommended setup" design: the name with an inline error or warning
  * callout, error and free-tier banners, and a Cancel / Review + create footer. Wording comes from the entry's strings;
- * behaviour from the entry's create-database hook (same as the legacy base).
+ * behaviour from the entry's create-database hook.
  */
 export const CreateDatabaseFormBase: React.FunctionComponent<CreateDatabaseFormBaseProps> = ({
     controller,

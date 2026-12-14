@@ -50,13 +50,12 @@ const Form = ({
 );
 
 describe('NoSQL CreateDatabaseForm controlled shared throughput', () => {
-    it('preserves ID-only submission, the package banner and footer when omitted', () => {
+    it('preserves ID-only submission and footer when omitted', () => {
         const controller = makeController();
         const { container } = render(<Form controller={controller} />);
         expect(container.querySelectorAll('form')).toHaveLength(1);
         expect(screen.queryByRole('checkbox')).toBeNull();
         expect(screen.queryByRole('spinbutton')).toBeNull();
-        expect(screen.getByText('@azure/cosmosdb-resource-components')).toBeTruthy();
         fireEvent.change(screen.getByRole('textbox', { name: /Database name/ }), { target: { value: 'next-db' } });
         expect(controller.setDatabaseId).toHaveBeenCalledWith('next-db');
         fireEvent.click(screen.getByRole('button', { name: 'Review + create' }));
@@ -172,6 +171,5 @@ describe('NoSQL CreateDatabaseForm controlled shared throughput', () => {
         expect(screen.getByText('Throughput discovery unavailable')).toBeTruthy();
         rerender(<Form controller={makeController({ status: 'loading' })} config={config} />);
         expect(screen.queryByRole('checkbox')).toBeNull();
-        expect(screen.getByText('@azure/cosmosdb-resource-components')).toBeTruthy();
     });
 });

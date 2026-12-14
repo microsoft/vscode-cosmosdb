@@ -117,6 +117,7 @@ export const createResourceService = (host: HostContext): ResourceService => {
                                     databaseBody,
                                     containerBody,
                                     signal,
+                                    input.database.isNew,
                                 ));
                             } catch (error) {
                                 databaseCreated = !!(error as { databaseCreated?: boolean } | undefined)

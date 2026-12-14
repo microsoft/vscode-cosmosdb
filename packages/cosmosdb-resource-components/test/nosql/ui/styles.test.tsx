@@ -10,18 +10,17 @@ import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     createTranslator,
-    LegacyCreateContainerForm,
+    CreateContainerForm,
     CreateDatabaseForm,
     DeleteDatabaseForm,
     FullTextPolicyField,
     fullTextLanguages,
-    LegacyDeleteDatabaseForm,
     ResourceCreatorStylesProvider,
     useCreateContainer,
     useCreateDatabase,
     useDeleteDatabase,
     type AccountSnapshot,
-    type LegacyCreateContainerFormStyles,
+    type CreateContainerFormStyles,
     type DataPlaneTransport,
     type HostContext,
     type ResourceCreatorStyles,
@@ -66,8 +65,8 @@ const makeHost = (dataPlane: DataPlaneTransport = transport()): HostContext => (
     credentials: {},
 });
 
-const ContainerHost = ({ host, styles }: { host: HostContext; styles?: LegacyCreateContainerFormStyles }) => (
-    <LegacyCreateContainerForm controller={useCreateContainer(host)} styles={styles} />
+const ContainerHost = ({ host, styles }: { host: HostContext; styles?: CreateContainerFormStyles }) => (
+    <CreateContainerForm controller={useCreateContainer(host)} styles={styles} />
 );
 
 const DatabaseHost = ({ host }: { host: HostContext }) => <CreateDatabaseForm controller={useCreateDatabase(host)} />;
@@ -86,11 +85,9 @@ describe('stylesheet contract', () => {
                         body: 'host-body',
                         footer: 'host-footer',
                         fields: {
-                            databaseSelect: { input: 'host-database' },
-                            containerId: { input: 'host-container-id' },
-                            partitionKey: { root: 'host-partition-key' },
-                            throughput: { autoscaleInput: 'host-ru' },
-                            uniqueKeys: { addButton: 'host-unique-add' },
+                            database: { input: 'host-database' },
+                            containerName: { input: 'host-container-id' },
+                            partitionKey: { input: 'host-partition-key' },
                         },
                     }}
                 />
@@ -102,13 +99,13 @@ describe('stylesheet contract', () => {
         expect(form?.classList.contains('host-root')).toBe(true);
         expect(form?.firstElementChild?.classList.contains('host-body')).toBe(true);
         expect(
-            within(container.querySelector('.host-footer') as HTMLElement).getByRole('button', { name: 'OK' }),
+            within(container.querySelector('.host-footer') as HTMLElement).getByRole('button', {
+                name: 'Review + create',
+            }),
         ).toBeTruthy();
         expect(closest(container, '#newDatabaseId', 'host-database')).not.toBeNull();
         expect(closest(container, '#collectionId', 'host-container-id')).not.toBeNull();
         expect(closest(container, '#addCollection-partitionKeyValue', 'host-partition-key')).not.toBeNull();
-        expect(closest(container, '#autoscaleRUValueField', 'host-ru')).not.toBeNull();
-        expect(screen.getByRole('button', { name: 'Add unique key' }).classList.contains('host-unique-add')).toBe(true);
     });
 
     it('lets provider entries style every instance and the prop win conflicting rules', async () => {
@@ -119,7 +116,7 @@ describe('stylesheet contract', () => {
         const host = makeHost();
         const Host = () => {
             const classes = useHostStyles();
-            const styles: ResourceCreatorStyles = { legacyCreateContainerForm: { footer: classes.providerFooter } };
+            const styles: ResourceCreatorStyles = { createContainerForm: { footer: classes.providerFooter } };
             return (
                 <ResourceCreatorStylesProvider styles={styles}>
                     <ContainerHost host={host} styles={{ footer: classes.propFooter }} />
@@ -131,18 +128,22 @@ describe('stylesheet contract', () => {
                 <Host />
             </FluentProvider>,
         );
-        const footer = (await screen.findByRole('button', { name: 'OK' })).parentElement as HTMLElement;
+        const footer = (await screen.findByRole('button', { name: 'Review + create' })).parentElement as HTMLElement;
         expect(getComputedStyle(footer).paddingTop).toBe('22px');
         expect(getComputedStyle(footer).paddingLeft).toBe('7px');
     });
 
-    it("reaches fields through the provider's component entry and form fields entry", async () => {
+    it("reaches fields through the provider's form fields entry", async () => {
         const { container } = render(
             <FluentProvider theme={webLightTheme}>
                 <ResourceCreatorStylesProvider
                     styles={{
-                        throughputField: { root: 'provider-throughput' },
-                        legacyCreateContainerForm: { fields: { containerId: { root: 'provider-container-id' } } },
+                        createContainerForm: {
+                            fields: {
+                                database: { root: 'provider-database' },
+                                containerName: { root: 'provider-container-id' },
+                            },
+                        },
                     }}
                 >
                     <ContainerHost host={makeHost()} />
@@ -150,7 +151,7 @@ describe('stylesheet contract', () => {
             </FluentProvider>,
         );
         await waitFor(() => expect(container.querySelector('#collectionId')).not.toBeNull());
-        expect(closest(container, '#autoscaleRUValueField', 'provider-throughput')).not.toBeNull();
+        expect(closest(container, '#newDatabaseId', 'provider-database')).not.toBeNull();
         expect(closest(container, '#collectionId', 'provider-container-id')).not.toBeNull();
     });
 
@@ -205,39 +206,21 @@ describe('stylesheet contract', () => {
         expect(closest(container, '#confirmDatabaseId', 'host-confirm')).not.toBeNull();
     });
 
-    it('styles legacy delete form fields', async () => {
-        const host = makeHost();
-        const DeleteHost = () => (
-            <LegacyDeleteDatabaseForm
-                controller={useDeleteDatabase(host, { databaseId: 'db1' })}
-                styles={{ fields: { copyableId: { input: 'host-copyable' }, confirmId: { root: 'host-confirm' } } }}
-            />
-        );
-        const { container } = render(
-            <FluentProvider theme={webLightTheme}>
-                <DeleteHost />
-            </FluentProvider>,
-        );
-        await waitFor(() => expect(container.querySelector('#confirmDatabaseId')).not.toBeNull());
-        expect(closest(container, '#copyableDatabaseId', 'host-copyable')).not.toBeNull();
-        expect(closest(container, '#confirmDatabaseId', 'host-confirm')).not.toBeNull();
-    });
-
     it('merges slot maps and nested child styles, later entries winning', () => {
         expect(mergeSlotClassNames({ root: 'a', body: 'b' }, { root: 'c', unknown: 'x' } as never)).toEqual({
             root: 'a c',
             body: 'b',
         });
         expect(
-            combineStyles<LegacyCreateContainerFormStyles>(
-                { root: 'a', fields: { throughput: { root: 'b' } } },
+            combineStyles<CreateContainerFormStyles>(
+                { root: 'a', fields: { partitionKey: { root: 'b' } } },
                 undefined,
                 {
                     root: 'c',
-                    fields: { throughput: { section: 'd' } },
+                    fields: { partitionKey: { input: 'd' } },
                 },
             ),
-        ).toEqual({ root: 'a c', fields: { throughput: { root: 'b', section: 'd' } } });
+        ).toEqual({ root: 'a c', fields: { partitionKey: { root: 'b', input: 'd' } } });
         expect(combineStyles(undefined, undefined)).toBeUndefined();
     });
 });

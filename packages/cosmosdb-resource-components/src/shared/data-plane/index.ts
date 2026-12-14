@@ -3,7 +3,6 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { PACKAGE_REQUEST_HEADER, PACKAGE_REQUEST_HEADER_VALUE } from '../core/packageInfo.js';
 import {
     type DataPlaneCredentialKind,
     type DataPlaneTransport,
@@ -16,7 +15,6 @@ import {
 
 /** Options the transport passes on every SDK call (a subset of `@azure/cosmos` `RequestOptions` / `FeedOptions`). */
 export interface CosmosRequestOptionsLike {
-    initialHeaders?: Record<string, string>;
     abortSignal?: AbortSignal;
 }
 
@@ -52,6 +50,7 @@ export interface CosmosClientLike {
             readAll(
                 options?: CosmosRequestOptionsLike,
             ): CosmosQueryIteratorLike<CosmosResourceLike & { partitionKey?: unknown }>;
+            create(body: unknown, options?: CosmosRequestOptionsLike): Promise<unknown>;
         };
         container(id: string): { delete(options?: CosmosRequestOptionsLike): Promise<unknown> };
         delete(options?: CosmosRequestOptionsLike): Promise<unknown>;
@@ -71,11 +70,8 @@ const SERVERLESS_OFFERS_ERROR = 'Reading or replacing offers is not supported fo
 const getMessage = (error: unknown): string =>
     error instanceof Error ? error.message : typeof error === 'string' ? error : '';
 
-// Per-request headers so a host-owned client only tags the package's requests.
-const requestOptions = (signal: AbortSignal | undefined): CosmosRequestOptionsLike => ({
-    initialHeaders: { [PACKAGE_REQUEST_HEADER]: PACKAGE_REQUEST_HEADER_VALUE },
-    ...(signal ? { abortSignal: signal } : {}),
-});
+const requestOptions = (signal: AbortSignal | undefined): CosmosRequestOptionsLike | undefined =>
+    signal ? { abortSignal: signal } : undefined;
 
 /** Implements core's `DataPlaneTransport` on top of the host's Cosmos DB client. */
 export const createDataPlaneTransport = ({ client, credentialKind }: DataPlaneTransportSource): DataPlaneTransport => ({
@@ -106,17 +102,23 @@ export const createDataPlaneTransport = ({ client, credentialKind }: DataPlaneTr
         }
     },
     createDatabase: async (body: SdkDatabaseRequest, signal): Promise<void> => {
-        await client.databases.create(body, requestOptions(signal));
+        await (signal ? client.databases.create(body, requestOptions(signal)) : client.databases.create(body));
     },
     createContainer: async (
         databaseBody: SdkDatabaseRequest,
         containerBody: SdkContainerRequest,
         signal,
+        createDatabase = true,
     ): Promise<{ databaseCreated: boolean }> => {
-        const databaseResponse = await client.databases.createIfNotExists(databaseBody, requestOptions(signal));
-        const databaseCreated = databaseResponse.statusCode === 201;
+        const databaseResponse = createDatabase
+            ? await (signal
+                  ? client.databases.createIfNotExists(databaseBody, requestOptions(signal))
+                  : client.databases.createIfNotExists(databaseBody))
+            : undefined;
+        const database = databaseResponse?.database ?? client.database(databaseBody.id);
+        const databaseCreated = databaseResponse?.statusCode === 201;
         try {
-            await databaseResponse.database.containers.create(containerBody, requestOptions(signal));
+            await database.containers.create(containerBody, requestOptions(signal) ?? {});
         } catch (error) {
             if (databaseCreated && error && typeof error === 'object') {
                 (error as { databaseCreated?: boolean }).databaseCreated = true;

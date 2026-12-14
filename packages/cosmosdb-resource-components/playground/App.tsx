@@ -278,16 +278,12 @@ const ContainerOptionsControls = ({
     );
     return (
         <FormLayoutControls options={options} onChange={(layout) => onChange({ ...options, ...layout })}>
-            {options.layout === 'default' && (
-                <>
-                    {select('copilot', 'Copilot')}
-                    {select('provider', 'Advisor provider')}
-                    {select('advisorLayout', 'Advisor layout')}
-                    {toggle('widenForAdvisor', 'Host widens panel for Copilot')}
-                    {toggle('vsCode', 'Open in VS Code link')}
-                    {toggle('throughputExtras', 'Throughput extras (disclaimer, calculator)')}
-                </>
-            )}
+            {select('copilot', 'Copilot')}
+            {select('provider', 'Advisor provider')}
+            {select('advisorLayout', 'Advisor layout')}
+            {toggle('widenForAdvisor', 'Host widens panel for Copilot')}
+            {toggle('vsCode', 'Open in VS Code link')}
+            {toggle('throughputExtras', 'Throughput extras (disclaimer, calculator)')}
         </FormLayoutControls>
     );
 };
@@ -343,9 +339,6 @@ export const App = (): React.ReactElement => {
                                 }
                                 setScenarioId(next.id);
                                 setAccountId(next.account);
-                                if (next.id.startsWith('N-')) {
-                                    setContainerOptions((current) => ({ ...current, layout: 'default' }));
-                                }
                             }}
                         >
                             {fixtures.scenarios.map((item) => (

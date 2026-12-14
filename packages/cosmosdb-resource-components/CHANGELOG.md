@@ -5,6 +5,36 @@ package is distributed as a local tarball (`npm pack`) until it is published to 
 
 ## 0.1.0
 
+### Removed
+
+- All `ui/legacy` components: every `Legacy*Form`, `Legacy*Field` and `Legacy*Base`, their deprecated non-Legacy aliases
+  (`ThroughputField`, `ConfirmIdField`, `CopyableIdField`, `DatabaseIdField`, `DatabaseSelectField`,
+  `ContainerIdField`, `DedicatedThroughputField`, `AnalyticalStoreField`, `PartitionKeyField`, `ShardingField`,
+  `ShardKeyField`, `WildcardIndexField`, `GraphPartitionKeyField`, the `LegacyGraphIdField`, `LegacyCollectionIdField`
+  and `LegacyTableIdField` aliases and the NoSQL `LegacyUniqueKeysField`), the `Legacy*FormStyles` types and the
+  `legacy*Form` / `legacy*Field` keys of `ResourceCreatorStyles`. The NoSQL `LegacySdkField` ("older Cosmos SDK" /
+  hash v1 checkbox) and its `legacySdk` / `legacySdkField` style keys stay. The playground "Form layout" switch is
+  gone: it shows only the default forms.
+- Temporary package-identification banners, ARM and data-plane request headers, and their package identity constants.
+
+### Added
+
+- React-free `@azure/cosmosdb-resource-components/<api>/headless` entries for `nosql`, `cassandra`, `mongo`, `gremlin`
+  and `tables`: core types, validation, request builders, ARM client, services, strings and `createDataPlaneTransport`,
+  without loading React or Fluent UI.
+
+### Fixed
+
+- `DataPlaneTransport.createContainer` takes an optional fourth parameter `createDatabase` (default `true`); `false`
+  skips creating the parent database when the form uses an existing one.
+- `TelemetryEvent.error.message` is now the error category (`ResourceErrorCode`), never raw service text.
+- Cassandra proxy `createTable` returns the case-folded (lower-case) keyspace and table ids actually created, and
+  appends throughput as `AND cosmosdb_…` when the schema already has a top-level `WITH` clause.
+- `IndexingField` radios keep their visible labels as accessible names; the "Turn on/off indexing" text is an
+  accessible description.
+- The ARM write is no longer sent when the form is closed while authorization is pending.
+- Unique-key paths are trimmed before empty entries are filtered out.
+
 ### Changed
 
 - Initial workspace release under `@azure/cosmosdb-resource-components`. The prior release history is retained below.
@@ -526,5 +556,34 @@ Breaking: one Fluent UI v9 UI and one entry point for every host.
 
 ## 0.1.0
 
+### Removed
+
+- All `ui/legacy` components: every `Legacy*Form`, `Legacy*Field` and `Legacy*Base`, their deprecated non-Legacy aliases
+  (`ThroughputField`, `ConfirmIdField`, `CopyableIdField`, `DatabaseIdField`, `DatabaseSelectField`,
+  `ContainerIdField`, `DedicatedThroughputField`, `AnalyticalStoreField`, `PartitionKeyField`, `ShardingField`,
+  `ShardKeyField`, `WildcardIndexField`, `GraphPartitionKeyField`, the `LegacyGraphIdField`, `LegacyCollectionIdField`
+  and `LegacyTableIdField` aliases and the NoSQL `LegacyUniqueKeysField`), the `Legacy*FormStyles` types and the
+  `legacy*Form` / `legacy*Field` keys of `ResourceCreatorStyles`. The NoSQL `LegacySdkField` ("older Cosmos SDK" /
+  hash v1 checkbox) and its `legacySdk` / `legacySdkField` style keys stay. The playground "Form layout" switch is
+  gone: it shows only the default forms.
+- Temporary package-identification banners, ARM and data-plane request headers, and their package identity constants.
+
+### Added
+
+- React-free `@azure/cosmosdb-resource-components/<api>/headless` entries for `nosql`, `cassandra`, `mongo`, `gremlin`
+  and `tables`: core types, validation, request builders, ARM client, services, strings and `createDataPlaneTransport`,
+  without loading React or Fluent UI.
+
+### Fixed
+
+- `DataPlaneTransport.createContainer` takes an optional fourth parameter `createDatabase` (default `true`); `false`
+  skips creating the parent database when the form uses an existing one.
+- `TelemetryEvent.error.message` is now the error category (`ResourceErrorCode`), never raw service text.
+- Cassandra proxy `createTable` returns the case-folded (lower-case) keyspace and table ids actually created, and
+  appends throughput as `AND cosmosdb_…` when the schema already has a top-level `WITH` clause.
+- `IndexingField` radios keep their visible labels as accessible names; the "Turn on/off indexing" text is an
+  accessible description.
+- The ARM write is no longer sent when the form is closed while authorization is pending.
+- Unique-key paths are trimmed before empty entries are filtered out.
 - Headless core (models, validation, pricing, request builders, ARM client with LRO, resource service, strings),
   data-plane transport, create and delete hooks, Fluent UI v8 bodies (`/explorer`) and v9 forms (`/portal`).

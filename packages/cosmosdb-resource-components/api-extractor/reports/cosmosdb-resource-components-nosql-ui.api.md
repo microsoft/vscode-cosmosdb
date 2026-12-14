@@ -6,21 +6,6 @@
 
 import * as React_2 from 'react';
 
-// @public @deprecated (undocumented)
-export const AnalyticalStoreField: React_2.FunctionComponent<LegacyAnalyticalStoreFieldProps>;
-
-// @public @deprecated (undocumented)
-export type AnalyticalStoreFieldProps = LegacyAnalyticalStoreFieldProps;
-
-// @public (undocumented)
-export type AnalyticalStoreFieldSlot = "root";
-
-// @public @deprecated (undocumented)
-export type AnalyticalStoreFieldStringKey = LegacyAnalyticalStoreFieldStringKey;
-
-// @public (undocumented)
-export type AnalyticalStoreFieldStyles = SlotClassNames<AnalyticalStoreFieldSlot>;
-
 // @public
 export const AssistButton: React_2.FunctionComponent<AssistButtonProps>;
 
@@ -41,7 +26,7 @@ export interface AssistButtonProps {
 }
 
 // @public (undocumented)
-export type AssistButtonSlot = "root" | "menuItem" | "itemDescription";
+export type AssistButtonSlot = 'root' | 'menuItem' | 'itemDescription';
 
 // @public (undocumented)
 export type AssistButtonStyles = SlotClassNames<AssistButtonSlot>;
@@ -90,7 +75,7 @@ export interface CheckboxFieldProps {
 }
 
 // @public (undocumented)
-export type CheckboxFieldSlot = "root" | "description";
+export type CheckboxFieldSlot = 'root' | 'description';
 
 // @public (undocumented)
 export type CheckboxFieldStyles = SlotClassNames<CheckboxFieldSlot>;
@@ -117,49 +102,10 @@ export interface CollapsibleSectionProps {
 }
 
 // @public (undocumented)
-export type CollapsibleSectionSlot = "root" | "header" | "title" | "marker" | "aside" | "body";
+export type CollapsibleSectionSlot = 'root' | 'header' | 'title' | 'marker' | 'aside' | 'body';
 
 // @public (undocumented)
 export type CollapsibleSectionStyles = SlotClassNames<CollapsibleSectionSlot>;
-
-// @public @deprecated (undocumented)
-export const ConfirmIdField: React_2.FunctionComponent<LegacyConfirmIdFieldProps>;
-
-// @public @deprecated (undocumented)
-export type ConfirmIdFieldProps = LegacyConfirmIdFieldProps;
-
-// @public (undocumented)
-export type ConfirmIdFieldSlot = "root" | "input";
-
-// @public (undocumented)
-export type ConfirmIdFieldStyles = SlotClassNames<ConfirmIdFieldSlot>;
-
-// @public @deprecated (undocumented)
-export const ContainerIdField: React_2.FunctionComponent<LegacyContainerIdFieldProps>;
-
-// @public @deprecated (undocumented)
-export type ContainerIdFieldProps = LegacyContainerIdFieldProps;
-
-// @public (undocumented)
-export type ContainerIdFieldSlot = "root" | "input";
-
-// @public @deprecated (undocumented)
-export type ContainerIdFieldStringKey = LegacyContainerIdFieldStringKey;
-
-// @public (undocumented)
-export type ContainerIdFieldStyles = SlotClassNames<ContainerIdFieldSlot>;
-
-// @public @deprecated (undocumented)
-export const CopyableIdField: React_2.FunctionComponent<LegacyCopyableIdFieldProps>;
-
-// @public @deprecated (undocumented)
-export type CopyableIdFieldProps = LegacyCopyableIdFieldProps;
-
-// @public (undocumented)
-export type CopyableIdFieldSlot = "root" | "input";
-
-// @public (undocumented)
-export type CopyableIdFieldStyles = SlotClassNames<CopyableIdFieldSlot>;
 
 // @public (undocumented)
 export interface CreateCollectionFormFieldStyles {
@@ -233,7 +179,7 @@ export interface CreateContainerFormProps {
 }
 
 // @public
-export type CreateContainerFormSlot = FormChromeSlot | "layout" | "formColumn";
+export type CreateContainerFormSlot = FormChromeSlot | 'layout' | 'formColumn';
 
 // @public (undocumented)
 export type CreateContainerFormStyles = SlotClassNames<CreateContainerFormSlot> & {
@@ -244,7 +190,7 @@ export type CreateContainerFormStyles = SlotClassNames<CreateContainerFormSlot> 
 export const CreateDatabaseForm: React_2.FunctionComponent<CreateDatabaseFormProps>;
 
 // @public (undocumented)
-export interface CreateDatabaseFormProps extends Omit<BaseCreateDatabaseFormProps, "controller"> {
+export interface CreateDatabaseFormProps extends Omit<BaseCreateDatabaseFormProps, 'controller'> {
     controller: CreateDatabaseControllerOf & {
         sharedThroughput?: SharedDatabaseThroughputOptions;
     };
@@ -338,13 +284,13 @@ export interface DatabaseFieldProps {
     // (undocumented)
     inputRef?: React_2.Ref<HTMLInputElement | HTMLButtonElement>;
     // (undocumented)
-    mode: "new" | "existing";
+    mode: 'new' | 'existing';
     // (undocumented)
     newDatabaseId: string;
     // (undocumented)
     onBlur?(): void;
     // (undocumented)
-    onModeChange(mode: "new" | "existing"): void;
+    onModeChange(mode: 'new' | 'existing'): void;
     // (undocumented)
     onNewDatabaseIdChange(value: string): void;
     // (undocumented)
@@ -359,49 +305,13 @@ export interface DatabaseFieldProps {
 }
 
 // @public (undocumented)
-export type DatabaseFieldSlot = "root" | "radios" | "input";
+export type DatabaseFieldSlot = 'root' | 'radios' | 'input';
 
 // @public
-export type DatabaseFieldStringKey = "setup.databaseName" | "setup.databaseNameTooltip" | "setup.databaseNamePlaceholder" | "addCollection.createNew" | "addCollection.useExisting" | "addCollection.createNewDatabaseAriaLabel" | "addCollection.useExistingDatabaseAriaLabel" | "addCollection.chooseExistingDatabase";
+export type DatabaseFieldStringKey = 'setup.databaseName' | 'setup.databaseNameTooltip' | 'setup.databaseNamePlaceholder' | 'addCollection.createNew' | 'addCollection.useExisting' | 'addCollection.createNewDatabaseAriaLabel' | 'addCollection.useExistingDatabaseAriaLabel' | 'addCollection.chooseExistingDatabase';
 
 // @public (undocumented)
 export type DatabaseFieldStyles = SlotClassNames<DatabaseFieldSlot>;
-
-// @public @deprecated (undocumented)
-export const DatabaseIdField: React_2.FunctionComponent<LegacyDatabaseIdFieldProps>;
-
-// @public @deprecated (undocumented)
-export type DatabaseIdFieldProps = LegacyDatabaseIdFieldProps;
-
-// @public (undocumented)
-export type DatabaseIdFieldSlot = "root" | "input";
-
-// @public (undocumented)
-export type DatabaseIdFieldStyles = SlotClassNames<DatabaseIdFieldSlot>;
-
-// @public @deprecated (undocumented)
-export const DatabaseSelectField: React_2.FunctionComponent<LegacyDatabaseSelectFieldProps>;
-
-// @public @deprecated (undocumented)
-export type DatabaseSelectFieldProps = LegacyDatabaseSelectFieldProps;
-
-// @public (undocumented)
-export type DatabaseSelectFieldSlot = "root" | "input";
-
-// @public (undocumented)
-export type DatabaseSelectFieldStyles = SlotClassNames<DatabaseSelectFieldSlot>;
-
-// @public @deprecated (undocumented)
-export const DedicatedThroughputField: React_2.FunctionComponent<LegacyDedicatedThroughputFieldProps>;
-
-// @public @deprecated (undocumented)
-export type DedicatedThroughputFieldProps = LegacyDedicatedThroughputFieldProps;
-
-// @public (undocumented)
-export type DedicatedThroughputFieldSlot = "root";
-
-// @public (undocumented)
-export type DedicatedThroughputFieldStyles = SlotClassNames<DedicatedThroughputFieldSlot>;
 
 // @public
 export const DEFAULT_VSCODE_ADVISOR_HREF = "vscode:extension/ms-azuretools.vscode-cosmosdb";
@@ -452,7 +362,7 @@ export interface DeleteFeedbackFieldProps {
 }
 
 // @public (undocumented)
-export type DeleteFeedbackFieldSlot = "root" | "textarea";
+export type DeleteFeedbackFieldSlot = 'root' | 'textarea';
 
 // @public (undocumented)
 export type DeleteFeedbackFieldStyles = SlotClassNames<DeleteFeedbackFieldSlot>;
@@ -487,7 +397,7 @@ export interface FieldError {
 }
 
 // @public
-export type FormChromeSlot = "root" | "body" | "messageBar" | "spinner" | "footer" | "status";
+export type FormChromeSlot = 'root' | 'body' | 'messageBar' | 'spinner' | 'footer' | 'status';
 
 // @public
 export const FormFrame: React_2.FunctionComponent<FormFrameProps>;
@@ -497,7 +407,7 @@ export interface FormFrameProps {
     // (undocumented)
     children?: React_2.ReactNode;
     executingLabel?: string;
-    footerLayout?: "start" | "end";
+    footerLayout?: 'start' | 'end';
     // (undocumented)
     isExecuting: boolean;
     noValidate: boolean;
@@ -531,7 +441,7 @@ export interface FormSectionProps {
 }
 
 // @public (undocumented)
-export type FormSectionSlot = "root" | "title";
+export type FormSectionSlot = 'root' | 'title';
 
 // @public (undocumented)
 export type FormSectionStyles = SlotClassNames<FormSectionSlot>;
@@ -556,7 +466,7 @@ export interface FullTextPolicyFieldProps {
 }
 
 // @public (undocumented)
-export type FullTextPolicyFieldSlot = "root" | "defaultLanguage" | "dropdown" | "pathInput" | "pathsHeading" | "pathSection" | "pathHeaderRow" | "pathHeader" | "pathHeaderButton" | "pathIdentity" | "pathName" | "pathStatus" | "pathError" | "pathPanel" | "pathFields" | "inheritDescription" | "addButton";
+export type FullTextPolicyFieldSlot = 'root' | 'defaultLanguage' | 'dropdown' | 'pathInput' | 'pathsHeading' | 'pathSection' | 'pathHeaderRow' | 'pathHeader' | 'pathHeaderButton' | 'pathIdentity' | 'pathName' | 'pathStatus' | 'pathError' | 'pathPanel' | 'pathFields' | 'inheritDescription' | 'addButton';
 
 // @public (undocumented)
 export type FullTextPolicyFieldStyles = SlotClassNames<FullTextPolicyFieldSlot> & {
@@ -564,13 +474,7 @@ export type FullTextPolicyFieldStyles = SlotClassNames<FullTextPolicyFieldSlot> 
 };
 
 // @public
-export type GraphPartitionKeyFieldSlot = "root" | "hint" | "input";
-
-// @public (undocumented)
-export type GraphPartitionKeyFieldStyles = SlotClassNames<GraphPartitionKeyFieldSlot>;
-
-// @public
-export type GraphPartitionKeySetupRowSlot = "root" | "input" | "guidance";
+export type GraphPartitionKeySetupRowSlot = 'root' | 'input' | 'guidance';
 
 // @public (undocumented)
 export type GraphPartitionKeySetupRowStyles = SlotClassNames<GraphPartitionKeySetupRowSlot> & {
@@ -594,7 +498,7 @@ export interface HelpFooterProps {
 }
 
 // @public (undocumented)
-export type HelpFooterSlot = "root" | "text" | "link";
+export type HelpFooterSlot = 'root' | 'text' | 'link';
 
 // @public (undocumented)
 export type HelpFooterStyles = SlotClassNames<HelpFooterSlot>;
@@ -615,389 +519,13 @@ export interface IndexingFieldProps {
 }
 
 // @public (undocumented)
-export type IndexingFieldSlot = "root";
+export type IndexingFieldSlot = 'root';
 
 // @public
-export type IndexingFieldStringKey = "addCollection.indexing" | "addCollection.automatic" | "addCollection.turnOnIndexing" | "addCollection.off" | "addCollection.turnOffIndexing" | "addCollection.indexingOnInfo" | "addCollection.indexingOffInfo" | "common.learnMore";
+export type IndexingFieldStringKey = 'addCollection.indexing' | 'addCollection.automatic' | 'addCollection.turnOnIndexing' | 'addCollection.off' | 'addCollection.turnOffIndexing' | 'addCollection.indexingOnInfo' | 'addCollection.indexingOffInfo' | 'common.learnMore';
 
 // @public (undocumented)
 export type IndexingFieldStyles = SlotClassNames<IndexingFieldSlot>;
-
-// @public
-export const LegacyAnalyticalStoreField: React_2.FunctionComponent<LegacyAnalyticalStoreFieldProps>;
-
-// @public (undocumented)
-export interface LegacyAnalyticalStoreFieldProps {
-    // (undocumented)
-    enabled: boolean;
-    // (undocumented)
-    onChange(enabled: boolean): void;
-    // (undocumented)
-    styles?: AnalyticalStoreFieldStyles;
-    // (undocumented)
-    t: (key: LegacyAnalyticalStoreFieldStringKey, values?: FormatValues) => string;
-}
-
-// @public
-export type LegacyAnalyticalStoreFieldStringKey = "addCollectionUtility.analyticalStoreLabel" | "addCollectionUtility.analyticalStoreTooltip" | "addCollection.on" | "addCollection.off" | "addCollection.enableAnalyticalStore" | "addCollection.disableAnalyticalStore";
-
-// @public
-export const LegacyConfirmIdField: React_2.FunctionComponent<LegacyConfirmIdFieldProps>;
-
-// @public (undocumented)
-export interface LegacyConfirmIdFieldProps {
-    // (undocumented)
-    autoFocus: boolean;
-    // (undocumented)
-    dataTest?: string;
-    // (undocumented)
-    id: string;
-    label: string;
-    // (undocumented)
-    onChange(value: string): void;
-    // (undocumented)
-    styles?: ConfirmIdFieldStyles;
-    // (undocumented)
-    value: string;
-}
-
-// @public
-export const LegacyContainerIdField: React_2.FunctionComponent<LegacyContainerIdFieldProps>;
-
-// @public (undocumented)
-export interface LegacyContainerIdFieldProps {
-    // (undocumented)
-    errorMessage?: string;
-    // (undocumented)
-    onChange(value: string): void;
-    // (undocumented)
-    styles?: ContainerIdFieldStyles;
-    // (undocumented)
-    t: (key: LegacyContainerIdFieldStringKey, values?: FormatValues) => string;
-    // (undocumented)
-    value: string;
-}
-
-// @public
-export type LegacyContainerIdFieldStringKey = "panel.containerLabel" | "addCollection.collectionIdTooltip" | "addCollection.collectionIdLabel" | "addCollection.collectionIdPlaceholder" | "addCollection.collectionIdAriaLabel";
-
-// @public
-export const LegacyCopyableIdField: React_2.FunctionComponent<LegacyCopyableIdFieldProps>;
-
-// @public (undocumented)
-export interface LegacyCopyableIdFieldProps {
-    // (undocumented)
-    id: string;
-    // (undocumented)
-    label: string;
-    // (undocumented)
-    styles?: CopyableIdFieldStyles;
-    // (undocumented)
-    t: CoreTranslate;
-    // (undocumented)
-    value: string;
-}
-
-// @public (undocumented)
-export interface LegacyCreateCollectionFormFieldStyles {
-    // (undocumented)
-    analyticalStore?: AnalyticalStoreFieldStyles;
-    // (undocumented)
-    collectionId?: ContainerIdFieldStyles;
-    // (undocumented)
-    databaseSelect?: DatabaseSelectFieldStyles;
-    // (undocumented)
-    dedicatedThroughput?: DedicatedThroughputFieldStyles;
-    // (undocumented)
-    indexing?: IndexingFieldStyles;
-    // (undocumented)
-    sharding?: ShardingFieldStyles;
-    // (undocumented)
-    shardKey?: ShardKeyFieldStyles;
-    // (undocumented)
-    throughput?: ThroughputFieldStyles;
-    // (undocumented)
-    wildcardIndex?: WildcardIndexFieldStyles;
-}
-
-// @public
-export type LegacyCreateCollectionFormSlot = FormChromeSlot | "accordion";
-
-// @public (undocumented)
-export type LegacyCreateCollectionFormStyles = SlotClassNames<LegacyCreateCollectionFormSlot> & {
-    fields?: LegacyCreateCollectionFormFieldStyles;
-};
-
-// @public
-export const LegacyCreateContainerForm: React_2.FunctionComponent<LegacyCreateContainerFormProps>;
-
-// @public (undocumented)
-export interface LegacyCreateContainerFormFieldStyles {
-    // (undocumented)
-    analyticalStore?: AnalyticalStoreFieldStyles;
-    // (undocumented)
-    containerId?: ContainerIdFieldStyles;
-    // (undocumented)
-    databaseSelect?: DatabaseSelectFieldStyles;
-    // (undocumented)
-    dedicatedThroughput?: DedicatedThroughputFieldStyles;
-    // (undocumented)
-    fullTextPolicy?: FullTextPolicyFieldStyles;
-    // (undocumented)
-    indexing?: IndexingFieldStyles;
-    // (undocumented)
-    legacySdk?: LegacySdkFieldStyles;
-    // (undocumented)
-    partitionKey?: LegacyPartitionKeyFieldStyles;
-    // (undocumented)
-    throughput?: ThroughputFieldStyles;
-    // (undocumented)
-    uniqueKeys?: LegacyUniqueKeysFieldStyles;
-    // (undocumented)
-    vectorPolicy?: VectorPolicyFieldStyles;
-}
-
-// @public (undocumented)
-export interface LegacyCreateContainerFormProps {
-    // (undocumented)
-    controller: CreateContainerController;
-    onAdvancedExpand?(): void;
-    onCancel?(): void;
-    styles?: LegacyCreateContainerFormStyles;
-}
-
-// @public (undocumented)
-export type LegacyCreateContainerFormSlot = FormChromeSlot | "accordion" | "vectorSection";
-
-// @public (undocumented)
-export type LegacyCreateContainerFormStyles = SlotClassNames<LegacyCreateContainerFormSlot> & {
-    fields?: LegacyCreateContainerFormFieldStyles;
-};
-
-// @public
-export const LegacyCreateDatabaseForm: React_2.FunctionComponent<LegacyCreateDatabaseFormProps>;
-
-// @public (undocumented)
-export interface LegacyCreateDatabaseFormProps {
-    autoFocus?: boolean;
-    // (undocumented)
-    controller: CreateDatabaseControllerOf;
-    onCancel?(): void;
-    styles?: LegacyCreateDatabaseFormStyles;
-}
-
-// @public (undocumented)
-export type LegacyCreateDatabaseFormSlot = FormChromeSlot;
-
-// @public (undocumented)
-export type LegacyCreateDatabaseFormStyles = SlotClassNames<LegacyCreateDatabaseFormSlot> & {
-    fields?: {
-        databaseId?: DatabaseIdFieldStyles;
-    };
-};
-
-// @public (undocumented)
-export interface LegacyCreateGraphFormFieldStyles {
-    // (undocumented)
-    databaseSelect?: DatabaseSelectFieldStyles;
-    // (undocumented)
-    dedicatedThroughput?: DedicatedThroughputFieldStyles;
-    // (undocumented)
-    graphId?: ContainerIdFieldStyles;
-    // (undocumented)
-    indexing?: IndexingFieldStyles;
-    // (undocumented)
-    partitionKey?: GraphPartitionKeyFieldStyles;
-    // (undocumented)
-    throughput?: ThroughputFieldStyles;
-}
-
-// @public
-export type LegacyCreateGraphFormSlot = FormChromeSlot;
-
-// @public (undocumented)
-export type LegacyCreateGraphFormStyles = SlotClassNames<LegacyCreateGraphFormSlot> & {
-    fields?: LegacyCreateGraphFormFieldStyles;
-};
-
-// @public (undocumented)
-export interface LegacyCreateTableFormFieldStyles {
-    // (undocumented)
-    dedicatedThroughput?: DedicatedThroughputFieldStyles;
-    // (undocumented)
-    keyspaceSelect?: DatabaseSelectFieldStyles;
-    // (undocumented)
-    schema?: TableSchemaFieldStyles;
-    // (undocumented)
-    tableId?: TableIdFieldStyles;
-    // (undocumented)
-    throughput?: ThroughputFieldStyles;
-}
-
-// @public
-export type LegacyCreateTableFormSlot = FormChromeSlot;
-
-// @public (undocumented)
-export type LegacyCreateTableFormStyles = SlotClassNames<LegacyCreateTableFormSlot> & {
-    fields?: LegacyCreateTableFormFieldStyles;
-};
-
-// @public (undocumented)
-export interface LegacyCreateTablesTableFormFieldStyles {
-    // (undocumented)
-    dedicatedThroughput?: DedicatedThroughputFieldStyles;
-    // (undocumented)
-    indexing?: IndexingFieldStyles;
-    // (undocumented)
-    tableId?: ContainerIdFieldStyles;
-    // (undocumented)
-    throughput?: ThroughputFieldStyles;
-}
-
-// @public
-export type LegacyCreateTablesTableFormSlot = FormChromeSlot;
-
-// @public (undocumented)
-export type LegacyCreateTablesTableFormStyles = SlotClassNames<LegacyCreateTablesTableFormSlot> & {
-    fields?: LegacyCreateTablesTableFormFieldStyles;
-};
-
-// @public
-export const LegacyDatabaseIdField: React_2.FunctionComponent<LegacyDatabaseIdFieldProps>;
-
-// @public (undocumented)
-export interface LegacyDatabaseIdFieldProps {
-    autoFocus?: boolean;
-    // (undocumented)
-    errorMessage?: string;
-    // (undocumented)
-    onChange(value: string): void;
-    // (undocumented)
-    styles?: DatabaseIdFieldStyles;
-    // (undocumented)
-    t: CoreTranslate;
-    // (undocumented)
-    value: string;
-    warningMessage?: string;
-}
-
-// @public
-export const LegacyDatabaseSelectField: React_2.FunctionComponent<LegacyDatabaseSelectFieldProps>;
-
-// @public (undocumented)
-export interface LegacyDatabaseSelectFieldProps {
-    autoFocus?: boolean;
-    // (undocumented)
-    databases: ReadonlyArray<{
-        id: string;
-    }>;
-    errorMessage?: string;
-    // (undocumented)
-    mode: "new" | "existing";
-    // (undocumented)
-    newDatabaseId: string;
-    // (undocumented)
-    onModeChange(mode: "new" | "existing"): void;
-    // (undocumented)
-    onNewDatabaseIdChange(value: string): void;
-    // (undocumented)
-    onSelectDatabase(databaseId: string): void;
-    // (undocumented)
-    selectedDatabaseId: string;
-    // (undocumented)
-    styles?: DatabaseSelectFieldStyles;
-    // (undocumented)
-    t: CoreTranslate;
-    warningMessage?: string;
-}
-
-// @public
-export const LegacyDedicatedThroughputField: React_2.FunctionComponent<LegacyDedicatedThroughputFieldProps>;
-
-// @public (undocumented)
-export interface LegacyDedicatedThroughputFieldProps {
-    // (undocumented)
-    checked: boolean;
-    // (undocumented)
-    onChange(checked: boolean): void;
-    // (undocumented)
-    styles?: DedicatedThroughputFieldStyles;
-    // (undocumented)
-    t: CoreTranslate;
-}
-
-// @public
-export const LegacyDeleteContainerForm: React_2.FunctionComponent<LegacyDeleteContainerFormProps>;
-
-// @public (undocumented)
-export interface LegacyDeleteContainerFormProps {
-    // (undocumented)
-    controller: DeleteContainerControllerOf;
-    onCancel?(): void;
-    styles?: LegacyDeleteFormStyles;
-}
-
-// @public
-export const LegacyDeleteDatabaseForm: React_2.FunctionComponent<LegacyDeleteDatabaseFormProps>;
-
-// @public (undocumented)
-export interface LegacyDeleteDatabaseFormProps {
-    // (undocumented)
-    controller: DeleteDatabaseControllerOf;
-    onCancel?(): void;
-    styles?: LegacyDeleteFormStyles;
-}
-
-// @public (undocumented)
-export interface LegacyDeleteFormFieldStyles {
-    // (undocumented)
-    confirmId?: ConfirmIdFieldStyles;
-    // (undocumented)
-    containerPicker?: ResourcePickerFieldStyles;
-    // (undocumented)
-    copyableId?: CopyableIdFieldStyles;
-    // (undocumented)
-    databasePicker?: ResourcePickerFieldStyles;
-    // (undocumented)
-    feedback?: DeleteFeedbackFieldStyles;
-}
-
-// @public (undocumented)
-export type LegacyDeleteFormSlot = FormChromeSlot;
-
-// @public (undocumented)
-export type LegacyDeleteFormStyles = SlotClassNames<LegacyDeleteFormSlot> & {
-    fields?: LegacyDeleteFormFieldStyles;
-};
-
-// @public
-export const LegacyPartitionKeyField: React_2.FunctionComponent<LegacyPartitionKeyFieldProps>;
-
-// @public (undocumented)
-export interface LegacyPartitionKeyFieldProps {
-    allowSubPartitionKeys: boolean;
-    // (undocumented)
-    canAddPath: boolean;
-    errorMessages: Array<string | undefined>;
-    // (undocumented)
-    onAddPath(): void;
-    // (undocumented)
-    onPathChange(index: number, value: string): void;
-    // (undocumented)
-    onRemovePath(index: number): void;
-    paths: string[];
-    showDefaultSubtext: boolean;
-    // (undocumented)
-    styles?: LegacyPartitionKeyFieldStyles;
-    // (undocumented)
-    t: Translate;
-}
-
-// @public (undocumented)
-export type LegacyPartitionKeyFieldSlot = "root" | "hint" | "input" | "subKeyRow" | "addButton";
-
-// @public (undocumented)
-export type LegacyPartitionKeyFieldStyles = SlotClassNames<LegacyPartitionKeyFieldSlot>;
 
 // @public
 export const LegacySdkField: React_2.FunctionComponent<LegacySdkFieldProps>;
@@ -1014,68 +542,10 @@ export interface LegacySdkFieldProps {
 }
 
 // @public (undocumented)
-export type LegacySdkFieldSlot = "root";
+export type LegacySdkFieldSlot = 'root';
 
 // @public (undocumented)
 export type LegacySdkFieldStyles = SlotClassNames<LegacySdkFieldSlot>;
-
-// @public
-export const LegacyThroughputField: React_2.FunctionComponent<LegacyThroughputFieldProps>;
-
-// @public (undocumented)
-export interface LegacyThroughputFieldProps {
-    // (undocumented)
-    costAcknowledgementText?: string;
-    // (undocumented)
-    costEstimate?: CostEstimate;
-    errorMessage?: string;
-    // (undocumented)
-    isCostAcknowledged: boolean;
-    isSharded: boolean;
-    // (undocumented)
-    mode: "autoscale" | "manual";
-    // (undocumented)
-    onCostAcknowledgedChange(isAcknowledged: boolean): void;
-    // (undocumented)
-    onModeChange(mode: "autoscale" | "manual"): void;
-    // (undocumented)
-    onValueChange(value: number): void;
-    // (undocumented)
-    requiresCostAcknowledgement: boolean;
-    resourceLabel: string;
-    showFreeTierExceedThroughputTooltip: boolean;
-    // (undocumented)
-    styles?: ThroughputFieldStyles;
-    // (undocumented)
-    t: CoreTranslate;
-    // (undocumented)
-    value: number;
-}
-
-// @public
-export const LegacyUniqueKeysField: React_2.FunctionComponent<LegacyUniqueKeysFieldProps>;
-
-// @public (undocumented)
-export interface LegacyUniqueKeysFieldProps {
-    // (undocumented)
-    keys: string[];
-    // (undocumented)
-    onAddKey(): void;
-    // (undocumented)
-    onKeyChange(index: number, value: string): void;
-    // (undocumented)
-    onRemoveKey(index: number): void;
-    // (undocumented)
-    styles?: LegacyUniqueKeysFieldStyles;
-    // (undocumented)
-    t: Translate;
-}
-
-// @public (undocumented)
-export type LegacyUniqueKeysFieldSlot = "root" | "row" | "input" | "addButton";
-
-// @public (undocumented)
-export type LegacyUniqueKeysFieldStyles = SlotClassNames<LegacyUniqueKeysFieldSlot>;
 
 // @public
 export const NameField: React_2.FunctionComponent<NameFieldProps>;
@@ -1114,7 +584,7 @@ export interface NameFieldProps {
 }
 
 // @public (undocumented)
-export type NameFieldSlot = "root" | "input" | "helper";
+export type NameFieldSlot = 'root' | 'input' | 'helper';
 
 // @public (undocumented)
 export type NameFieldStyles = SlotClassNames<NameFieldSlot>;
@@ -1135,7 +605,7 @@ export interface PartitionKeyAdvisorPaneProps {
     badge?: string | false;
     description: string;
     getApplyBlockedReason?(recommendation: PartitionKeyRecommendation): string | undefined;
-    getRequestContext(): Omit<PartitionKeyAdvisorRequest, "description">;
+    getRequestContext(): Omit<PartitionKeyAdvisorRequest, 'description'>;
     // (undocumented)
     icon: React_2.ReactElement;
     // (undocumented)
@@ -1160,24 +630,24 @@ export interface PartitionKeyAdvisorPaneProps {
 }
 
 // @public (undocumented)
-export type PartitionKeyAdvisorPaneSlot = "root" | "header" | "body" | "author" | "intro" | "scenarios" | "scenario" | "result" | "resultHead" | "resultKey" | "resultBody" | "tags" | "resultActions" | "footer" | "privacy";
+export type PartitionKeyAdvisorPaneSlot = 'root' | 'header' | 'body' | 'author' | 'intro' | 'scenarios' | 'scenario' | 'result' | 'resultHead' | 'resultKey' | 'resultBody' | 'tags' | 'resultActions' | 'footer' | 'privacy';
 
 // @public (undocumented)
 export type PartitionKeyAdvisorPaneStyles = SlotClassNames<PartitionKeyAdvisorPaneSlot>;
 
 // @public (undocumented)
-export type PartitionKeyAdvisorPhase = "open" | "recommend" | "recommendError" | "apply" | "close";
+export type PartitionKeyAdvisorPhase = 'open' | 'recommend' | 'recommendError' | 'apply' | 'close';
 
 // @public
 export interface PartitionKeyAssist {
     // (undocumented)
     advisorBadge?: string | false;
-    advisorLayout?: "inline" | "overlay";
+    advisorLayout?: 'inline' | 'overlay';
     advisorProvider?: PartitionKeyAdvisorProvider;
     advisorTitle?: string;
-    copilot?: "built-in" | "host" | false;
+    copilot?: 'built-in' | 'host' | false;
     copilotIcon?: React_2.ReactElement;
-    onOpenCopilot?(request: Omit<PartitionKeyAdvisorRequest, "description">): void;
+    onOpenCopilot?(request: Omit<PartitionKeyAdvisorRequest, 'description'>): void;
     vsCodeAdvisorHref?: string | false;
 }
 
@@ -1190,12 +660,6 @@ export interface PartitionKeyFeedback {
     // (undocumented)
     title: string;
 }
-
-// @public @deprecated (undocumented)
-export const PartitionKeyField: React_2.FunctionComponent<LegacyPartitionKeyFieldProps>;
-
-// @public @deprecated (undocumented)
-export type PartitionKeyFieldProps = LegacyPartitionKeyFieldProps;
 
 // @public
 export const PartitionKeySetupRow: React_2.FunctionComponent<PartitionKeySetupRowProps>;
@@ -1240,7 +704,7 @@ export interface PartitionKeySetupRowProps {
 }
 
 // @public (undocumented)
-export type PartitionKeySetupRowSlot = "root" | "keyRow" | "input" | "guidance" | "levels" | "levelRow" | "levelLabel" | "levelError" | "finalId" | "finalIdDescription" | "levelsUsed" | "addButton";
+export type PartitionKeySetupRowSlot = 'root' | 'keyRow' | 'input' | 'guidance' | 'levels' | 'levelRow' | 'levelLabel' | 'levelError' | 'finalId' | 'finalIdDescription' | 'levelsUsed' | 'addButton';
 
 // @public (undocumented)
 export type PartitionKeySetupRowStyles = SlotClassNames<PartitionKeySetupRowSlot> & {
@@ -1250,19 +714,11 @@ export type PartitionKeySetupRowStyles = SlotClassNames<PartitionKeySetupRowSlot
 // @public
 export interface ResourceCreatorStyles {
     // (undocumented)
-    analyticalStoreField?: AnalyticalStoreFieldStyles;
-    // (undocumented)
     assistButton?: AssistButtonStyles;
     // (undocumented)
     checkboxField?: CheckboxFieldStyles;
     // (undocumented)
     collapsibleSection?: CollapsibleSectionStyles;
-    // (undocumented)
-    confirmIdField?: ConfirmIdFieldStyles;
-    // (undocumented)
-    containerIdField?: ContainerIdFieldStyles;
-    // (undocumented)
-    copyableIdField?: CopyableIdFieldStyles;
     // (undocumented)
     createCollectionForm?: CreateCollectionFormStyles;
     createContainerForm?: CreateContainerFormStyles;
@@ -1278,12 +734,6 @@ export interface ResourceCreatorStyles {
     createTablesTableForm?: CreateTablesTableFormStyles;
     // (undocumented)
     databaseField?: DatabaseFieldStyles;
-    // (undocumented)
-    databaseIdField?: DatabaseIdFieldStyles;
-    // (undocumented)
-    databaseSelectField?: DatabaseSelectFieldStyles;
-    // (undocumented)
-    dedicatedThroughputField?: DedicatedThroughputFieldStyles;
     // (undocumented)
     deleteCollectionForm?: DeleteFormStyles;
     // (undocumented)
@@ -1309,55 +759,13 @@ export interface ResourceCreatorStyles {
     // (undocumented)
     fullTextPolicyField?: FullTextPolicyFieldStyles;
     // (undocumented)
-    graphPartitionKeyField?: GraphPartitionKeyFieldStyles;
-    // (undocumented)
     graphPartitionKeySetupRow?: GraphPartitionKeySetupRowStyles;
     // (undocumented)
     helpFooter?: HelpFooterStyles;
     // (undocumented)
     indexingField?: IndexingFieldStyles;
     // (undocumented)
-    legacyCreateCollectionForm?: LegacyCreateCollectionFormStyles;
-    // (undocumented)
-    legacyCreateContainerForm?: LegacyCreateContainerFormStyles;
-    // (undocumented)
-    legacyCreateDatabaseForm?: LegacyCreateDatabaseFormStyles;
-    // (undocumented)
-    legacyCreateGraphForm?: LegacyCreateGraphFormStyles;
-    // (undocumented)
-    legacyCreateGremlinDatabaseForm?: LegacyCreateDatabaseFormStyles;
-    // (undocumented)
-    legacyCreateKeyspaceForm?: LegacyCreateDatabaseFormStyles;
-    // (undocumented)
-    legacyCreateMongoDatabaseForm?: LegacyCreateDatabaseFormStyles;
-    // (undocumented)
-    legacyCreateTableForm?: LegacyCreateTableFormStyles;
-    // (undocumented)
-    legacyCreateTablesTableForm?: LegacyCreateTablesTableFormStyles;
-    // (undocumented)
-    legacyDeleteCollectionForm?: LegacyDeleteFormStyles;
-    // (undocumented)
-    legacyDeleteContainerForm?: LegacyDeleteFormStyles;
-    // (undocumented)
-    legacyDeleteDatabaseForm?: LegacyDeleteFormStyles;
-    // (undocumented)
-    legacyDeleteGraphForm?: LegacyDeleteFormStyles;
-    // (undocumented)
-    legacyDeleteGremlinDatabaseForm?: LegacyDeleteFormStyles;
-    // (undocumented)
-    legacyDeleteKeyspaceForm?: LegacyDeleteFormStyles;
-    // (undocumented)
-    legacyDeleteMongoDatabaseForm?: LegacyDeleteFormStyles;
-    // (undocumented)
-    legacyDeleteTableForm?: LegacyDeleteFormStyles;
-    // (undocumented)
-    legacyDeleteTablesTableForm?: LegacyDeleteFormStyles;
-    // (undocumented)
-    legacyPartitionKeyField?: LegacyPartitionKeyFieldStyles;
-    // (undocumented)
     legacySdkField?: LegacySdkFieldStyles;
-    // (undocumented)
-    legacyUniqueKeysField?: LegacyUniqueKeysFieldStyles;
     // (undocumented)
     nameField?: NameFieldStyles;
     // (undocumented)
@@ -1371,10 +779,6 @@ export interface ResourceCreatorStyles {
     // (undocumented)
     setupRow?: SetupRowStyles;
     // (undocumented)
-    shardingField?: ShardingFieldStyles;
-    // (undocumented)
-    shardKeyField?: ShardKeyFieldStyles;
-    // (undocumented)
     shardKeySetupRow?: ShardKeySetupRowStyles;
     // (undocumented)
     stopwordSettings?: StopwordSettingsStyles;
@@ -1385,8 +789,6 @@ export interface ResourceCreatorStyles {
     // (undocumented)
     tableSchemaSetupRow?: TableSchemaSetupRowStyles;
     // (undocumented)
-    throughputField?: ThroughputFieldStyles;
-    // (undocumented)
     throughputSetupRow?: ThroughputSetupRowStyles;
     // (undocumented)
     uniqueKeysField?: UniqueKeysFieldStyles;
@@ -1394,8 +796,6 @@ export interface ResourceCreatorStyles {
     validationCallout?: ValidationCalloutStyles;
     // (undocumented)
     vectorPolicyField?: VectorPolicyFieldStyles;
-    // (undocumented)
-    wildcardIndexField?: WildcardIndexFieldStyles;
 }
 
 // @public
@@ -1437,7 +837,7 @@ export interface ResourcePickerFieldProps {
 }
 
 // @public (undocumented)
-export type ResourcePickerFieldSlot = "root" | "spinner" | "dropdown";
+export type ResourcePickerFieldSlot = 'root' | 'spinner' | 'dropdown';
 
 // @public (undocumented)
 export type ResourcePickerFieldStyles = SlotClassNames<ResourcePickerFieldSlot>;
@@ -1454,7 +854,7 @@ export interface SetupCardProps {
 }
 
 // @public (undocumented)
-export type SetupCardSlot = "root";
+export type SetupCardSlot = 'root';
 
 // @public (undocumented)
 export type SetupCardStyles = SlotClassNames<SetupCardSlot>;
@@ -1491,25 +891,13 @@ export interface SetupRowProps {
 }
 
 // @public (undocumented)
-export type SetupRowSlot = "root" | "label" | "content" | "summary" | "note" | "action" | "status" | "editor";
+export type SetupRowSlot = 'root' | 'label' | 'content' | 'summary' | 'note' | 'action' | 'status' | 'editor';
 
 // @public (undocumented)
 export type SetupRowStyles = SlotClassNames<SetupRowSlot>;
 
 // @public
-export type ShardingFieldSlot = "root";
-
-// @public (undocumented)
-export type ShardingFieldStyles = SlotClassNames<ShardingFieldSlot>;
-
-// @public
-export type ShardKeyFieldSlot = "root" | "hint" | "input";
-
-// @public (undocumented)
-export type ShardKeyFieldStyles = SlotClassNames<ShardKeyFieldSlot>;
-
-// @public
-export type ShardKeySetupRowSlot = "root" | "radios" | "input" | "guidance";
+export type ShardKeySetupRowSlot = 'root' | 'radios' | 'input' | 'guidance';
 
 // @public (undocumented)
 export type ShardKeySetupRowStyles = SlotClassNames<ShardKeySetupRowSlot> & {
@@ -1572,25 +960,25 @@ export interface StopwordSettingsProps {
 }
 
 // @public (undocumented)
-export type StopwordSettingsSlot = "root" | "heading" | "introduction" | "presetDropdown" | "wordLists" | "wordField" | "wordTextarea" | "hint" | "error";
+export type StopwordSettingsSlot = 'root' | 'heading' | 'introduction' | 'presetDropdown' | 'wordLists' | 'wordField' | 'wordTextarea' | 'hint' | 'error';
 
 // @public (undocumented)
 export type StopwordSettingsStyles = SlotClassNames<StopwordSettingsSlot>;
 
 // @public
-export type TableIdFieldSlot = "root" | "header" | "row" | "prefix" | "input";
+export type TableIdFieldSlot = 'root' | 'header' | 'row' | 'prefix' | 'input';
 
 // @public (undocumented)
 export type TableIdFieldStyles = SlotClassNames<TableIdFieldSlot>;
 
 // @public
-export type TableSchemaFieldSlot = "root" | "textarea";
+export type TableSchemaFieldSlot = 'root' | 'textarea';
 
 // @public (undocumented)
 export type TableSchemaFieldStyles = SlotClassNames<TableSchemaFieldSlot>;
 
 // @public
-export type TableSchemaSetupRowSlot = "root";
+export type TableSchemaSetupRowSlot = 'root';
 
 // @public (undocumented)
 export type TableSchemaSetupRowStyles = SlotClassNames<TableSchemaSetupRowSlot> & {
@@ -1604,18 +992,6 @@ export interface ThroughputDisplayOptions {
     // (undocumented)
     showCostDisclaimer?: boolean;
 }
-
-// @public @deprecated (undocumented)
-export const ThroughputField: React_2.FunctionComponent<LegacyThroughputFieldProps>;
-
-// @public @deprecated (undocumented)
-export type ThroughputFieldProps = LegacyThroughputFieldProps;
-
-// @public (undocumented)
-export type ThroughputFieldSlot = "root" | "section" | "autoscaleRow" | "minimumRu" | "minimumRuValue" | "multiplier" | "autoscaleInput" | "manualInput" | "secondaryText" | "infoField";
-
-// @public (undocumented)
-export type ThroughputFieldStyles = SlotClassNames<ThroughputFieldSlot>;
 
 // @public
 export const ThroughputSetupRow: React_2.FunctionComponent<ThroughputSetupRowProps>;
@@ -1634,13 +1010,13 @@ export interface ThroughputSetupRowProps {
     isCostAcknowledged: boolean;
     maxRu?: number;
     // (undocumented)
-    mode: "autoscale" | "manual";
+    mode: 'autoscale' | 'manual';
     // (undocumented)
     onCostAcknowledgedChange(isAcknowledged: boolean): void;
     // (undocumented)
     onEditingChange(editing: boolean): void;
     // (undocumented)
-    onModeChange(mode: "autoscale" | "manual"): void;
+    onModeChange(mode: 'autoscale' | 'manual'): void;
     // (undocumented)
     onValueChange(value: number): void;
     rangeError?: string;
@@ -1659,10 +1035,10 @@ export interface ThroughputSetupRowProps {
 }
 
 // @public (undocumented)
-export type ThroughputSetupRowSlot = "editor" | "radios" | "helper" | "grid" | "field" | "input" | "checkbox" | "actions" | "secondaryText";
+export type ThroughputSetupRowSlot = 'editor' | 'radios' | 'helper' | 'grid' | 'field' | 'input' | 'checkbox' | 'actions' | 'secondaryText';
 
 // @public
-export type ThroughputSetupRowStringKey = ThroughputSummaryStringKey | "setup.throughputLabel" | "setup.change" | "setup.editing" | "setup.done" | "setup.autoscaleHelper" | "setup.manualHelper" | "setup.requiredRu" | "setup.sharedThroughputSummary" | "setup.sharedThroughputNote" | "throughput.autoscale" | "throughput.manual" | "throughput.minimumRu" | "throughput.maximumRu" | "throughput.costDisclaimer" | "throughput.capacityCalculatorPrefix" | "throughput.capacityCalculator" | "addCollection.provisionDedicatedThroughput" | "panel.containerLabel";
+export type ThroughputSetupRowStringKey = ThroughputSummaryStringKey | 'setup.throughputLabel' | 'setup.change' | 'setup.editing' | 'setup.done' | 'setup.autoscaleHelper' | 'setup.manualHelper' | 'setup.requiredRu' | 'setup.sharedThroughputSummary' | 'setup.sharedThroughputNote' | 'throughput.autoscale' | 'throughput.manual' | 'throughput.minimumRu' | 'throughput.maximumRu' | 'throughput.costDisclaimer' | 'throughput.capacityCalculatorPrefix' | 'throughput.capacityCalculator' | 'addCollection.provisionDedicatedThroughput' | 'panel.containerLabel';
 
 // @public (undocumented)
 export type ThroughputSetupRowStyles = SlotClassNames<ThroughputSetupRowSlot> & {
@@ -1689,7 +1065,7 @@ export interface UniqueKeysFieldProps {
 }
 
 // @public (undocumented)
-export type UniqueKeysFieldSlot = "root" | "row" | "input" | "helper" | "addButton";
+export type UniqueKeysFieldSlot = 'root' | 'row' | 'input' | 'helper' | 'addButton';
 
 // @public (undocumented)
 export type UniqueKeysFieldStyles = SlotClassNames<UniqueKeysFieldSlot>;
@@ -1714,13 +1090,13 @@ export interface ValidationCalloutProps {
 }
 
 // @public (undocumented)
-export type ValidationCalloutSlot = "root" | "icon" | "title" | "message";
+export type ValidationCalloutSlot = 'root' | 'icon' | 'title' | 'message';
 
 // @public (undocumented)
 export type ValidationCalloutStyles = SlotClassNames<ValidationCalloutSlot>;
 
 // @public (undocumented)
-export type ValidationSeverity = "success" | "warning" | "error";
+export type ValidationSeverity = 'success' | 'warning' | 'error';
 
 // @public
 export const VectorPolicyField: (input: VectorPolicyFieldProps) => React_2.ReactElement;
@@ -1738,16 +1114,10 @@ export interface VectorPolicyFieldProps {
 }
 
 // @public (undocumented)
-export type VectorPolicyFieldSlot = "root" | "entry" | "header" | "indexOptions" | "dropdown" | "addButton" | "infoField";
+export type VectorPolicyFieldSlot = 'root' | 'entry' | 'header' | 'indexOptions' | 'dropdown' | 'addButton' | 'infoField';
 
 // @public (undocumented)
 export type VectorPolicyFieldStyles = SlotClassNames<VectorPolicyFieldSlot>;
-
-// @public
-export type WildcardIndexFieldSlot = "root";
-
-// @public (undocumented)
-export type WildcardIndexFieldStyles = SlotClassNames<WildcardIndexFieldSlot>;
 
 // (No @packageDocumentation comment for this package)
 

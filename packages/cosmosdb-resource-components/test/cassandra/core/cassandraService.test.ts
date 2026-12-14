@@ -147,6 +147,30 @@ describe('createTable over the Cassandra proxy (Data Explorer)', () => {
         expect(statements).toEqual([`CREATE TABLE ks1.t1 ${SCHEMA};`]);
     });
 
+    it('returns the ids CQL folded to lower case, also in the partial result', async () => {
+        const { proxy } = recordingProxy();
+        const { host } = createHost({ [`GET ${KEYSPACES}`]: [{ status: 200, body: { value: [] } }] }, { proxy });
+        const event = await createCassandraService(host).createTable({
+            keyspace: { id: 'SalesKS', isNew: true },
+            tableId: 'Events',
+            schemaText: SCHEMA,
+        });
+        expect(event).toMatchObject({ databaseId: 'salesks', containerId: 'events' });
+
+        const failing = recordingProxy((request) => (request.kind === 'createTable' ? { status: 500 } : undefined));
+        const { host: failingHost } = createHost(
+            { [`GET ${KEYSPACES}`]: [{ status: 200, body: { value: [] } }] },
+            { proxy: failing.proxy },
+        );
+        await expect(
+            createCassandraService(failingHost).createTable({
+                keyspace: { id: 'SalesKS', isNew: true },
+                tableId: 'Events',
+                schemaText: SCHEMA,
+            }),
+        ).rejects.toMatchObject({ partial: { databaseCreated: true, databaseId: 'salesks' } });
+    });
+
     it('reports partial success when the table fails after the keyspace was created (deviation 12)', async () => {
         const { proxy } = recordingProxy((request) =>
             request.kind === 'createTable' ? { status: 403, message: 'Forbidden by RBAC' } : undefined,

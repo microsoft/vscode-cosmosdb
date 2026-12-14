@@ -9,8 +9,6 @@ import * as React from 'react';
 import {
     CreateTablesTableForm,
     DeleteTablesTableForm,
-    LegacyCreateTablesTableForm,
-    LegacyDeleteTablesTableForm,
     useCreateTablesTable,
     useDeleteTablesTable,
     type HostContext,
@@ -23,7 +21,7 @@ interface FormProps {
     previewHost: PreviewHost;
     preset: Preset;
     onComplete(message: string): void;
-    /** Default ("Recommended setup") or legacy forms, theme and host panel width. */
+    /** Theme and host panel width. */
     options?: FormLayoutOptions;
 }
 
@@ -60,11 +58,7 @@ export const CreateTablePreview = ({
                 Reload form data
             </button>
             <PreviewFrame options={options}>
-                {options.layout === 'default' ? (
-                    <CreateTablesTableForm controller={controller} autoFocus={previewHost === 'explorer'} />
-                ) : (
-                    <LegacyCreateTablesTableForm controller={controller} autoFocus={previewHost === 'explorer'} />
-                )}
+                <CreateTablesTableForm controller={controller} autoFocus={previewHost === 'explorer'} />
             </PreviewFrame>
         </>
     );
@@ -115,11 +109,7 @@ export const DeleteTablePreview = ({
 
     return (
         <PreviewFrame options={options}>
-            {options.layout === 'default' ? (
-                <DeleteTablesTableForm controller={controller} />
-            ) : (
-                <LegacyDeleteTablesTableForm controller={controller} />
-            )}
+            <DeleteTablesTableForm controller={controller} />
         </PreviewFrame>
     );
 };

@@ -171,11 +171,15 @@ export interface DataPlaneTransport {
     listOffers(signal?: AbortSignal): Promise<SdkOfferDefinition[]>;
     /** `databases.create`; must reject with an error carrying `code === 409` when the database exists. */
     createDatabase(body: SdkDatabaseRequest, signal?: AbortSignal): Promise<void>;
-    /** `databases.createIfNotExists` followed by `containers.create`. */
+    /**
+     * `databases.createIfNotExists` followed by `containers.create`. With `createDatabase: false` (the form picked an
+     * existing database) the database is not created, so a database deleted since the form loaded fails the call.
+     */
     createContainer(
         databaseBody: SdkDatabaseRequest,
         containerBody: SdkContainerRequest,
         signal?: AbortSignal,
+        createDatabase?: boolean,
     ): Promise<{ databaseCreated: boolean }>;
     /** `database(id).delete()`; must reject with an error carrying `code === 404` when the database does not exist. */
     deleteDatabase(databaseId: string, signal?: AbortSignal): Promise<void>;
@@ -191,6 +195,7 @@ export interface TelemetryEvent {
     durationMs?: number;
     /** Never contains resource names, keys or tokens. */
     properties?: Record<string, string | number | boolean | undefined>;
+    /** `message` is the error category (a `ResourceErrorCode`), never the service text, which can name resources. */
     error?: { code?: string; status?: number; message: string };
 }
 

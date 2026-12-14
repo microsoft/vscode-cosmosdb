@@ -9,7 +9,6 @@ import { type CoreTranslate } from '../../core/index.js';
 import { useFormStyles } from '../styles/formStyles.js';
 import { mergeSlotClassNames } from '../styles/StylesProvider.js';
 import { type FormChromeSlot, type FormFrameStyles } from '../styles/types.js';
-import { PackageIdentifierBanner } from './PackageIdentifierBanner.js';
 
 export interface FormFrameProps {
     /** Stable E2E selector for the form root; scope field and action selectors to this form. */
@@ -34,7 +33,7 @@ export interface FormFrameProps {
      * button, right-aligned on a raised footer, as in the New Container design.
      */
     footerLayout?: 'start' | 'end';
-    /** Class names per slot (`messageBar` styles the package banner; `spinner` is not used by the frame itself). */
+    /** Class names per slot (`spinner` is not used by the frame itself). */
     styles?: FormFrameStyles;
     children?: React.ReactNode;
 }
@@ -135,10 +134,7 @@ export const FormFrame: React.FunctionComponent<FormFrameProps> = ({
                 onSubmit();
             }}
         >
-            <div className={classes.body}>
-                <PackageIdentifierBanner className={classes.messageBar} />
-                {children}
-            </div>
+            <div className={classes.body}>{children}</div>
             <div className={classes.footer}>
                 {isEnd && isExecuting && spinner}
                 {isEnd ? cancelButton : submitButton}

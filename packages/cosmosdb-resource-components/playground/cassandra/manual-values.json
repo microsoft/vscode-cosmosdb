@@ -720,7 +720,7 @@
     },
     {
       "id": "AT-24",
-      "title": "Known limitation: two `WITH` clauses (C15)",
+      "title": "Schema with its own `WITH` clause plus throughput (C15)",
       "account": "K1",
       "hosts": "both",
       "workflow": "create-table",
@@ -731,7 +731,7 @@
       "throughputMode": "autoscale",
       "throughputValue": 1000,
       "serviceDependent": true,
-      "expected": "Explorer: [S] the statement contains … WITH CLUSTERING ORDER BY (reading_time DESC) WITH cosmosdb_autoscale_max_throughput=1000;, which is invalid CQL. Expected: the proxy's error in the banner, as with the old panel (plan §5.3). Workaround: AT-15.\nPortal: ✅ clusterKeys: [{ reading_time, Desc }], options: { autoscaleSettings: { maxThroughput: 1000 } }."
+      "expected": "Explorer: ✅ the statement contains … WITH CLUSTERING ORDER BY (reading_time DESC) AND cosmosdb_autoscale_max_throughput=1000; (one WITH clause, joined with AND).\nPortal: ✅ clusterKeys: [{ reading_time, Desc }], options: { autoscaleSettings: { maxThroughput: 1000 } }."
     },
     {
       "id": "AT-25",

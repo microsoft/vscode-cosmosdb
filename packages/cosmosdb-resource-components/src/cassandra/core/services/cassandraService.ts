@@ -151,6 +151,10 @@ export const createCassandraService = (host: HostContext): CassandraService => {
                 async (): Promise<CreatedEvent> => {
                     assertValidId(keyspaceId);
                     assertValidId(tableId);
+                    // The proxy runs CQL with unquoted names, which fold to lower case; ARM keeps the ids as typed.
+                    const fold = (id: string): string => (tableTransport === 'proxy' ? id.toLowerCase() : id);
+                    const createdKeyspaceId = fold(keyspaceId);
+                    const createdTableId = fold(tableId);
                     let databaseCreated = false;
                     try {
                         if (tableTransport === 'proxy') {
@@ -240,10 +244,15 @@ export const createCassandraService = (host: HostContext): CassandraService => {
                                       cause: error,
                                   });
                         throw databaseCreated
-                            ? typed.withPartial({ databaseCreated: true, databaseId: keyspaceId })
+                            ? typed.withPartial({ databaseCreated: true, databaseId: createdKeyspaceId })
                             : typed;
                     }
-                    return { databaseId: keyspaceId, containerId: tableId, databaseCreated, containerCreated: true };
+                    return {
+                        databaseId: createdKeyspaceId,
+                        containerId: createdTableId,
+                        databaseCreated,
+                        containerCreated: true,
+                    };
                 },
             );
             progress.complete();

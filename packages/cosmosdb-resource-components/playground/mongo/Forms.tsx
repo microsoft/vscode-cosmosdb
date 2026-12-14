@@ -11,10 +11,6 @@ import {
     CreateMongoDatabaseForm,
     DeleteCollectionForm,
     DeleteMongoDatabaseForm,
-    LegacyCreateCollectionForm,
-    LegacyCreateMongoDatabaseForm,
-    LegacyDeleteCollectionForm,
-    LegacyDeleteMongoDatabaseForm,
     useCreateCollection,
     useCreateMongoDatabase,
     useDeleteCollection,
@@ -28,7 +24,7 @@ interface FormProps {
     host: HostContext;
     previewHost: PreviewHost;
     onComplete(message: string): void;
-    /** Default ("Recommended setup") or legacy forms, theme and host panel width. */
+    /** Theme and host panel width. */
     options?: FormLayoutOptions;
 }
 
@@ -47,11 +43,7 @@ export const DatabasePreview = ({
                 Reload form data
             </button>
             <PreviewFrame options={options}>
-                {options.layout === 'default' ? (
-                    <CreateMongoDatabaseForm controller={controller} autoFocus={previewHost === 'explorer'} />
-                ) : (
-                    <LegacyCreateMongoDatabaseForm controller={controller} autoFocus={previewHost === 'explorer'} />
-                )}
+                <CreateMongoDatabaseForm controller={controller} autoFocus={previewHost === 'explorer'} />
             </PreviewFrame>
         </>
     );
@@ -79,19 +71,11 @@ export const CollectionPreview = ({
                 Reload form data
             </button>
             <PreviewFrame options={options}>
-                {options.layout === 'default' ? (
-                    <CreateCollectionForm
-                        controller={controller}
-                        autoFocus={previewHost === 'explorer'}
-                        onAdvancedExpand={() => onComplete('Advanced section expanded (Data Explorer traces it).')}
-                    />
-                ) : (
-                    <LegacyCreateCollectionForm
-                        controller={controller}
-                        autoFocus={previewHost === 'explorer'}
-                        onAdvancedExpand={() => onComplete('Advanced section expanded (Data Explorer traces it).')}
-                    />
-                )}
+                <CreateCollectionForm
+                    controller={controller}
+                    autoFocus={previewHost === 'explorer'}
+                    onAdvancedExpand={() => onComplete('Advanced section expanded (Data Explorer traces it).')}
+                />
             </PreviewFrame>
         </>
     );
@@ -121,11 +105,7 @@ export const DeleteDatabasePreview = ({
     });
     return (
         <PreviewFrame options={options}>
-            {options.layout === 'default' ? (
-                <DeleteMongoDatabaseForm controller={controller} />
-            ) : (
-                <LegacyDeleteMongoDatabaseForm controller={controller} />
-            )}
+            <DeleteMongoDatabaseForm controller={controller} />
         </PreviewFrame>
     );
 };
@@ -150,11 +130,7 @@ export const DeleteCollectionPreview = ({
     });
     return (
         <PreviewFrame options={options}>
-            {options.layout === 'default' ? (
-                <DeleteCollectionForm controller={controller} />
-            ) : (
-                <LegacyDeleteCollectionForm controller={controller} />
-            )}
+            <DeleteCollectionForm controller={controller} />
         </PreviewFrame>
     );
 };

@@ -64,8 +64,7 @@ const COST_ACK_ERRORS: ReadonlyArray<StringKey | undefined> = [
 /**
  * "New Graph" form for Azure Cosmos DB for Apache Gremlin in the "Recommended setup" design: database and graph names,
  * a setup card with the Throughput summary row and the single-path Partition key row (with the VS Code help footer),
- * free-tier indexing behind "Additional graph settings", and a Cancel / Review + create footer. Same hook, native
- * partition key check, validation and request as `LegacyCreateGraphForm`, which keeps Data Explorer's panel layout.
+ * free-tier indexing behind "Additional graph settings", and a Cancel / Review + create footer.
  */
 export const CreateGraphForm: React.FunctionComponent<CreateGraphFormProps> = ({
     controller,

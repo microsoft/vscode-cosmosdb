@@ -290,7 +290,7 @@ export const createResourceCore = (
                 error: {
                     code: typed?.serviceCode ?? typed?.code,
                     status: typed?.status,
-                    message: getErrorMessage(error),
+                    message: typed?.code ?? 'UnknownError',
                 },
             });
             throw error;

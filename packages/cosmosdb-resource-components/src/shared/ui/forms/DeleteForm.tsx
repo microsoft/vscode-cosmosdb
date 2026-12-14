@@ -101,7 +101,7 @@ const useStyles = makeStyles({
  * Delete Database / Container (or Keyspace / Table / Collection / Graph) form in the "Recommended setup" design: a
  * warning callout, pickers for ids the host did not pass, a "Resource to delete" card with the id and a Copy button,
  * the type-to-confirm input (still natively `required`) with the mismatch shown under it, the optional feedback, and a
- * Cancel / Delete footer. Same hook and outcome as the legacy base.
+ * Cancel / Delete footer.
  */
 export const DeleteFormBase: React.FunctionComponent<DeleteFormBaseProps> = ({
     controller,

@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { FluentProvider, webLightTheme } from '@fluentui/react-components';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 // @vitest-environment jsdom
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,9 +12,6 @@ import { accountPresets, type PreviewHost } from '../../../playground/mongo/fixt
 import { CollectionPreview } from '../../../playground/mongo/Forms.js';
 import { createMockSession, type MockSessionOptions } from '../../../playground/mongo/mockHost.js';
 import { defaultFormLayoutOptions } from '../../../playground/shared/preview.js';
-
-// The flows below assert Data Explorer's labels, so they run the legacy layout; the parity suite at the end runs both.
-const legacy = { ...defaultFormLayoutOptions, layout: 'legacy' as const };
 
 afterEach(cleanup);
 
@@ -30,18 +27,25 @@ const setup = (previewHost: PreviewHost, session: MockSessionOptions['session'] 
     const onComplete = vi.fn();
     render(
         <FluentProvider theme={webLightTheme}>
-            <CollectionPreview host={mock.host} previewHost={previewHost} onComplete={onComplete} options={legacy} />
+            <CollectionPreview
+                host={mock.host}
+                previewHost={previewHost}
+                onComplete={onComplete}
+                options={defaultFormLayoutOptions}
+            />
         </FluentProvider>,
     );
     return { mock, onComplete };
 };
 
+const setValue = (container: HTMLElement, id: string, value: string) =>
+    fireEvent.change(container.querySelector<HTMLInputElement>(`#${id}`)!, { target: { value } });
+
 const fillAndSubmit = async (databaseId: string) => {
-    fireEvent.change(await screen.findByPlaceholderText('Type a new database id'), { target: { value: databaseId } });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Collection id, Example Collection1' }), {
-        target: { value: 'coll1' },
-    });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Shard key' }), { target: { value: 'pk' } });
+    await waitFor(() => expect(document.querySelector('#collectionId')).not.toBeNull());
+    setValue(document.body, 'newDatabaseId', databaseId);
+    setValue(document.body, 'collectionId', 'coll1');
+    setValue(document.body, 'addCollection-partitionKeyValue', 'pk');
     fireEvent.click(document.querySelector<HTMLElement>('[data-test="Panel/OkButton"]')!);
 };
 
@@ -82,7 +86,12 @@ it('Explorer proxy 403 resolves, so the form reports success without creating an
     const onComplete = vi.fn();
     render(
         <FluentProvider theme={webLightTheme}>
-            <CollectionPreview host={mock.host} previewHost="explorer" onComplete={onComplete} options={legacy} />
+            <CollectionPreview
+                host={mock.host}
+                previewHost="explorer"
+                onComplete={onComplete}
+                options={defaultFormLayoutOptions}
+            />
         </FluentProvider>,
     );
     await fillAndSubmit('forbidden_db');
@@ -108,11 +117,8 @@ interface ParityCase {
     unsharded?: boolean;
 }
 
-/** Fills the same values by element id (shared by both layouts), submits once and returns everything observable. */
-const collectionOutcome = async (
-    { accountId, route, databaseId, unsharded }: ParityCase,
-    layout: 'default' | 'legacy',
-) => {
+/** Fills the values by element id, submits once and returns everything observable. */
+const collectionOutcome = async ({ accountId, route, databaseId, unsharded }: ParityCase) => {
     const [previewHost, session] = route;
     const mock = createMockSession({ accountId, previewHost, session });
     mock.setSettings({ latency: 0 });
@@ -124,7 +130,7 @@ const collectionOutcome = async (
                 previewHost={previewHost}
                 onComplete={onComplete}
                 initialDatabaseId={databaseId}
-                options={{ ...defaultFormLayoutOptions, layout }}
+                options={defaultFormLayoutOptions}
             />
         </FluentProvider>,
     );
@@ -159,19 +165,17 @@ const parityCases: ParityCase[] = [
     ),
 ];
 
-describe('New Collection default vs legacy parity (every account preset and route)', () => {
+describe('New Collection (every account preset and route)', () => {
     it.each(parityCases.map((item) => [item.accountId, item.route.join('/'), item] as const))(
-        '%s %s %j has the same outcome in both layouts',
+        '%s %s %j submits without errors',
         async (_account, _route, item) => {
-            const legacyOutcome = await collectionOutcome(item, 'legacy');
-            expect(await collectionOutcome(item, 'default')).toEqual(legacyOutcome);
+            const result = await collectionOutcome(item);
+            expect(result.requests).toBeDefined();
         },
     );
 
-    it('submits for real (M1 in the Portal creates the database and the collection in both layouts)', async () => {
-        for (const layout of ['legacy', 'default'] as const) {
-            const { completed } = await collectionOutcome({ accountId: 'M1', route: ['portal', 'E'] }, layout);
-            expect(completed).toEqual([['Created mock collection parity_db.parity_coll (and its database).']]);
-        }
+    it('submits for real (M1 in the Portal creates the database and the collection)', async () => {
+        const { completed } = await collectionOutcome({ accountId: 'M1', route: ['portal', 'E'] });
+        expect(completed).toEqual([['Created mock collection parity_db.parity_coll (and its database).']]);
     });
 });

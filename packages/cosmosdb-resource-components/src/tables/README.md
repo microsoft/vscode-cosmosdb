@@ -16,13 +16,19 @@ import { CreateTablesTableForm, useCreateTablesTable } from "@azure/cosmosdb-res
 React and `@fluentui/react-components` (Fluent UI v9) are peer dependencies and must come from the host. The package
 never imports `@azure/cosmos`.
 
-Layers exported from the one entry:
+Layers exported from the one entry. The React-free layers (headless core and `createDataPlaneTransport`) are also
+available from `@azure/cosmosdb-resource-components/tables/headless`, which loads neither React nor Fluent UI, so Node
+consumers without the UI peers can use them:
+
+```ts
+import { createDataPlaneTransport } from "@azure/cosmosdb-resource-components/tables/headless";
+```
 
 | Layer                      | What you get                                                                                                                                                      |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Headless core              | Host contract types, the table form model (`tableFormReducer`, `validateTableForm`, ...), request builders, `createTablesService`, ARM client, strings. No React. |
 | Hooks                      | `useCreateTablesTable`, `useDeleteTablesTable` and message helpers.                                                                                               |
-| Fluent UI v9 UI            | `CreateTablesTableForm`, `DeleteTablesTableForm`, legacy (Data Explorer parity) forms, reusable fields, `FormFrame`, `ResourceCreatorStylesProvider`.             |
+| Fluent UI v9 UI            | `CreateTablesTableForm`, `DeleteTablesTableForm`, reusable fields, `FormFrame`, `ResourceCreatorStylesProvider`.                                                  |
 | `createDataPlaneTransport` | Adapts a host-owned Cosmos DB client (structurally typed as `CosmosClientLike`) to the package's `DataPlaneTransport`.                                            |
 
 Supported operations:
@@ -152,51 +158,13 @@ const controller = useDeleteTablesTable(host); // no tableId: the form starts wi
 return <DeleteTablesTableForm controller={controller} onCancel={close} />;
 ```
 
-### LegacyCreateTablesTableForm
-
-Classic Data Explorer parity New Table form: table id, free-tier indexing, dedicated throughput and the throughput
-field (capped at 10,000 RU/s), error and free-tier banners, and an OK / Cancel footer. Same hook, validation and request
-as `CreateTablesTableForm`. There is no database, partition key or Advanced section.
-
-| Prop         | Type                                | Required | Why it is needed                                                                                                               |
-| ------------ | ----------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `controller` | `CreateTablesTableController`       | Yes      | Supplies state, validation and submit (same controller as the default form).                                                   |
-| `onCancel`   | `() => void`                        | No       | A Cancel button is shown only when this is supplied.                                                                           |
-| `autoFocus`  | `boolean`                           | No       | Focuses the table id once the form is ready.                                                                                   |
-| `styles`     | `LegacyCreateTablesTableFormStyles` | No       | Class names per slot; `fields.tableId`, `fields.indexing`, `fields.dedicatedThroughput`, `fields.throughput` style the fields. |
-
-```tsx
-import { LegacyCreateTablesTableForm, useCreateTablesTable } from "@azure/cosmosdb-resource-components/tables";
-
-const controller = useCreateTablesTable(host);
-return <LegacyCreateTablesTableForm controller={controller} onCancel={close} autoFocus />;
-```
-
-### LegacyDeleteTablesTableForm
-
-Classic Data Explorer parity Delete Table form: read-only id with Copy, type-to-confirm, feedback and OK when
-`tableId` is passed to the hook; a table picker first otherwise.
-
-| Prop         | Type                          | Required | Why it is needed                                                                            |
-| ------------ | ----------------------------- | -------- | ------------------------------------------------------------------------------------------- |
-| `controller` | `DeleteTablesTableController` | Yes      | Supplies the picker, confirmation, feedback and `submit`.                                   |
-| `onCancel`   | `() => void`                  | No       | A Cancel button is shown only when this is supplied.                                        |
-| `styles`     | `LegacyDeleteFormStyles`      | No       | Class names per slot; `containerPicker` is the table picker (shown only without `tableId`). |
-
-```tsx
-import { LegacyDeleteTablesTableForm, useDeleteTablesTable } from "@azure/cosmosdb-resource-components/tables";
-
-const controller = useDeleteTablesTable(host, { tableId });
-return <LegacyDeleteTablesTableForm controller={controller} onCancel={close} />;
-```
-
 ### Quick start
 
 There is no separate quick start component. Pass `isQuickstart: true` to `useCreateTablesTable`: the controller
 pre-fills `SampleTable` (`QuickstartDefaults.tableId`) with autoscale throughput up to 1,000 RU/s, opts into dedicated
 throughput when `TablesDB` is shared, and `CreateTablesTableForm` shows a three-step guide (name, throughput, create;
 the throughput step is skipped when the form has no throughput row, for example serverless). Every value stays editable.
-`LegacyCreateTablesTableForm` does not render the tour. An existing `SampleTable` is not renamed: the create reports
+An existing `SampleTable` is not renamed: the create reports
 `AlreadyExists`.
 
 ```tsx
@@ -207,21 +175,16 @@ return <CreateTablesTableForm controller={controller} onCancel={close} />;
 ### Fields and form chrome
 
 For hosts composing their own form (the table wording comes from the controller's translator `t`). Each field also
-accepts an optional `styles`. Aliases in parentheses are the underlying shared names.
+accepts an optional `styles`.
 
-| Component                                                     | Key props                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NameField`                                                   | `id`, `label`, `value`, `onChange` (required); `info`, `required`, `placeholder`, `error`, `warning`, `helper`, `autoFocus`, `nativeRequired`, `dataTest`, `inputRef`.                                                                                                                                                                                                                                                                                                 |
-| `ThroughputSetupRow`                                          | `t`, `mode`, `value`, `editing`, `onEditingChange`, `showErrors`, `requiresCostAcknowledgement`, `isCostAcknowledged`, `onModeChange`, `onValueChange`, `onCostAcknowledgedChange` (required); `costEstimate`, `rangeError`, `blockingError`, `costAcknowledgementText`, `costAcknowledgementError`, `freeTierHint`, `shared` (`SharedThroughputOptions`: shared database), `maxRu` (use `TABLES_MAX_THROUGHPUT`), `showCostDisclaimer`, `showCapacityCalculatorLink`. |
-| `FreeTierIndexingField`                                       | `t`, `enabled`, `onChange`.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `LegacyTableIdField` / `TableIdField` (deprecated alias)      | `t`, `value`, `onChange`; `errorMessage`.                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `LegacyDedicatedThroughputField` / `DedicatedThroughputField` | `t`, `checked`, `onChange`.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `LegacyThroughputField` / `ThroughputField`                   | `t`, `resourceLabel`, `mode`, `value`, `isSharded` (pass `false` for tables), `requiresCostAcknowledgement`, `isCostAcknowledged`, `showFreeTierExceedThroughputTooltip`, `onModeChange`, `onValueChange`, `onCostAcknowledgedChange`; `costEstimate`, `costAcknowledgementText`, `errorMessage`.                                                                                                                                                                      |
-| `LegacyConfirmIdField` / `ConfirmIdField`                     | `id`, `label`, `value`, `autoFocus`, `onChange`; `dataTest`.                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `LegacyCopyableIdField` / `CopyableIdField`                   | `t`, `id`, `label`, `value`.                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `DeleteFeedbackField`                                         | `id`, `title`, `reason`, `value`, `onChange`; `aside`, `maxLength`, `characterCount`, `limitReached`.                                                                                                                                                                                                                                                                                                                                                                  |
-| `ResourcePickerField`                                         | `id`, `label`, `placeholder`, `emptyText`, `loadingText`, `picker` (`PickerState`), `disabled`, `onSelect`; `value`.                                                                                                                                                                                                                                                                                                                                                   |
-| `FormFrame`                                                   | `t`, `noValidate`, `submitDisabled`, `isExecuting`, `onSubmit` (required); `testId`, `onCancel`, `submitLabel`, `executingLabel`, `footerLayout`, `children`.                                                                                                                                                                                                                                                                                                          |
+| Component               | Key props                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NameField`             | `id`, `label`, `value`, `onChange` (required); `info`, `required`, `placeholder`, `error`, `warning`, `helper`, `autoFocus`, `nativeRequired`, `dataTest`, `inputRef`.                                                                                                                                                                                                                                                                                                 |
+| `ThroughputSetupRow`    | `t`, `mode`, `value`, `editing`, `onEditingChange`, `showErrors`, `requiresCostAcknowledgement`, `isCostAcknowledged`, `onModeChange`, `onValueChange`, `onCostAcknowledgedChange` (required); `costEstimate`, `rangeError`, `blockingError`, `costAcknowledgementText`, `costAcknowledgementError`, `freeTierHint`, `shared` (`SharedThroughputOptions`: shared database), `maxRu` (use `TABLES_MAX_THROUGHPUT`), `showCostDisclaimer`, `showCapacityCalculatorLink`. |
+| `FreeTierIndexingField` | `t`, `enabled`, `onChange`.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `DeleteFeedbackField`   | `id`, `title`, `reason`, `value`, `onChange`; `aside`, `maxLength`, `characterCount`, `limitReached`.                                                                                                                                                                                                                                                                                                                                                                  |
+| `ResourcePickerField`   | `id`, `label`, `placeholder`, `emptyText`, `loadingText`, `picker` (`PickerState`), `disabled`, `onSelect`; `value`.                                                                                                                                                                                                                                                                                                                                                   |
+| `FormFrame`             | `t`, `noValidate`, `submitDisabled`, `isExecuting`, `onSubmit` (required); `testId`, `onCancel`, `submitLabel`, `executingLabel`, `footerLayout`, `children`.                                                                                                                                                                                                                                                                                                          |
 
 Prop types are in `api-extractor/reports/cosmosdb-resource-components-tables.api.md`.
 
@@ -372,7 +335,7 @@ Open the Vite URL and select the `#tables` view. Files are under `playground/tab
 | File            | Role                                                                                                                                       |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `TablesApp.tsx` | The page: preset, host, session, account and mock-behavior controls, an expectations panel and the mock inspector.                         |
-| `Forms.tsx`     | `CreateTablePreview` / `DeleteTablePreview`: the hooks wired to the default or legacy forms.                                               |
+| `Forms.tsx`     | `CreateTablePreview` / `DeleteTablePreview`: the hooks wired to the forms.                                                                 |
 | `mockHost.ts`   | `createMockSession`: an in-memory account behind a real `HostContext` (ARM `httpClient` and a `DataPlaneTransport` intercepted in memory). |
 | `fixtures.ts`   | Account fixtures T1-T7, preset manual cases, and the initial form state per preset.                                                        |
 
@@ -391,7 +354,6 @@ Try each form:
 - **Hosts.** "Portal (ARM only)" has a toggle for the `tablesDb.readOffer` hook (preset 4P). "Data Explorer" sets
   `reads: "dataPlane"` and offers sessions E (Entra ID, ARM writes), E-CS (connection string, synthetic account without ARM
   coordinates), E-SDK (`enableSDKoperations`) and E-SDK-RBAC (Entra token attempted on the data plane).
-- **Layout.** The layout controls switch between the default and legacy forms, the theme and the panel width.
 - **Reset case** creates a fresh in-memory session; "Delete elsewhere" removes a table without a request.
 
 Edit package source and save to preview changes.
@@ -403,12 +365,10 @@ Styling is shared by every entry: see [../../docs/styling.md](../../docs/styling
 
 Tables-specific parts:
 
-- `ResourceCreatorStyles` keys: `createTablesTableForm`, `deleteTablesTableForm`, `legacyCreateTablesTableForm`,
-  `legacyDeleteTablesTableForm`. The table forms also reuse the shared container entries (`containerIdField`,
-  `indexingField`, `throughputField`, ...).
-- Form `fields` slots: `CreateTablesTableForm` -> `tableName`, `throughput`, `indexing`; `LegacyCreateTablesTableForm` ->
-  `tableId`, `indexing`, `dedicatedThroughput`, `throughput`. Delete forms take `DeleteFormStyles` /
-  `LegacyDeleteFormStyles`.
+- `ResourceCreatorStyles` keys: `createTablesTableForm`, `deleteTablesTableForm`. The table forms also reuse the shared
+  container entries (`containerIdField`,
+  `indexingField`, ...).
+- Form `fields` slots: `CreateTablesTableForm` -> `tableName`, `throughput`, `indexing`. Delete forms take `DeleteFormStyles`.
 - Precedence, lowest first: package defaults, the provider's component entry, the provider's form `fields` entry, then
   the `styles` prop.
 - Strings are English and Table-worded ("Table name", "TablesDB"). Override them with `host.strings`

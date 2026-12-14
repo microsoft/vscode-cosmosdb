@@ -4,14 +4,16 @@
 
 The Cassandra module covers Azure Cosmos DB for Apache Cassandra **keyspaces** and **tables**:
 
-| Operation                                    | Hook                | Form                                             |
-| -------------------------------------------- | ------------------- | ------------------------------------------------ |
-| New Keyspace                                 | `useCreateKeyspace` | `CreateKeyspaceForm`, `LegacyCreateKeyspaceForm` |
-| Add Table (optionally creating the keyspace) | `useCreateTable`    | `CreateTableForm`, `LegacyCreateTableForm`       |
-| Delete Keyspace                              | `useDeleteKeyspace` | `DeleteKeyspaceForm`, `LegacyDeleteKeyspaceForm` |
-| Delete Table                                 | `useDeleteTable`    | `DeleteTableForm`, `LegacyDeleteTableForm`       |
+| Operation                                    | Hook                | Form                 |
+| -------------------------------------------- | ------------------- | -------------------- |
+| New Keyspace                                 | `useCreateKeyspace` | `CreateKeyspaceForm` |
+| Add Table (optionally creating the keyspace) | `useCreateTable`    | `CreateTableForm`    |
+| Delete Keyspace                              | `useDeleteKeyspace` | `DeleteKeyspaceForm` |
+| Delete Table                                 | `useDeleteTable`    | `DeleteTableForm`    |
 
-Import path: `@azure/cosmosdb-resource-components/cassandra`. It exports four layers:
+Import path: `@azure/cosmosdb-resource-components/cassandra`. The React-free layers (headless core and
+`createDataPlaneTransport`) are also available from `@azure/cosmosdb-resource-components/cassandra/headless`, which loads
+neither React nor Fluent UI. The main entry exports four layers:
 
 - **Headless core** (React-free): host contract types, form models and reducers, the CQL column-definition parser,
   request builders (ARM bodies and CQL), `createCassandraService`, strings. See [Headless core](#headless-core).
@@ -88,25 +90,6 @@ const controller = useCreateTable(host, { initialKeyspaceId: "ks1", onCreated: r
 <CreateTableForm controller={controller} onCancel={close} autoFocus />;
 ```
 
-### LegacyCreateTableForm
-
-Data Explorer parity panel: keyspace select, `CREATE TABLE ks.` + table id, column definitions, dedicated throughput,
-throughput, error banner and OK / Cancel footer. Same hook, validation and request as `CreateTableForm`.
-
-| Prop         | Type                          | Required | Why it is needed                                                                                            |
-| ------------ | ----------------------------- | -------- | ----------------------------------------------------------------------------------------------------------- |
-| `controller` | `CreateTableController`       | Yes      | From `useCreateTable`.                                                                                      |
-| `onCancel`   | `() => void`                  | No       | Shows a Cancel button when supplied.                                                                        |
-| `autoFocus`  | `boolean`                     | No       | Focuses the new keyspace id once ready.                                                                     |
-| `styles`     | `LegacyCreateTableFormStyles` | No       | Slot class names; `fields.{keyspaceSelect,tableId,schema,dedicatedThroughput,throughput}` go to the fields. |
-
-```tsx
-import { LegacyCreateTableForm, useCreateTable } from "@azure/cosmosdb-resource-components/cassandra";
-
-const controller = useCreateTable(host, { onCreated });
-<LegacyCreateTableForm controller={controller} onCancel={close} />;
-```
-
 ### CreateKeyspaceForm
 
 "New Keyspace": keyspace name (with CQL-name warning), error and free-tier banners, Cancel / Review + create footer.
@@ -130,34 +113,17 @@ const controller = useCreateKeyspace(host, { sharedThroughput: true, onCreated }
 <CreateKeyspaceForm controller={controller} onCancel={close} />;
 ```
 
-### LegacyCreateKeyspaceForm
-
-Data Explorer parity "New Keyspace": "Keyspace id" only (no shared throughput), banners, OK / Cancel footer.
-
-| Prop         | Type                             | Required | Why it is needed                                            |
-| ------------ | -------------------------------- | -------- | ----------------------------------------------------------- |
-| `controller` | `CreateKeyspaceController`       | Yes      | From `useCreateKeyspace`.                                   |
-| `onCancel`   | `() => void`                     | No       | Shows a Cancel button when supplied.                        |
-| `autoFocus`  | `boolean`                        | No       | Focuses the id input once ready.                            |
-| `styles`     | `LegacyCreateDatabaseFormStyles` | No       | Slot class names; `fields.databaseId` goes to the id field. |
-
-```tsx
-import { LegacyCreateKeyspaceForm, useCreateKeyspace } from "@azure/cosmosdb-resource-components/cassandra";
-
-<LegacyCreateKeyspaceForm controller={useCreateKeyspace(host, { onCreated })} onCancel={close} />;
-```
-
-### DeleteKeyspaceForm / LegacyDeleteKeyspaceForm
+### DeleteKeyspaceForm
 
 Type-to-confirm delete. With `keyspaceId` passed to `useDeleteKeyspace` the form shows the id with Copy and the
 confirmation input; without it a keyspace picker is shown first. A feedback box appears when Data Explorer's rules say
 so. If the host cannot delete (no ARM, or Entra ID data-plane credential), the controller's `unsupported` error is shown.
 
-| Prop         | Type                                                  | Required | Why it is needed                                                                                       |
-| ------------ | ----------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------ |
-| `controller` | `DeleteKeyspaceController`                            | Yes      | From `useDeleteKeyspace`.                                                                              |
-| `onCancel`   | `() => void`                                          | No       | Shows a Cancel button when supplied.                                                                   |
-| `styles`     | `DeleteFormStyles` (legacy: `LegacyDeleteFormStyles`) | No       | Slot class names; `fields.databasePicker` is the keyspace picker, other `fields.*` go to their fields. |
+| Prop         | Type                       | Required | Why it is needed                                                                                       |
+| ------------ | -------------------------- | -------- | ------------------------------------------------------------------------------------------------------ |
+| `controller` | `DeleteKeyspaceController` | Yes      | From `useDeleteKeyspace`.                                                                              |
+| `onCancel`   | `() => void`               | No       | Shows a Cancel button when supplied.                                                                   |
+| `styles`     | `DeleteFormStyles`         | No       | Slot class names; `fields.databasePicker` is the keyspace picker, other `fields.*` go to their fields. |
 
 ```tsx
 import { DeleteKeyspaceForm, useDeleteKeyspace } from "@azure/cosmosdb-resource-components/cassandra";
@@ -166,15 +132,15 @@ const controller = useDeleteKeyspace(host, { keyspaceId: "ks1", onDeleted });
 <DeleteKeyspaceForm controller={controller} onCancel={close} />;
 ```
 
-### DeleteTableForm / LegacyDeleteTableForm
+### DeleteTableForm
 
 As above for a table. Pickers are shown only for ids not passed to `useDeleteTable`.
 
-| Prop         | Type                                                  | Required | Why it is needed                                                                           |
-| ------------ | ----------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------ |
-| `controller` | `DeleteTableController`                               | Yes      | From `useDeleteTable`.                                                                     |
-| `onCancel`   | `() => void`                                          | No       | Shows a Cancel button when supplied.                                                       |
-| `styles`     | `DeleteFormStyles` (legacy: `LegacyDeleteFormStyles`) | No       | Slot class names; `databasePicker` / `containerPicker` are the keyspace and table pickers. |
+| Prop         | Type                    | Required | Why it is needed                                                                           |
+| ------------ | ----------------------- | -------- | ------------------------------------------------------------------------------------------ |
+| `controller` | `DeleteTableController` | Yes      | From `useDeleteTable`.                                                                     |
+| `onCancel`   | `() => void`            | No       | Shows a Cancel button when supplied.                                                       |
+| `styles`     | `DeleteFormStyles`      | No       | Slot class names; `databasePicker` / `containerPicker` are the keyspace and table pickers. |
 
 ```tsx
 import { DeleteTableForm, useDeleteTable } from "@azure/cosmosdb-resource-components/cassandra";
@@ -187,8 +153,7 @@ const controller = useDeleteTable(host, { keyspaceId: "ks1", tableId: "t1", onDe
 
 There is no separate component. Create the table controller with `isQuickstart: true`: the form pre-fills a sample
 keyspace (`SampleKeyspace`, or the first free `SampleKeyspace_2`, `_3`, ...) and `SampleTable`, uses the quick-start
-throughput default, and `CreateTableForm` shows a guided tour. If `initialKeyspaceId` is also set, only the table
-is pre-filled. `LegacyCreateTableForm` does not render the tour.
+throughput default, and `CreateTableForm` shows a guided tour. If `initialKeyspaceId` is also set, only the table is pre-filled.
 
 ```tsx
 const controller = useCreateTable(host, { isQuickstart: true, onCreated });
@@ -211,7 +176,7 @@ The form chrome (`<form>`, error handling slots, footer buttons) for hosts compo
 | `submitLabel`    | `string`           | No       | Submit text (default "OK").                                                                       |
 | `executingLabel` | `string`           | No       | Text next to the spinner, announced to screen readers.                                            |
 | `footerLayout`   | `"start" \| "end"` | No       | `"start"` (default): OK then Cancel, left. `"end"`: Cancel then submit, right on a raised footer. |
-| `styles`         | `FormFrameStyles`  | No       | Slot class names (`messageBar` styles the package banner).                                        |
+| `styles`         | `FormFrameStyles`  | No       | Slot class names (`root`, `body`, `messageBar`, `spinner`, `footer`, `status`).                   |
 | `children`       | `React.ReactNode`  | No       | The form body.                                                                                    |
 
 ```tsx
@@ -311,25 +276,14 @@ optional `info` (tooltip), `required`, `placeholder`, `error`, `warning`, `helpe
 | `showCostDisclaimer`, `showCapacityCalculatorLink`                              | `boolean`                                  | No       | Optional extras, hidden by default.                                           |
 | `styles`                                                                        | `ThroughputSetupRowStyles`                 | No       | Slot class names.                                                             |
 
-### Legacy and shared fields
+### Shared fields
 
-Exported for composing Data Explorer parity panels. The un-prefixed names (`DatabaseIdField`, `DatabaseSelectField`,
-`DedicatedThroughputField`, `ThroughputField`, `ConfirmIdField`, `CopyableIdField`) are deprecated aliases of the
-`Legacy*` components and take the same props.
+Exported for composing your own panels.
 
-| Component                        | Required props                                                                                                                                                                                              | Optional props                                                      |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `LegacyDatabaseIdField`          | `t`, `value`, `onChange`                                                                                                                                                                                    | `errorMessage`, `warningMessage`, `autoFocus`, `styles`             |
-| `LegacyDatabaseSelectField`      | `t`, `mode`, `newDatabaseId`, `selectedDatabaseId`, `databases`, `onModeChange`, `onNewDatabaseIdChange`, `onSelectDatabase`                                                                                | `errorMessage`, `warningMessage`, `autoFocus`, `styles`             |
-| `LegacyDedicatedThroughputField` | `t`, `checked`, `onChange`                                                                                                                                                                                  | `styles`                                                            |
-| `LegacyThroughputField`          | `t`, `resourceLabel`, `mode`, `value`, `isSharded`, `requiresCostAcknowledgement`, `isCostAcknowledged`, `showFreeTierExceedThroughputTooltip`, `onModeChange`, `onValueChange`, `onCostAcknowledgedChange` | `costEstimate`, `costAcknowledgementText`, `errorMessage`, `styles` |
-| `LegacyConfirmIdField`           | `id`, `label`, `value`, `autoFocus`, `onChange`                                                                                                                                                             | `dataTest`, `styles`                                                |
-| `LegacyCopyableIdField`          | `t`, `id`, `label`, `value`                                                                                                                                                                                 | `styles`                                                            |
-| `DeleteFeedbackField`            | `id`, `title`, `reason`, `value`, `onChange`                                                                                                                                                                | `aside`, `maxLength`, `characterCount`, `limitReached`, `styles`    |
-| `ResourcePickerField`            | `id`, `label`, `placeholder`, `emptyText`, `loadingText`, `picker` (`PickerState`), `disabled`, `onSelect`                                                                                                  | `value`, `styles`                                                   |
-
-For `LegacyThroughputField`, `isSharded: false` applies the 10,000 RU/s unsharded limit; `LegacyCreateTableForm` passes
-`isSharded={true}`. `resourceLabel` is the "Database" or "Container" word used in headers and aria labels.
+| Component             | Required props                                                                                             | Optional props                                                   |
+| --------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `DeleteFeedbackField` | `id`, `title`, `reason`, `value`, `onChange`                                                               | `aside`, `maxLength`, `characterCount`, `limitReached`, `styles` |
+| `ResourcePickerField` | `id`, `label`, `placeholder`, `emptyText`, `loadingText`, `picker` (`PickerState`), `disabled`, `onSelect` | `value`, `styles`                                                |
 
 ### ResourceCreatorStylesProvider
 
@@ -537,6 +491,7 @@ const cassandraProxy: CassandraProxyTransport = {
 when the timeout (`transport.proxyTimeoutMs`, default 60000 ms) expires or the caller cancels. Reject with any error;
 `status` and `message` are read when present (`CassandraProxyError`) and surfaced as `ProxyRequestFailed`. A timeout
 surfaces as `OperationTimedOut` with the message that the request may still complete.
+The created keyspace and table ids reported back are the case-folded (lower-case) ids Cassandra actually created.
 
 ### Data Explorer example
 
@@ -591,8 +546,7 @@ in-memory services), `fixtures.ts` and `manual-values.json` (accounts and manual
 - **Try each form.** Pick a **Manual test card** (it selects the workflow and prefills values) or change **Workflow**:
   New Keyspace (`useCreateKeyspace`), Add Table (`useCreateTable`), Delete Keyspace (`useDeleteKeyspace`), Delete Table
   (`useDeleteTable`). **Host UI** switches Portal / Data Explorer (Explorer passes the target ids to the delete hooks and
-  starts Add Table from a keyspace when the card says so; Portal shows pickers). **Form layout** switches between the
-  default forms and the `Legacy*` forms, plus theme and panel width.
+  starts Add Table from a keyspace when the card says so; Portal shows pickers). The controls also set the theme and panel width.
 - **Controls.** Mock latency, simulated read 403 (reload the form afterwards), simulated write 403, a proxy that never
   answers (the playground's proxy timeout is 5 s), **Delete elsewhere** per resource, and **Reset card**. The inspector
   lists in-memory keyspaces and every mock request (ARM URL and body, SDK call, proxy URL and CQL).
@@ -602,21 +556,18 @@ in-memory services), `fixtures.ts` and `manual-values.json` (accounts and manual
 - **Styles.** Forms accept `styles` (slot class names) and `ResourceCreatorStylesProvider` accepts a
   `ResourceCreatorStyles` object. Precedence, lowest first: package defaults, provider component entry, provider form
   `fields` entry, `styles` prop. Cassandra provider keys: `createKeyspaceForm`, `createTableForm`, `deleteKeyspaceForm`,
-  `deleteTableForm`, `tableSchemaSetupRow`, `tableIdField`, `tableSchemaField`, and the legacy forms
-  `legacyCreateKeyspaceForm`, `legacyCreateTableForm`, `legacyDeleteKeyspaceForm`, `legacyDeleteTableForm`. The
+  `deleteTableForm`, `tableSchemaSetupRow`, `tableIdField`, `tableSchemaField`. The
   keyspace and delete forms reuse the shared field keys (`databaseField`, `databaseIdField`, `databaseSelectField`,
-  `throughputSetupRow`, `throughputField`, `dedicatedThroughputField`, `confirmIdField`, `copyableIdField`,
-  `deleteFeedbackField`, `resourcePickerField`). Form-level `fields` keys: `CreateTableFormStyles.fields`
-  (`keyspace`, `throughput`, `schemaRow`, `tableId`, `schema`) and `LegacyCreateTableFormStyles.fields`
-  (`keyspaceSelect`, `tableId`, `schema`, `dedicatedThroughput`, `throughput`). The types (`CreateTableFormStyles`,
+  `throughputSetupRow`, `deleteFeedbackField`, `resourcePickerField`). Form-level `fields` keys:
+  `CreateTableFormStyles.fields` (`keyspace`, `throughput`, `schemaRow`, `tableId`, `schema`). The types (`CreateTableFormStyles`,
   `TableIdFieldStyles`, ...) are exported from the entry. See [../../docs/styling.md](../../docs/styling.md) and
   `src/shared/ui/styles/types.ts`.
 - **Strings.** All wording comes from the Cassandra string table (`en`; "Keyspace" and "Table", Data Explorer's
   prompts). Pass `host.strings` (`StringOverrides`) to override any key; `createTranslator(overrides)` and
   `mergeStrings(base, overrides)` are exported for hosts that need a translator outside the hooks. Placeholders use
   `{{name}}` and `format(template, values)`.
-- **E2E selectors.** Form roots use the kebab-case provider key as `data-testid` (for example `create-table-form`,
-  `legacy-create-table-form`); footer actions are `form-submit` and `form-cancel`. Existing element ids are unchanged
+- **E2E selectors.** Form roots use the kebab-case provider key as `data-testid` (for example `create-table-form`);
+  footer actions are `form-submit` and `form-cancel`. Existing element ids are unchanged
   (`#cassandra-table-id`, `#editor-area`).
 
 ## Headless core
@@ -657,12 +608,12 @@ than one statement are reported as errors. Types: `CassandraTableSchema`, `Cassa
 
 **Request builders**
 
-| Builder                                                                 | Result                                                                                                                                              |
-| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `buildArmCreateKeyspaceBody(input)`                                     | ARM body for `PUT .../cassandraKeyspaces/{ks}` (re-export of the shared database body builder).                                                     |
-| `buildArmCreateTableBody(tableId, schema, throughput)`                  | ARM body for `PUT .../cassandraKeyspaces/{ks}/tables/{t}`: `properties.resource` (`id`, `schema`) and `properties.options` (throughput).            |
-| `buildCreateKeyspaceCql(keyspaceId)`                                    | `CREATE KEYSPACE {id} WITH REPLICATION = { 'class' : 'SimpleStrategy', 'replication_factor' : 3 };` (id trimmed).                                   |
-| `buildCreateTableCql({ keyspaceId, tableId, schemaText, throughput? })` | `CREATE TABLE ks.t <schemaText>` followed by `WITH cosmosdb_autoscale_max_throughput=N;` or `WITH cosmosdb_provisioned_throughput=N;`, or just `;`. |
+| Builder                                                                 | Result                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `buildArmCreateKeyspaceBody(input)`                                     | ARM body for `PUT .../cassandraKeyspaces/{ks}` (re-export of the shared database body builder).                                                                                                                                                               |
+| `buildArmCreateTableBody(tableId, schema, throughput)`                  | ARM body for `PUT .../cassandraKeyspaces/{ks}/tables/{t}`: `properties.resource` (`id`, `schema`) and `properties.options` (throughput).                                                                                                                      |
+| `buildCreateKeyspaceCql(keyspaceId)`                                    | `CREATE KEYSPACE {id} WITH REPLICATION = { 'class' : 'SimpleStrategy', 'replication_factor' : 3 };` (id trimmed).                                                                                                                                             |
+| `buildCreateTableCql({ keyspaceId, tableId, schemaText, throughput? })` | `CREATE TABLE ks.t <schemaText>` followed by `WITH cosmosdb_autoscale_max_throughput=N;` or `WITH cosmosdb_provisioned_throughput=N;`, or just `;`. When the schema already ends in a top-level `WITH` clause the throughput is appended as `AND cosmosdb_…`. |
 
 ARM paths: `cassandraKeyspacesPath`, `cassandraKeyspacePath`, `cassandraTablesPath`, `cassandraTablePath` (the table
 segment is `tables`). Lower level: `ArmClient`, `createFetchHttpClient`, `DEFAULT_ARM_API_VERSION`, `DEFAULT_ARM_ENDPOINT`.

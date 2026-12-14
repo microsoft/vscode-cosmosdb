@@ -10,8 +10,7 @@ import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     CreateTablesTableForm,
-    LegacyCreateTablesTableForm,
-    LegacyDeleteTablesTableForm,
+    DeleteTablesTableForm,
     ResourceCreatorStylesProvider,
     useCreateTablesTable,
     useDeleteTablesTable,
@@ -23,9 +22,8 @@ import {
 } from '../../../src/tables/index.js';
 import { armAccount, createFakeHttpClient } from '../../shared/fakes.js';
 
-// Selectors Data Explorer's Playwright test uses on these panels (test/tables/container.spec.ts: the "Table id, Example
-// Table1" textbox, the autoscaleRUInput test id, "Confirm by typing the table id" and the OK button) are asserted below
-// so the flagged panels can run the same E2E flow.
+// Selectors Data Explorer's Playwright test uses (test/tables/container.spec.ts: the autoscaleRUInput test id and the
+// OK button) are asserted below so the flagged panels can run the same E2E flow.
 
 afterEach(cleanup);
 
@@ -77,15 +75,6 @@ const Provider: React.FunctionComponent<{ children: React.ReactNode }> = ({ chil
     <FluentProvider theme={webLightTheme}>{children}</FluentProvider>
 );
 
-const TableHost: React.FunctionComponent<{ host: HostContext; onCreated?(event: CreatedEvent): void }> = ({
-    host,
-    onCreated,
-}) => (
-    <Provider>
-        <LegacyCreateTablesTableForm controller={useCreateTablesTable(host, { onCreated })} />
-    </Provider>
-);
-
 const DefaultTableHost: React.FunctionComponent<{ host: HostContext; onCreated?(event: CreatedEvent): void }> = ({
     host,
     onCreated,
@@ -116,103 +105,6 @@ const byId = (container: HTMLElement, id: string): HTMLInputElement => {
 
 /** Playwright's default name matching: case-insensitive substring. */
 const named = (name: string): RegExp => new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-
-describe('LegacyCreateTablesTableForm', () => {
-    it("fills Data Explorer's E2E selectors and creates in TablesDB with /'$pk' and no fullTextPolicy", async () => {
-        const transport = dataPlane(undefined);
-        const onCreated = vi.fn();
-        const { container } = render(<TableHost host={makeHost(transport)} onCreated={onCreated} />);
-        const id = await screen.findByRole('textbox', { name: 'Table id, Example Table1' });
-        expect(id.getAttribute('placeholder')).toBe('e.g., Table1');
-        expect(screen.getByText('Table id')).toBeTruthy();
-        expect(screen.getByText('Table throughput (autoscale)')).toBeTruthy();
-        // No database, partition key or Advanced section for Tables.
-        expect(screen.queryByText(/Database id/)).toBeNull();
-        expect(screen.queryByRole('textbox', { name: /Partition key/i })).toBeNull();
-        fireEvent.change(id, { target: { value: 't1' } });
-        fireEvent.change(container.querySelector('[data-test="autoscaleRUInput"]')!, { target: { value: '1000' } });
-        fireEvent.click(okButton());
-        await waitFor(() => expect(onCreated).toHaveBeenCalled());
-        const [databaseBody, containerBody] = vi.mocked(transport.createContainer).mock.calls[0];
-        expect(databaseBody).toEqual({ id: 'TablesDB' });
-        expect(containerBody).toMatchObject({
-            id: 't1',
-            partitionKey: { paths: ["/'$pk'"], kind: 'Hash', version: 2 },
-            maxThroughput: 1000,
-        });
-        expect(containerBody).not.toHaveProperty('fullTextPolicy');
-    });
-
-    it('caps throughput at 10,000 RU/s: the manual label, an inline error as soon as it is typed, and a blocked submit', async () => {
-        const transport = dataPlane();
-        render(<TableHost host={makeHost(transport)} />);
-        fireEvent.change(await screen.findByRole('textbox', { name: 'Table id, Example Table1' }), {
-            target: { value: 't1' },
-        });
-        fireEvent.click(screen.getByRole('radio', { name: 'Manual' }));
-        expect(screen.getByText('Table throughput (400 - 10000 RU/s)')).toBeTruthy();
-        const ru = screen.getByRole('spinbutton');
-        fireEvent.change(ru, { target: { value: '10100' } });
-        expect(screen.getAllByText('Unsharded collections support up to 10,000 RUs')).toHaveLength(1);
-        fireEvent.click(okButton());
-        await waitFor(() =>
-            expect(screen.getAllByText('Unsharded collections support up to 10,000 RUs')).toHaveLength(2),
-        );
-        expect(transport.createContainer).not.toHaveBeenCalled();
-    });
-
-    it('shared TablesDB: dedicated-throughput checkbox, throughput hidden until checked, free-tier indexing', async () => {
-        const host = makeHost(dataPlane(['t0'], { shared: true }), account({ enableFreeTier: true }));
-        const { container } = render(<TableHost host={host} />);
-        const checkbox = await screen.findByRole('checkbox', {
-            name: /Provision dedicated throughput for this table/i,
-        });
-        expect(screen.getByRole('radiogroup', { name: 'Indexing' })).toBeTruthy();
-        expect(container.querySelector('[data-test="autoscaleRUInput"]')).toBeNull();
-        fireEvent.click(checkbox);
-        expect(container.querySelector('[data-test="autoscaleRUInput"]')).not.toBeNull();
-    });
-
-    it("ARM (Portal): GET then PUT …/tables/{id}; an existing table shows Explorer's message", async () => {
-        const fake = createFakeHttpClient({
-            'GET /tables?': [{ status: 200, body: { value: [] } }],
-            'GET /tables/t1?': [{ status: 200, body: { name: 't1' } }],
-        });
-        const host: HostContext = {
-            account: armAccount,
-            accountSnapshot: account(),
-            authType: 'AAD',
-            transport: { mode: 'arm', httpClient: fake.client, lro: { initialDelayMs: 1 } },
-            credentials: { getArmAuthorizationHeader: async () => 'Bearer arm' },
-        };
-        render(<TableHost host={host} />);
-        fireEvent.change(await screen.findByRole('textbox', { name: 'Table id, Example Table1' }), {
-            target: { value: 't1' },
-        });
-        fireEvent.click(okButton());
-        expect(await screen.findByText('Create table failed: table with id t1 already exists')).toBeTruthy();
-        expect(fake.requests.some((request) => request.method === 'PUT')).toBe(false);
-    });
-
-    it('applies the legacyCreateTablesTableForm provider entry and its fields', async () => {
-        const host = makeHost(dataPlane());
-        const StyledHost = () => <LegacyCreateTablesTableForm controller={useCreateTablesTable(host)} />;
-        const { container } = render(
-            <Provider>
-                <ResourceCreatorStylesProvider
-                    styles={{
-                        legacyCreateTablesTableForm: { root: 'host-root', fields: { tableId: { input: 'host-id' } } },
-                    }}
-                >
-                    <StyledHost />
-                </ResourceCreatorStylesProvider>
-            </Provider>,
-        );
-        await screen.findByRole('textbox', { name: 'Table id, Example Table1' });
-        expect(container.querySelector('form')?.className).toContain('host-root');
-        expect(container.querySelector('.host-id')).not.toBeNull();
-    });
-});
 
 describe('CreateTablesTableForm (Recommended setup design)', () => {
     const footerButtons = (container: HTMLElement): string[] =>
@@ -381,19 +273,19 @@ describe('CreateTablesTableForm quick start', () => {
     });
 });
 
-describe('LegacyDeleteTablesTableForm', () => {
+describe('DeleteTablesTableForm', () => {
     it("Data Explorer's confirmation textbox, then deletes the table in TablesDB", async () => {
         const transport = dataPlane(['t1', 't2']);
         const onDeleted = vi.fn<(event: DeletedEvent) => void>();
         const host = makeHost(transport);
         const DeleteHost = () => (
             <Provider>
-                <LegacyDeleteTablesTableForm controller={useDeleteTablesTable(host, { tableId: 't1', onDeleted })} />
+                <DeleteTablesTableForm controller={useDeleteTablesTable(host, { tableId: 't1', onDeleted })} />
             </Provider>
         );
         const { container } = render(<DeleteHost />);
         const confirm = within(container).getByRole('textbox', { name: named('Confirm by typing the table id') });
-        expect(screen.getByText('Table Id:')).toBeTruthy();
+        expect(screen.getByText('Table Id')).toBeTruthy();
         expect(screen.queryByRole('combobox')).toBeNull();
         fireEvent.change(confirm, { target: { value: ' t1 ' } });
         fireEvent.click(okButton());
@@ -405,7 +297,7 @@ describe('LegacyDeleteTablesTableForm', () => {
         const host = makeHost(dataPlane(['t1', 't2']));
         const DeleteHost = () => (
             <Provider>
-                <LegacyDeleteTablesTableForm controller={useDeleteTablesTable(host)} />
+                <DeleteTablesTableForm controller={useDeleteTablesTable(host)} />
             </Provider>
         );
         render(<DeleteHost />);
@@ -416,7 +308,7 @@ describe('LegacyDeleteTablesTableForm', () => {
         const host = makeHost(dataPlane(['t1'], { credentialKind: 'aad' }));
         const DeleteHost = () => (
             <Provider>
-                <LegacyDeleteTablesTableForm controller={useDeleteTablesTable(host, { tableId: 't1' })} />
+                <DeleteTablesTableForm controller={useDeleteTablesTable(host, { tableId: 't1' })} />
             </Provider>
         );
         render(<DeleteHost />);

@@ -66,6 +66,10 @@ describe('unique keys', () => {
         });
         expect(parseUniqueKeys([''])).toEqual({ uniqueKeys: [] });
     });
+
+    it('drops whitespace-only paths and rows', () => {
+        expect(parseUniqueKeys(['/a, ,/b', '   '])).toEqual({ uniqueKeys: [{ paths: ['/a', '/b'] }] });
+    });
 });
 
 describe('strings', () => {

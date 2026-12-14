@@ -61,11 +61,43 @@ export const buildCreateTableCql = (args: {
 }): string => {
     const prefix = `CREATE TABLE ${args.keyspaceId.trim()}.${args.tableId.trim()} ${args.schemaText}`;
     const { throughput } = args;
+    let option: string | undefined;
     if (throughput?.mode === 'autoscale') {
-        return `${prefix} WITH cosmosdb_autoscale_max_throughput=${throughput.maxThroughput};`;
+        option = `cosmosdb_autoscale_max_throughput=${throughput.maxThroughput}`;
+    } else if (throughput?.mode === 'manual') {
+        option = `cosmosdb_provisioned_throughput=${throughput.throughput}`;
     }
-    if (throughput?.mode === 'manual') {
-        return `${prefix} WITH cosmosdb_provisioned_throughput=${throughput.throughput};`;
+    if (option === undefined) {
+        return `${prefix};`;
     }
-    return `${prefix};`;
+
+    // CQL allows a single WITH clause, so options join an existing one (e.g. WITH CLUSTERING ORDER BY (...)) with AND.
+    return `${prefix} ${hasTopLevelWithClause(args.schemaText) ? 'AND' : 'WITH'} ${option};`;
+};
+
+/** True when the text has a `WITH` keyword outside parentheses, quoted strings and quoted identifiers. */
+const hasTopLevelWithClause = (cql: string): boolean => {
+    let depth = 0;
+    let quote: string | undefined;
+    for (let index = 0; index < cql.length; index++) {
+        const char = cql[index];
+        if (quote !== undefined) {
+            if (char === quote) {
+                quote = undefined;
+            }
+        } else if (char === "'" || char === '"') {
+            quote = char;
+        } else if (char === '(') {
+            depth++;
+        } else if (char === ')') {
+            depth = Math.max(0, depth - 1);
+        } else if (
+            depth === 0 &&
+            /^with\b/i.test(cql.slice(index, index + 5)) &&
+            !/[\w$]/.test(cql[index - 1] ?? ' ')
+        ) {
+            return true;
+        }
+    }
+    return false;
 };

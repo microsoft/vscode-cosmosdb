@@ -147,6 +147,18 @@ describe('createResourceService over ARM', () => {
         });
     });
 
+    it('reports only the error category to telemetry, never service text that can name resources', async () => {
+        const { host, telemetry } = armHost({ [`GET ${CONTAINER}`]: [{ status: 200, body: { id: 'c1' } }] });
+        await createResourceService(host)
+            .createContainer({ database: { id: 'db1', isNew: false }, containerId: 'c1' })
+            .catch(() => undefined);
+
+        const failure = telemetry.find((event) => event.phase === 'failure');
+
+        expect(failure?.error).toMatchObject({ message: 'AlreadyExists' });
+        expect(JSON.stringify(telemetry)).not.toContain('c1');
+    });
+
     it('lists databases with offers parsed from throughput settings', async () => {
         const { host } = armHost({
             'GET /sqlDatabases?': [

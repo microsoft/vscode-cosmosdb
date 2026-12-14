@@ -11,10 +11,6 @@ import {
     CreateTableForm,
     DeleteKeyspaceForm,
     DeleteTableForm,
-    LegacyCreateKeyspaceForm,
-    LegacyCreateTableForm,
-    LegacyDeleteKeyspaceForm,
-    LegacyDeleteTableForm,
     useCreateKeyspace,
     useCreateTable,
     useDeleteKeyspace,
@@ -29,7 +25,7 @@ interface FormProps {
     previewHost: PreviewHost;
     values: CardValues;
     onComplete(message: string): void;
-    /** Default ("Recommended setup") or legacy forms, theme and host panel width. */
+    /** Theme and host panel width. */
     options?: FormLayoutOptions;
 }
 
@@ -41,7 +37,7 @@ export const KeyspacePreview = ({
     options = defaultFormLayoutOptions,
 }: FormProps): React.ReactElement => {
     const controller = useCreateKeyspace(host, {
-        sharedThroughput: options.layout === 'default',
+        sharedThroughput: true,
         onCreated: (event) => onComplete(`Created mock keyspace ${event.databaseId}.`),
     });
     const { setDatabaseId } = controller;
@@ -54,11 +50,7 @@ export const KeyspacePreview = ({
                 Reload form data
             </button>
             <PreviewFrame options={options}>
-                {options.layout === 'default' ? (
-                    <CreateKeyspaceForm controller={controller} autoFocus={previewHost === 'explorer'} />
-                ) : (
-                    <LegacyCreateKeyspaceForm controller={controller} autoFocus={previewHost === 'explorer'} />
-                )}
+                <CreateKeyspaceForm controller={controller} autoFocus={previewHost === 'explorer'} />
             </PreviewFrame>
         </>
     );
@@ -98,11 +90,7 @@ export const TablePreview = ({
                 Reload form data
             </button>
             <PreviewFrame options={options}>
-                {options.layout === 'default' ? (
-                    <CreateTableForm controller={controller} autoFocus={previewHost === 'explorer'} />
-                ) : (
-                    <LegacyCreateTableForm controller={controller} autoFocus={previewHost === 'explorer'} />
-                )}
+                <CreateTableForm controller={controller} autoFocus={previewHost === 'explorer'} />
             </PreviewFrame>
         </>
     );
@@ -132,11 +120,7 @@ export const DeleteKeyspacePreview = ({
     });
     return (
         <PreviewFrame options={options}>
-            {options.layout === 'default' ? (
-                <DeleteKeyspaceForm controller={controller} />
-            ) : (
-                <LegacyDeleteKeyspaceForm controller={controller} />
-            )}
+            <DeleteKeyspaceForm controller={controller} />
         </PreviewFrame>
     );
 };
@@ -161,11 +145,7 @@ export const DeleteTablePreview = ({
     });
     return (
         <PreviewFrame options={options}>
-            {options.layout === 'default' ? (
-                <DeleteTableForm controller={controller} />
-            ) : (
-                <LegacyDeleteTableForm controller={controller} />
-            )}
+            <DeleteTableForm controller={controller} />
         </PreviewFrame>
     );
 };

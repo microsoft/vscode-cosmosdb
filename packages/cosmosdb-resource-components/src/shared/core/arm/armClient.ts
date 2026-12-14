@@ -3,7 +3,6 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { PACKAGE_REQUEST_HEADER, PACKAGE_REQUEST_HEADER_VALUE } from '../packageInfo.js';
 import { ResourceOperationError } from '../types/errors.js';
 import { type ArmHttpClient, type ArmHttpResponse, type LroOptions } from '../types/host.js';
 import { buildArmUrl } from './urls.js';
@@ -362,6 +361,10 @@ export class ArmClient {
         const authorization = this.options.getAuthorizationHeader
             ? await this.options.getAuthorizationHeader()
             : undefined;
+        // The form may have closed while the authorization header was pending; do not send the request then.
+        if (signal?.aborted) {
+            throw abortError(this.translate('operations.aborted'));
+        }
         const controller = new AbortController();
         let timedOut = false;
         const timer = setTimeout(() => {
@@ -377,7 +380,6 @@ export class ArmClient {
                 headers: {
                     ...(authorization === undefined ? {} : { Authorization: authorization }),
                     'Content-Type': 'application/json',
-                    [PACKAGE_REQUEST_HEADER]: PACKAGE_REQUEST_HEADER_VALUE,
                 },
                 body,
                 signal: controller.signal,

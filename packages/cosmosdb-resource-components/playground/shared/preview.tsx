@@ -13,15 +13,14 @@ import {
 } from '@fluentui/react-components';
 import * as React from 'react';
 
-/** Playground-only switches shared by every entry: default "Recommended setup" design or legacy, theme and width. */
+/** Playground-only switches shared by every entry: theme and host panel width. */
 export interface FormLayoutOptions {
-    layout: 'default' | 'legacy';
     theme: 'light' | 'dark' | 'highContrast';
     /** Host panel width in px, or "fill". */
     paneWidth: '360' | '470' | '640' | 'fill';
 }
 
-export const defaultFormLayoutOptions: FormLayoutOptions = { layout: 'default', theme: 'light', paneWidth: 'fill' };
+export const defaultFormLayoutOptions: FormLayoutOptions = { theme: 'light', paneWidth: 'fill' };
 
 export const previewThemes: Record<FormLayoutOptions['theme'], Theme> = {
     light: webLightTheme,
@@ -32,10 +31,6 @@ export const previewThemes: Record<FormLayoutOptions['theme'], Theme> = {
 export const formLayoutChoices: {
     [Key in keyof FormLayoutOptions]: ReadonlyArray<readonly [FormLayoutOptions[Key], string]>;
 } = {
-    layout: [
-        ['default', 'Default (Recommended setup)'],
-        ['legacy', 'Legacy (Data Explorer parity)'],
-    ],
     theme: [
         ['light', 'Light'],
         ['dark', 'Dark'],
@@ -49,7 +44,7 @@ export const formLayoutChoices: {
     ],
 };
 
-/** Form layout, theme and host panel width selects. */
+/** Theme and host panel width selects. */
 export const FormLayoutControls = ({
     options,
     onChange,
@@ -85,7 +80,6 @@ export const FormLayoutControls = ({
     };
     return (
         <section className="controls" aria-label="Form layout">
-            {select('layout', 'Form layout')}
             {select('theme', 'Theme')}
             {select('paneWidth', 'Host panel width')}
             {children}

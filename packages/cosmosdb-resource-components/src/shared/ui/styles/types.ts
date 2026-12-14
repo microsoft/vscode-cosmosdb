@@ -17,42 +17,8 @@ export type SlotClassNames<Slot extends string> = Partial<Record<Slot, string>>;
 export type FormChromeSlot = 'root' | 'body' | 'messageBar' | 'spinner' | 'footer' | 'status';
 export type FormFrameStyles = SlotClassNames<FormChromeSlot>;
 
-export type DatabaseIdFieldSlot = 'root' | 'input';
-export type DatabaseIdFieldStyles = SlotClassNames<DatabaseIdFieldSlot>;
-
-export type DatabaseSelectFieldSlot = 'root' | 'input';
-export type DatabaseSelectFieldStyles = SlotClassNames<DatabaseSelectFieldSlot>;
-
-export type ContainerIdFieldSlot = 'root' | 'input';
-export type ContainerIdFieldStyles = SlotClassNames<ContainerIdFieldSlot>;
-
 export type IndexingFieldSlot = 'root';
 export type IndexingFieldStyles = SlotClassNames<IndexingFieldSlot>;
-
-export type LegacyPartitionKeyFieldSlot = 'root' | 'hint' | 'input' | 'subKeyRow' | 'addButton';
-export type LegacyPartitionKeyFieldStyles = SlotClassNames<LegacyPartitionKeyFieldSlot>;
-
-export type DedicatedThroughputFieldSlot = 'root';
-export type DedicatedThroughputFieldStyles = SlotClassNames<DedicatedThroughputFieldSlot>;
-
-export type ThroughputFieldSlot =
-    | 'root'
-    | 'section'
-    | 'autoscaleRow'
-    | 'minimumRu'
-    | 'minimumRuValue'
-    | 'multiplier'
-    | 'autoscaleInput'
-    | 'manualInput'
-    | 'secondaryText'
-    | 'infoField';
-export type ThroughputFieldStyles = SlotClassNames<ThroughputFieldSlot>;
-
-export type LegacyUniqueKeysFieldSlot = 'root' | 'row' | 'input' | 'addButton';
-export type LegacyUniqueKeysFieldStyles = SlotClassNames<LegacyUniqueKeysFieldSlot>;
-
-export type AnalyticalStoreFieldSlot = 'root';
-export type AnalyticalStoreFieldStyles = SlotClassNames<AnalyticalStoreFieldSlot>;
 
 export type LegacySdkFieldSlot = 'root';
 export type LegacySdkFieldStyles = SlotClassNames<LegacySdkFieldSlot>;
@@ -104,12 +70,6 @@ export type FullTextPolicyFieldStyles = SlotClassNames<FullTextPolicyFieldSlot> 
 
 export type ResourcePickerFieldSlot = 'root' | 'spinner' | 'dropdown';
 export type ResourcePickerFieldStyles = SlotClassNames<ResourcePickerFieldSlot>;
-
-export type CopyableIdFieldSlot = 'root' | 'input';
-export type CopyableIdFieldStyles = SlotClassNames<CopyableIdFieldSlot>;
-
-export type ConfirmIdFieldSlot = 'root' | 'input';
-export type ConfirmIdFieldStyles = SlotClassNames<ConfirmIdFieldSlot>;
 
 export type DeleteFeedbackFieldSlot = 'root' | 'textarea';
 export type DeleteFeedbackFieldStyles = SlotClassNames<DeleteFeedbackFieldSlot>;
@@ -199,29 +159,6 @@ export type CreateDatabaseFormStyles = SlotClassNames<CreateDatabaseFormSlot> & 
     fields?: { databaseId?: NameFieldStyles };
 };
 
-export type LegacyCreateDatabaseFormSlot = FormChromeSlot;
-export type LegacyCreateDatabaseFormStyles = SlotClassNames<LegacyCreateDatabaseFormSlot> & {
-    fields?: { databaseId?: DatabaseIdFieldStyles };
-};
-
-export type LegacyCreateContainerFormSlot = FormChromeSlot | 'accordion' | 'vectorSection';
-export interface LegacyCreateContainerFormFieldStyles {
-    databaseSelect?: DatabaseSelectFieldStyles;
-    containerId?: ContainerIdFieldStyles;
-    indexing?: IndexingFieldStyles;
-    partitionKey?: LegacyPartitionKeyFieldStyles;
-    dedicatedThroughput?: DedicatedThroughputFieldStyles;
-    throughput?: ThroughputFieldStyles;
-    uniqueKeys?: LegacyUniqueKeysFieldStyles;
-    analyticalStore?: AnalyticalStoreFieldStyles;
-    vectorPolicy?: VectorPolicyFieldStyles;
-    fullTextPolicy?: FullTextPolicyFieldStyles;
-    legacySdk?: LegacySdkFieldStyles;
-}
-export type LegacyCreateContainerFormStyles = SlotClassNames<LegacyCreateContainerFormSlot> & {
-    fields?: LegacyCreateContainerFormFieldStyles;
-};
-
 /** `layout` wraps the form and the Copilot pane; `formColumn` is the form side. */
 export type CreateContainerFormSlot = FormChromeSlot | 'layout' | 'formColumn';
 export interface CreateContainerFormFieldStyles {
@@ -252,16 +189,6 @@ export interface DeleteFormFieldStyles {
 }
 export type DeleteFormStyles = SlotClassNames<DeleteFormSlot> & { fields?: DeleteFormFieldStyles };
 
-export type LegacyDeleteFormSlot = FormChromeSlot;
-export interface LegacyDeleteFormFieldStyles {
-    databasePicker?: ResourcePickerFieldStyles;
-    containerPicker?: ResourcePickerFieldStyles;
-    copyableId?: CopyableIdFieldStyles;
-    confirmId?: ConfirmIdFieldStyles;
-    feedback?: DeleteFeedbackFieldStyles;
-}
-export type LegacyDeleteFormStyles = SlotClassNames<LegacyDeleteFormSlot> & { fields?: LegacyDeleteFormFieldStyles };
-
 // Azure Cosmos DB for Apache Cassandra (`/cassandra`). The keyspace form and the delete forms reuse the slot types
 // above; only the Add Table form and its two table fields are Cassandra-specific.
 
@@ -288,33 +215,8 @@ export interface CreateTableFormFieldStyles {
 }
 export type CreateTableFormStyles = SlotClassNames<CreateTableFormSlot> & { fields?: CreateTableFormFieldStyles };
 
-/** The classic (Data Explorer parity) Add Table form. */
-export type LegacyCreateTableFormSlot = FormChromeSlot;
-export interface LegacyCreateTableFormFieldStyles {
-    keyspaceSelect?: DatabaseSelectFieldStyles;
-    tableId?: TableIdFieldStyles;
-    schema?: TableSchemaFieldStyles;
-    dedicatedThroughput?: DedicatedThroughputFieldStyles;
-    throughput?: ThroughputFieldStyles;
-}
-export type LegacyCreateTableFormStyles = SlotClassNames<LegacyCreateTableFormSlot> & {
-    fields?: LegacyCreateTableFormFieldStyles;
-};
-
 // Azure Cosmos DB for MongoDB (`/mongo`). The New Database and delete forms reuse the slot types above; the collection
 // id, indexing and analytical store fields are the shared container fields.
-
-/** The "Sharding" Unsharded / Sharded choice. */
-export type ShardingFieldSlot = 'root';
-export type ShardingFieldStyles = SlotClassNames<ShardingFieldSlot>;
-
-/** The "Shard key" input with its optional default-key note. */
-export type ShardKeyFieldSlot = 'root' | 'hint' | 'input';
-export type ShardKeyFieldStyles = SlotClassNames<ShardKeyFieldSlot>;
-
-/** The "Create a Wildcard Index on all fields" checkbox in the Advanced section. */
-export type WildcardIndexFieldSlot = 'root';
-export type WildcardIndexFieldStyles = SlotClassNames<WildcardIndexFieldSlot>;
 
 /** The "Shard key" row of the New Collection form: Unsharded / Sharded, the key, guidance, error and VS Code help. */
 export type ShardKeySetupRowSlot = 'root' | 'radios' | 'input' | 'guidance';
@@ -335,29 +237,8 @@ export type CreateCollectionFormStyles = SlotClassNames<CreateCollectionFormSlot
     fields?: CreateCollectionFormFieldStyles;
 };
 
-/** The classic (Data Explorer parity) New Collection form. */
-export type LegacyCreateCollectionFormSlot = FormChromeSlot | 'accordion';
-export interface LegacyCreateCollectionFormFieldStyles {
-    databaseSelect?: DatabaseSelectFieldStyles;
-    collectionId?: ContainerIdFieldStyles;
-    indexing?: IndexingFieldStyles;
-    sharding?: ShardingFieldStyles;
-    shardKey?: ShardKeyFieldStyles;
-    dedicatedThroughput?: DedicatedThroughputFieldStyles;
-    throughput?: ThroughputFieldStyles;
-    analyticalStore?: AnalyticalStoreFieldStyles;
-    wildcardIndex?: WildcardIndexFieldStyles;
-}
-export type LegacyCreateCollectionFormStyles = SlotClassNames<LegacyCreateCollectionFormSlot> & {
-    fields?: LegacyCreateCollectionFormFieldStyles;
-};
-
 // Azure Cosmos DB for Apache Gremlin (`/gremlin`). The New Database and delete forms reuse the slot types above; the
 // graph id, indexing and throughput fields are the shared container fields. There is no Advanced section (F3).
-
-/** The classic single-path "Partition key" input of the legacy New Graph form. */
-export type GraphPartitionKeyFieldSlot = 'root' | 'hint' | 'input';
-export type GraphPartitionKeyFieldStyles = SlotClassNames<GraphPartitionKeyFieldSlot>;
 
 /** The "Partition key" row of the New Graph form: input, guidance, error callout and the VS Code help footer. */
 export type GraphPartitionKeySetupRowSlot = 'root' | 'input' | 'guidance';
@@ -376,20 +257,6 @@ export interface CreateGraphFormFieldStyles {
 }
 export type CreateGraphFormStyles = SlotClassNames<CreateGraphFormSlot> & { fields?: CreateGraphFormFieldStyles };
 
-/** The classic (Data Explorer parity) New Graph form. */
-export type LegacyCreateGraphFormSlot = FormChromeSlot;
-export interface LegacyCreateGraphFormFieldStyles {
-    databaseSelect?: DatabaseSelectFieldStyles;
-    graphId?: ContainerIdFieldStyles;
-    indexing?: IndexingFieldStyles;
-    partitionKey?: GraphPartitionKeyFieldStyles;
-    dedicatedThroughput?: DedicatedThroughputFieldStyles;
-    throughput?: ThroughputFieldStyles;
-}
-export type LegacyCreateGraphFormStyles = SlotClassNames<LegacyCreateGraphFormSlot> & {
-    fields?: LegacyCreateGraphFormFieldStyles;
-};
-
 // Azure Cosmos DB for Table (`/tables`). There is no database step (every table lives in the fixed `TablesDB`) and no
 // New Database or Delete Database form; the table id, indexing and throughput fields are the shared container fields.
 
@@ -404,26 +271,12 @@ export type CreateTablesTableFormStyles = SlotClassNames<CreateTablesTableFormSl
     fields?: CreateTablesTableFormFieldStyles;
 };
 
-/** The classic (Data Explorer parity) New Table form. */
-export type LegacyCreateTablesTableFormSlot = FormChromeSlot;
-export interface LegacyCreateTablesTableFormFieldStyles {
-    tableId?: ContainerIdFieldStyles;
-    indexing?: IndexingFieldStyles;
-    dedicatedThroughput?: DedicatedThroughputFieldStyles;
-    throughput?: ThroughputFieldStyles;
-}
-export type LegacyCreateTablesTableFormStyles = SlotClassNames<LegacyCreateTablesTableFormSlot> & {
-    fields?: LegacyCreateTablesTableFormFieldStyles;
-};
-
 /**
  * Styles supplied once through `ResourceCreatorStylesProvider`. Keys name a component; a form's `fields` entry
  * targets the fields rendered by that form only.
  */
 export interface ResourceCreatorStyles {
     createDatabaseForm?: CreateDatabaseFormStyles;
-    legacyCreateDatabaseForm?: LegacyCreateDatabaseFormStyles;
-    legacyCreateContainerForm?: LegacyCreateContainerFormStyles;
     /** The New Container form and its building blocks. */
     createContainerForm?: CreateContainerFormStyles;
     formSection?: FormSectionStyles;
@@ -442,35 +295,19 @@ export interface ResourceCreatorStyles {
     partitionKeyAdvisorPane?: PartitionKeyAdvisorPaneStyles;
     deleteDatabaseForm?: DeleteFormStyles;
     deleteContainerForm?: DeleteFormStyles;
-    legacyDeleteDatabaseForm?: LegacyDeleteFormStyles;
-    legacyDeleteContainerForm?: LegacyDeleteFormStyles;
-    databaseIdField?: DatabaseIdFieldStyles;
-    databaseSelectField?: DatabaseSelectFieldStyles;
-    containerIdField?: ContainerIdFieldStyles;
     indexingField?: IndexingFieldStyles;
-    legacyPartitionKeyField?: LegacyPartitionKeyFieldStyles;
-    dedicatedThroughputField?: DedicatedThroughputFieldStyles;
-    throughputField?: ThroughputFieldStyles;
-    legacyUniqueKeysField?: LegacyUniqueKeysFieldStyles;
-    analyticalStoreField?: AnalyticalStoreFieldStyles;
     legacySdkField?: LegacySdkFieldStyles;
     vectorPolicyField?: VectorPolicyFieldStyles;
     fullTextPolicyField?: FullTextPolicyFieldStyles;
     stopwordSettings?: StopwordSettingsStyles;
     resourcePickerField?: ResourcePickerFieldStyles;
-    copyableIdField?: CopyableIdFieldStyles;
-    confirmIdField?: ConfirmIdFieldStyles;
     deleteFeedbackField?: DeleteFeedbackFieldStyles;
     /** `/cassandra` forms; the keyspace forms reuse the database field entries (`databaseIdField`, ...). */
     createKeyspaceForm?: CreateDatabaseFormStyles;
     createTableForm?: CreateTableFormStyles;
-    legacyCreateTableForm?: LegacyCreateTableFormStyles;
     tableSchemaSetupRow?: TableSchemaSetupRowStyles;
     deleteKeyspaceForm?: DeleteFormStyles;
     deleteTableForm?: DeleteFormStyles;
-    legacyCreateKeyspaceForm?: LegacyCreateDatabaseFormStyles;
-    legacyDeleteKeyspaceForm?: LegacyDeleteFormStyles;
-    legacyDeleteTableForm?: LegacyDeleteFormStyles;
     tableIdField?: TableIdFieldStyles;
     tableSchemaField?: TableSchemaFieldStyles;
     /**
@@ -479,37 +316,23 @@ export interface ResourceCreatorStyles {
      */
     createMongoDatabaseForm?: CreateDatabaseFormStyles;
     createCollectionForm?: CreateCollectionFormStyles;
-    legacyCreateCollectionForm?: LegacyCreateCollectionFormStyles;
     shardKeySetupRow?: ShardKeySetupRowStyles;
     deleteMongoDatabaseForm?: DeleteFormStyles;
     deleteCollectionForm?: DeleteFormStyles;
-    legacyCreateMongoDatabaseForm?: LegacyCreateDatabaseFormStyles;
-    legacyDeleteMongoDatabaseForm?: LegacyDeleteFormStyles;
-    legacyDeleteCollectionForm?: LegacyDeleteFormStyles;
-    shardingField?: ShardingFieldStyles;
-    shardKeyField?: ShardKeyFieldStyles;
-    wildcardIndexField?: WildcardIndexFieldStyles;
     /**
      * `/gremlin` forms; the New Database form reuses `databaseIdField`, and the graph form reuses the container entries
      * (`containerIdField`, `indexingField`, `throughputField`, ...).
      */
     createGremlinDatabaseForm?: CreateDatabaseFormStyles;
     createGraphForm?: CreateGraphFormStyles;
-    legacyCreateGraphForm?: LegacyCreateGraphFormStyles;
     graphPartitionKeySetupRow?: GraphPartitionKeySetupRowStyles;
     deleteGremlinDatabaseForm?: DeleteFormStyles;
     deleteGraphForm?: DeleteFormStyles;
-    legacyCreateGremlinDatabaseForm?: LegacyCreateDatabaseFormStyles;
-    legacyDeleteGremlinDatabaseForm?: LegacyDeleteFormStyles;
-    legacyDeleteGraphForm?: LegacyDeleteFormStyles;
-    graphPartitionKeyField?: GraphPartitionKeyFieldStyles;
     /**
      * `/tables` forms (Azure Cosmos DB for Table); the table form reuses the container entries (`containerIdField`,
      * `indexingField`, `throughputField`, ...). Prefixed with `Tables` because `/cassandra` owns `createTableForm` and
      * `deleteTableForm`.
      */
     createTablesTableForm?: CreateTablesTableFormStyles;
-    legacyCreateTablesTableForm?: LegacyCreateTablesTableFormStyles;
     deleteTablesTableForm?: DeleteFormStyles;
-    legacyDeleteTablesTableForm?: LegacyDeleteFormStyles;
 }

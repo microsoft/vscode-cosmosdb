@@ -14,14 +14,19 @@ Import everything from one entry:
 import { CreateGraphForm, useCreateGraph } from "@azure/cosmosdb-resource-components/gremlin";
 ```
 
-The entry exports four layers:
+The entry exports four layers. The React-free layers (headless core and `createDataPlaneTransport`) are also available
+from `@azure/cosmosdb-resource-components/gremlin/headless`, which loads neither React nor Fluent UI:
 
-| Layer                      | What it gives you                                                                                                                                                        |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Headless core (no React)   | `HostContext`, the graph form model, request builders, `createGremlinService`, ARM paths, strings.                                                                       |
-| Hooks                      | `useCreateGremlinDatabase`, `useCreateGraph`, `useDeleteGremlinDatabase`, `useDeleteGraph`: own loading, state, validation and submit.                                   |
-| Fluent UI v9 UI            | Forms (recommended and legacy), fields, `FormFrame`, `ResourceCreatorStylesProvider`. Peer dependencies: `react`, `@fluentui/react-components`, `@fluentui/react-icons`. |
-| `createDataPlaneTransport` | Adapts a host-owned Cosmos DB client (`@azure/cosmos`-shaped) to the `DataPlaneTransport` the service uses on non-ARM sessions.                                          |
+```ts
+import { createDataPlaneTransport } from "@azure/cosmosdb-resource-components/gremlin/headless";
+```
+
+| Layer                      | What it gives you                                                                                                                               |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Headless core (no React)   | `HostContext`, the graph form model, request builders, `createGremlinService`, ARM paths, strings.                                              |
+| Hooks                      | `useCreateGremlinDatabase`, `useCreateGraph`, `useDeleteGremlinDatabase`, `useDeleteGraph`: own loading, state, validation and submit.          |
+| Fluent UI v9 UI            | Forms, fields, `FormFrame`, `ResourceCreatorStylesProvider`. Peer dependencies: `react`, `@fluentui/react-components`, `@fluentui/react-icons`. |
+| `createDataPlaneTransport` | Adapts a host-owned Cosmos DB client (`@azure/cosmos`-shaped) to the `DataPlaneTransport` the service uses on non-ARM sessions.                 |
 
 Supported operations: create database, create graph (creating the database first when new), delete database, delete
 graph, plus the reads the forms need (account, databases with throughput, graphs, provisioned throughput).
@@ -155,33 +160,13 @@ const DeleteGraphPanel = ({ host }: { host: HostContext }) => {
 };
 ```
 
-### Legacy parity forms
-
-Strict Data Explorer layout, element ids and strings (OK / Cancel footer). Same hooks, same requests. Props mirror the
-recommended forms; only the `styles` types differ.
-
-| Component                         | Controller (hook)                          | Props                                                                                                                                                                          |
-| --------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `LegacyCreateGraphForm`           | `CreateGraphController` (`useCreateGraph`) | `controller`, `onCancel?`, `autoFocus?`, `partitionKeyPattern?`, `partitionKeyTitle?`, `styles?: LegacyCreateGraphFormStyles`. No `vsCodeAdvisorHref` and no Advanced section. |
-| `LegacyCreateGremlinDatabaseForm` | `CreateGremlinDatabaseController`          | `controller`, `onCancel?`, `autoFocus?`, `styles?: LegacyCreateDatabaseFormStyles`. Id only: it never shows shared throughput.                                                 |
-| `LegacyDeleteGremlinDatabaseForm` | `DeleteGremlinDatabaseController`          | `controller`, `onCancel?`, `styles?: LegacyDeleteFormStyles`.                                                                                                                  |
-| `LegacyDeleteGraphForm`           | `DeleteGraphController`                    | `controller`, `onCancel?`, `styles?: LegacyDeleteFormStyles`.                                                                                                                  |
-
-```tsx
-import { LegacyCreateGraphForm, useCreateGraph } from "@azure/cosmosdb-resource-components/gremlin";
-
-const Legacy = ({ host }: { host: HostContext }) => (
-  <LegacyCreateGraphForm controller={useCreateGraph(host)} autoFocus />
-);
-```
-
 ### Quick start (sample database)
 
 Quick start is an option, not a separate component. `useCreateGraph(host, { isQuickstart: true })` pre-fills Data
 Explorer's sample: new database `SampleDB` (unless `initialDatabaseId` preselects one), graph `Persons`, partition key
 `/name`, manual 400 RU/s. The constants are exported as `QuickstartDefaults`. Names are never suffixed: an existing
 `SampleDB` or `Persons` is reported by the submit-time existence check. `CreateGraphForm` adds a dismissible four-step
-guide (database, graph name, partition key, create); `LegacyCreateGraphForm` only pre-fills. Loading sample vertices
+guide (database, graph name, partition key, create). Loading sample vertices
 is the host's job (no websocket in this package).
 
 ```tsx
@@ -228,19 +213,6 @@ translator `t`. All are exported from `@azure/cosmosdb-resource-components/greml
 **Delete and picker fields**: `ResourcePickerField` (`id`, `label`, `placeholder`, `emptyText`, `loadingText`,
 `picker: PickerState`, `value?`, `disabled`, `onSelect`) and `DeleteFeedbackField` (`id`, `title`, `reason`, `value`,
 `onChange`; `aside?`, `maxLength?`, `characterCount?`, `limitReached?`).
-
-**Legacy fields** (Data Explorer parity; the unprefixed names are deprecated aliases):
-
-| Component                                                     | Key props                                                                                                                                                                                                                                                                  |
-| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LegacyGraphPartitionKeyField` (`GraphPartitionKeyField`)     | `t`, `value`, `onChange`; `errorMessage?`, `pattern?`, `title?`, `inputRef?`, `styles?`. Required single-path input without a native `required`.                                                                                                                           |
-| `LegacyGraphIdField` (`GraphIdField`)                         | `t`, `value`, `onChange`; `errorMessage?`, `styles?`. Wording ("Graph") comes from the controller's translator.                                                                                                                                                            |
-| `LegacyDatabaseIdField` (`DatabaseIdField`)                   | `t`, `value`, `onChange`; `errorMessage?`, `warningMessage?`, `autoFocus?`.                                                                                                                                                                                                |
-| `LegacyDatabaseSelectField` (`DatabaseSelectField`)           | `t`, `mode`, `newDatabaseId`, `selectedDatabaseId`, `databases`, `onModeChange`, `onNewDatabaseIdChange`, `onSelectDatabase`; `errorMessage?`, `warningMessage?`, `autoFocus?`.                                                                                            |
-| `LegacyDedicatedThroughputField` (`DedicatedThroughputField`) | `t`, `checked`, `onChange`. Shown for an existing shared-throughput database.                                                                                                                                                                                              |
-| `LegacyThroughputField` (`ThroughputField`)                   | `t`, `resourceLabel`, `mode`, `value`, `isSharded`, `requiresCostAcknowledgement`, `isCostAcknowledged`, `showFreeTierExceedThroughputTooltip`, `onModeChange`, `onValueChange`, `onCostAcknowledgedChange`; `costEstimate?`, `costAcknowledgementText?`, `errorMessage?`. |
-| `LegacyConfirmIdField` (`ConfirmIdField`)                     | `id`, `label`, `value`, `autoFocus`, `onChange`; `dataTest?`.                                                                                                                                                                                                              |
-| `LegacyCopyableIdField` (`CopyableIdField`)                   | `t`, `id`, `label`, `value`. Read-only id with Copy.                                                                                                                                                                                                                       |
 
 For exact slot names read the `*FieldStyles` types exported from the entry.
 
@@ -391,12 +363,12 @@ npm run dev
 
 Open the printed localhost URL and the `#gremlin` tab. Source lives in `playground\gremlin\`:
 
-| File             | Role                                                                                                                                                                             |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GremlinApp.tsx` | The page: card and column pickers, workflow selector, mock controls (latency, read 403, write 403, "Fail the next graph write"), Explorer delete target, layout / theme options. |
-| `Forms.tsx`      | Wires the hooks to the recommended and legacy forms, prefills them from the selected card.                                                                                       |
-| `mockHost.ts`    | `createMockSession`: an in-memory Gremlin account behind a mock ARM `httpClient` and a mock `DataPlaneTransport`, with a request log, latency and failure switches.              |
-| `fixtures.ts`    | Accounts, pre-created databases and graphs, and the cards and columns that drive the presets. Data comes from `manual-values.json`.                                              |
+| File             | Role                                                                                                                                                                    |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GremlinApp.tsx` | The page: card and column pickers, workflow selector, mock controls (latency, read 403, write 403, "Fail the next graph write"), Explorer delete target, theme options. |
+| `Forms.tsx`      | Wires the hooks to the forms, prefills them from the selected card.                                                                                                     |
+| `mockHost.ts`    | `createMockSession`: an in-memory Gremlin account behind a mock ARM `httpClient` and a mock `DataPlaneTransport`, with a request log, latency and failure switches.     |
+| `fixtures.ts`    | Accounts, pre-created databases and graphs, and the cards and columns that drive the presets. Data comes from `manual-values.json`.                                     |
 
 The mock host builds two shapes: **Portal** (`transport: { mode: "arm", httpClient }`) and **Data Explorer**
 (`transport: { mode: "auto", httpClient, dataPlane }` with `authType` and `enableSDKoperations` set by the session).
@@ -408,7 +380,7 @@ Try each form:
 
 1. **New Database / New Graph / Delete Database / Delete Graph**: pick the workflow, or pick a card (`ND-*`, `NG-*`,
    `DD-*`, `DG-*`, `ER-*`) and a column; each column sets its own host, account and session.
-2. **New Graph**: switch layout between recommended and legacy; choose a Data Explorer session to see the SDK path.
+2. **New Graph**: choose a Data Explorer session to see the SDK path.
 3. **Partial success**: tick "Fail the next graph write" and submit a new database plus graph; the form switches to "use
    existing" and the retry creates only the graph.
 4. **Delete**: in the Portal host the pickers load the account; in Data Explorer pick the target database / graph. Use
@@ -420,14 +392,9 @@ Try each form:
 ## Styling and strings
 
 Components render with Fluent UI v9 (griffel) and accept class names, not style objects. Gremlin-specific provider keys
-of `ResourceCreatorStyles`:
-
-| Recommended                                                                                                                 | Legacy                                                                                                                                           |
-| --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `createGremlinDatabaseForm`, `createGraphForm`, `deleteGremlinDatabaseForm`, `deleteGraphForm`, `graphPartitionKeySetupRow` | `legacyCreateGremlinDatabaseForm`, `legacyCreateGraphForm`, `legacyDeleteGremlinDatabaseForm`, `legacyDeleteGraphForm`, `graphPartitionKeyField` |
-
-`createGraphForm.fields` accepts `graphName`, `partitionKey` and the shared field entries; `legacyCreateGraphForm.fields`
-accepts `graphId`, `partitionKey` and the shared legacy field entries. The New Database form reuses the shared
+of `ResourceCreatorStyles`: `createGremlinDatabaseForm`, `createGraphForm`, `deleteGremlinDatabaseForm`, `deleteGraphForm` and
+`graphPartitionKeySetupRow`.
+`createGraphForm.fields` accepts `graphName`, `partitionKey` and the shared field entries. The New Database form reuses the shared
 `databaseIdField` slots and the graph forms reuse the shared container-field entries. See
 [../../docs/styling.md](../../docs/styling.md) for the shared slot model and precedence.
 
@@ -510,6 +477,6 @@ if (validateGraphForm(state, context).isValid) {
 | Form keeps reloading or resets                                                     | `host` changes identity each render. Keep it stable with `useMemo` (hooks key the service on the host object).                                                                                |
 | Throughput field missing                                                           | Serverless account, or an existing shared-throughput database without "dedicated throughput" checked (`view.showThroughput`).                                                                 |
 | Throughput cap error                                                               | The account has a `totalThroughputLimit` and the request would exceed it (`throughput.capExceededError`); shown even before a submit attempt.                                                 |
-| Shared throughput field absent on New Database                                     | The hook was not opted in (`sharedThroughput: true`), the account is serverless, or you use `LegacyCreateGremlinDatabaseForm` (id only).                                                      |
+| Shared throughput field absent on New Database                                     | The hook was not opted in (`sharedThroughput: true`), the account is serverless.                                                                                                              |
 | ARM request times out                                                              | Default per-request timeout is 5000 ms; raise `transport.armTimeoutMs`. Long-running operations poll up to `transport.lro.timeoutMs` (default 10 minutes, `OperationTimedOut`).               |
 | Account facts missing without ARM                                                  | Supply `accountSnapshot` or `readAccountSnapshot` (an `AccountSnapshot` with `apiKind: "Gremlin"`).                                                                                           |

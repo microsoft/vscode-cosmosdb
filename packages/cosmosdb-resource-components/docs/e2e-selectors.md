@@ -1,11 +1,11 @@
 # E2E selectors
 
-Recommended and legacy forms across all five APIs provide stable `data-testid` selectors for fields, native inputs,
+Forms across all five APIs provide stable `data-testid` selectors for fields, native inputs,
 dropdown buttons and options, radio buttons, checkboxes, actions, sections and messages. Existing element IDs and Data
 Explorer `data-test` hooks are unchanged.
 
-Scope locators to the form root. Its selector is the kebab-case provider key, such as `create-container-form`,
-`legacy-create-container-form`, `delete-database-form` or `legacy-delete-database-form`. Common footer actions are
+Scope locators to the form root. Its selector is the kebab-case provider key, such as `create-container-form` or
+`delete-database-form`. Common footer actions are
 `form-submit` and `form-cancel`. Field selectors normalize existing element IDs to kebab-case: `collectionId` becomes
 `collection-id`, `newDatabaseId` becomes `new-database-id`, and `confirmDatabaseId` becomes `confirm-database-id`.
 Inputs, textareas, checkboxes and radios are tagged on their native control, not their Fluent wrapper:

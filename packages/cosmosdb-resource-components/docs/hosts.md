@@ -21,20 +21,20 @@ reads and writes, and so on).
 `HostContext` extends `HostContextBase` (`src/shared/core/types/host.ts`) with the API's own `strings` overrides and,
 for Cassandra and Mongo, a proxy transport option.
 
-| Field                 | Required | Purpose                                                                                                                                                       |
-| --------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `transport`           | Yes      | Chooses ARM, data plane or automatic routing, and carries the HTTP client, the data-plane transport and timeouts. See [Transport modes](#transport-modes).    |
-| `account`             | For ARM  | `{ subscriptionId, resourceGroup, accountName }`. Every ARM URL is built from it, so it is required whenever ARM is used.                                     |
-| `credentials`         | For ARM  | `{ getArmAuthorizationHeader() }` returns the full `Authorization` header. Optional only when `transport.httpClient` authorizes requests itself.              |
-| `accountSnapshot`     | No       | The account's properties (API kind, capabilities, locations, ...) when the host already holds them. Avoids an ARM GET.                                        |
-| `readAccountSnapshot` | No       | Async reader used when there is no `accountSnapshot` and no ARM access, such as a Data Explorer account-key session. Ignored when `accountSnapshot` is set.   |
-| `authType`            | `auto`   | `"AAD" \| "MasterKey" \| "ConnectionString" \| "ResourceToken" \| "EncryptedToken"`. Only read by `transport.mode: "auto"`.                                   |
-| `arm`                 | No       | `{ endpoint?, apiVersion? }`. Defaults to `https://management.azure.com` and `DEFAULT_ARM_API_VERSION`. Override for sovereign clouds or a pinned version.    |
-| `environment`         | No       | `{ portalEnv?, isEmulator? }`. `portalEnv: "mooncake"` selects RMB pricing; `isEmulator` hides analytical store as Data Explorer does.                        |
-| `featureFlags`        | No       | `partitionKeyDefault`, `partitionKeyDefault2`, `ttl90Days`, `enableSDKoperations`, `enableFixedCollectionWithSharedThroughput`. Mirror Data Explorer's flags. |
-| `telemetry`           | No       | `{ track(event) }`. Receives `open`, `start`, `success` and `failure` events for each operation. Events never contain resource names, keys or tokens.         |
-| `notifications`       | No       | `{ progress, info, error }`. Lets the host show its own progress and error notifications.                                                                     |
-| `strings`             | No       | Overrides for the English strings, in the same nested shape as the package's `Resources.json`.                                                                |
+| Field                 | Required | Purpose                                                                                                                                                                                                                                    |
+| --------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `transport`           | Yes      | Chooses ARM, data plane or automatic routing, and carries the HTTP client, the data-plane transport and timeouts. See [Transport modes](#transport-modes).                                                                                 |
+| `account`             | For ARM  | `{ subscriptionId, resourceGroup, accountName }`. Every ARM URL is built from it, so it is required whenever ARM is used.                                                                                                                  |
+| `credentials`         | For ARM  | `{ getArmAuthorizationHeader() }` returns the full `Authorization` header. Optional only when `transport.httpClient` authorizes requests itself.                                                                                           |
+| `accountSnapshot`     | No       | The account's properties (API kind, capabilities, locations, ...) when the host already holds them. Avoids an ARM GET.                                                                                                                     |
+| `readAccountSnapshot` | No       | Async reader used when there is no `accountSnapshot` and no ARM access, such as a Data Explorer account-key session. Ignored when `accountSnapshot` is set.                                                                                |
+| `authType`            | `auto`   | `"AAD" \| "MasterKey" \| "ConnectionString" \| "ResourceToken" \| "EncryptedToken"`. Only read by `transport.mode: "auto"`.                                                                                                                |
+| `arm`                 | No       | `{ endpoint?, apiVersion? }`. Defaults to `https://management.azure.com` and `DEFAULT_ARM_API_VERSION`. Override for sovereign clouds or a pinned version.                                                                                 |
+| `environment`         | No       | `{ portalEnv?, isEmulator? }`. `portalEnv: "mooncake"` selects RMB pricing; `isEmulator` hides analytical store as Data Explorer does.                                                                                                     |
+| `featureFlags`        | No       | `partitionKeyDefault`, `partitionKeyDefault2`, `ttl90Days`, `enableSDKoperations`, `enableFixedCollectionWithSharedThroughput`. Mirror Data Explorer's flags.                                                                              |
+| `telemetry`           | No       | `{ track(event) }`. Receives `open`, `start`, `success` and `failure` events for each operation. Events never contain resource names, keys or tokens; `error.message` is the error category (`ResourceErrorCode`), never raw service text. |
+| `notifications`       | No       | `{ progress, info, error }`. Lets the host show its own progress and error notifications.                                                                                                                                                  |
+| `strings`             | No       | Overrides for the English strings, in the same nested shape as the package's `Resources.json`.                                                                                                                                             |
 
 Keep the `host` object referentially stable (for example with `useMemo`). The hooks create one service per host object,
 so a new object on every render discards cached account and list data.
@@ -106,7 +106,10 @@ service refuses data-plane writes for `aad`, because Entra ID tokens cannot perf
 
 A custom `DataPlaneTransport` must follow these contracts: `listOffers` resolves to `[]` on serverless accounts,
 `createDatabase` rejects with `code === 409` when the database exists, and the delete calls reject with `code === 404`
-when it does not.
+when it does not. `createContainer(request, ..., createDatabase)` takes an optional fourth parameter `createDatabase`
+(default `true`); `false` means the form uses an existing database, so the transport must not create the parent database.
+
+The same factory is available without React or Fluent UI from `@azure/cosmosdb-resource-components/<api>/headless`.
 
 ## Account information
 

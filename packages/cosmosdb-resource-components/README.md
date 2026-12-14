@@ -33,13 +33,59 @@ Shared guides that apply to every API:
 npm install @azure/cosmosdb-resource-components
 ```
 
-React and Fluent UI v9 (`@fluentui/react-components`) are peer dependencies, so the package uses the host's copy. The
-host supplies the `FluentProvider` and the pane chrome (side panel or context pane). The package never imports
-`@azure/cosmos` or Fluent UI v8 (`@fluentui/react`).
+The package never imports `@azure/cosmos` or Fluent UI v8 (`@fluentui/react`). `react`, `react-dom`,
+`@fluentui/react-components` and `@fluentui/react-icons` are **optional peer dependencies**: npm does not install them
+for you, and the package uses the host's copy. Which ones you need depends on the entry you import.
 
-## Quick start
+## Choosing an entry
 
-Every API follows the same three steps: build a host context, create a controller with a hook, render the form.
+Every API has two entries. Pick by what your app renders:
+
+| You are building                                       | Import                                               | Peer dependencies to install                                                |
+| ------------------------------------------------------ | ---------------------------------------------------- | --------------------------------------------------------------------------- |
+| A React app that shows the forms (pane, panel, dialog) | `@azure/cosmosdb-resource-components/<api>`          | `react`, `react-dom`, `@fluentui/react-components`, `@fluentui/react-icons` |
+| A Node script, service, CLI, or your own non-Fluent UI | `@azure/cosmosdb-resource-components/<api>/headless` | None                                                                        |
+
+`<api>` is one of `nosql`, `cassandra`, `mongo`, `gremlin` or `tables`.
+
+- **Full entry (`/<api>`)** exports the headless core, the React hooks (`useCreate…`, `useDelete…`), the Fluent UI v9
+  forms and fields, the stylesheet contract and `createDataPlaneTransport`. Importing it loads React and Fluent UI, so
+  install the four peers above. The host provides the `FluentProvider` and the pane chrome.
+- **Headless entry (`/<api>/headless`)** exports only the React-free layers: host contract types, form models,
+  validation, request builders, the ARM client, the services (`createResourceService` for NoSQL, and so on), strings and
+  `createDataPlaneTransport`. It never loads React or Fluent UI.
+
+Use one entry per module. Do not mix `/<api>` and `/<api>/headless` imports for the same API to get "just the types":
+the headless entry already exports them, and importing the full entry pulls in React.
+
+### Headless example
+
+Create a container from Node, without React or Fluent UI installed:
+
+```ts
+import { createResourceService, type HostContext } from "@azure/cosmosdb-resource-components/nosql/headless";
+
+const host: HostContext = {
+  account: { subscriptionId, resourceGroup, accountName },
+  transport: { mode: "arm" },
+  credentials: { getArmAuthorizationHeader: async () => `Bearer ${await getToken()}` },
+};
+
+const event = await createResourceService(host).createContainer({
+  database: { id: "sales", isNew: true },
+  containerId: "orders",
+  partitionKey: { paths: ["/customerId"], kind: "Hash", version: 2 },
+  throughput: { mode: "autoscale", maxThroughput: 4000 },
+});
+```
+
+To use the data plane instead of ARM, pass a host-owned Cosmos client through `createDataPlaneTransport` (also exported
+from the headless entry). See [Host integration](./docs/hosts.md) for transport modes and credentials, and the API
+guide for the service and input names of each API.
+
+## Quick start (React forms)
+
+Uses the full `/<api>` entry. Every API follows the same three steps: build a host context, create a controller with a hook, render the form.
 
 ```tsx
 import { useMemo } from "react";

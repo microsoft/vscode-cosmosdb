@@ -7,7 +7,6 @@ import { CosmosClient } from '@azure/cosmos';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { createResourceService, type CreateContainerInput } from '../../../src/nosql/core/index.js';
-import { PACKAGE_REQUEST_HEADER, PACKAGE_REQUEST_HEADER_VALUE } from '../../../src/shared/core/packageInfo.js';
 import { createDataPlaneTransport, type CosmosClientLike } from '../../../src/shared/data-plane/index.js';
 
 describe('CosmosClientLike', () => {
@@ -109,6 +108,39 @@ describe('createDataPlaneTransport over a host-owned client', () => {
         });
     });
 
+    it('passes only cancellation options on creates and no database options without a signal', async () => {
+        const { client, calls } = fakeClient();
+        const transport = createDataPlaneTransport({ client, credentialKind: 'key' });
+        const signal = new AbortController().signal;
+
+        await transport.createDatabase({ id: 'db1' });
+        await transport.createDatabase({ id: 'db1' }, signal);
+        await transport.createContainer({ id: 'db1' }, { id: 'c1' }, signal);
+
+        expect(calls).toEqual([
+            { fn: 'databases.create', args: [{ id: 'db1' }] },
+            { fn: 'databases.create', args: [{ id: 'db1' }, { abortSignal: signal }] },
+            { fn: 'databases.createIfNotExists', args: [{ id: 'db1' }, { abortSignal: signal }] },
+            { fn: 'containers.create', args: [{ id: 'c1' }, { abortSignal: signal }] },
+        ]);
+    });
+
+    it('does not create the database when the form uses an existing one', async () => {
+        const { client, calls } = fakeClient();
+        const containerCreate = vi.fn(async () => ({}));
+        const database = vi.fn(() => ({ containers: { create: containerCreate } }));
+        (client as unknown as { database: unknown }).database = database;
+        const transport = createDataPlaneTransport({ client, credentialKind: 'key' });
+
+        await expect(transport.createContainer({ id: 'db1' }, { id: 'c1' }, undefined, false)).resolves.toEqual({
+            databaseCreated: false,
+        });
+
+        expect(database).toHaveBeenCalledWith('db1');
+        expect(containerCreate).toHaveBeenCalledTimes(1);
+        expect(calls.some((call) => call.fn === 'databases.createIfNotExists')).toBe(false);
+    });
+
     it('issues the same SDK calls as Data Explorer through the resource service (golden parity)', async () => {
         const golden = JSON.parse(
             readFileSync(new URL('../fixtures/golden/explorer-payloads.json', import.meta.url), 'utf8'),
@@ -132,15 +164,7 @@ describe('createDataPlaneTransport over a host-owned client', () => {
             credentials: {},
         });
         await service.createContainer(scenario.packageInput as CreateContainerInput);
-        // TEMPORARY: the package-header options differ from Data Explorer's, so compare request bodies only.
-        const bodies = (sdk: Array<{ fn: string; args: unknown[] }>) =>
-            sdk.map(({ fn, args }) => ({ fn, args: [args[0]] }));
-        expect(bodies(JSON.parse(JSON.stringify(calls)))).toEqual(bodies(scenario.sdk));
-        for (const { args } of calls) {
-            expect(args[args.length - 1]).toMatchObject({
-                initialHeaders: { [PACKAGE_REQUEST_HEADER]: PACKAGE_REQUEST_HEADER_VALUE },
-            });
-        }
+        expect(JSON.parse(JSON.stringify(calls))).toEqual(scenario.sdk);
     });
 });
 
@@ -155,15 +179,12 @@ describe('createDataPlaneTransport deletes', () => {
 
         await transport.deleteDatabase('db1');
         expect(database).toHaveBeenLastCalledWith('db1');
-        expect(databaseDelete).toHaveBeenCalledWith({
-            initialHeaders: { [PACKAGE_REQUEST_HEADER]: PACKAGE_REQUEST_HEADER_VALUE },
-        });
+        expect(databaseDelete).toHaveBeenCalledWith(undefined);
 
         const signal = new AbortController().signal;
         await transport.deleteContainer('db1', 'c1', signal);
         expect(container).toHaveBeenCalledWith('c1');
         expect(containerDelete).toHaveBeenCalledWith({
-            initialHeaders: { [PACKAGE_REQUEST_HEADER]: PACKAGE_REQUEST_HEADER_VALUE },
             abortSignal: signal,
         });
     });

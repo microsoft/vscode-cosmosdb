@@ -11,7 +11,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtures } from '../../../playground/fixtures.js';
 import { ContainerPreview, DatabasePreview, defaultContainerPreviewOptions } from '../../../playground/Forms.js';
 import { createMockSession } from '../../../playground/mockHost.js';
-import { defaultFormLayoutOptions } from '../../../playground/shared/preview.js';
 
 afterEach(cleanup);
 
@@ -42,20 +41,6 @@ describe('New Database shared throughput in the playground', () => {
         );
     });
 
-    it('does not submit a hidden value after switching to legacy', async () => {
-        const session = createMockSession(scenario, 'A1', 'portal');
-        session.setSettings({ latency: 0 });
-        const onComplete = vi.fn();
-        const props = { host: session.host, previewHost: 'portal' as const, scenario, onComplete };
-        const { rerender } = render(<DatabasePreview {...props} />);
-        fireEvent.click(await screen.findByRole('checkbox', { name: 'Share throughput across containers' }));
-        rerender(<DatabasePreview {...props} options={{ ...defaultFormLayoutOptions, layout: 'legacy' }} />);
-        expect(screen.queryByRole('checkbox')).toBeNull();
-        fireEvent.click(screen.getByRole('button', { name: 'OK' }));
-        await waitFor(() => expect(onComplete).toHaveBeenCalled());
-        expect(session.getSnapshot().databases.find((db) => db.id === scenario.databaseId)?.offer).toBeUndefined();
-    });
-
     it('hides shared throughput for serverless accounts', async () => {
         const session = createMockSession(scenario, 'A3', 'portal');
         session.setSettings({ latency: 0 });
@@ -65,8 +50,8 @@ describe('New Database shared throughput in the playground', () => {
     });
 });
 
-describe('New Container default vs legacy payload parity (portal)', () => {
-    const createdPayload = async (scenarioId: string, layout: 'default' | 'legacy'): Promise<unknown> => {
+describe('New Container creates the expected payload (portal)', () => {
+    const createdPayload = async (scenarioId: string): Promise<unknown> => {
         const scenario = fixtures.scenarios.find((item) => item.id === scenarioId);
         if (!scenario) {
             throw new Error(`Missing ${scenarioId} fixture`);
@@ -81,14 +66,14 @@ describe('New Container default vs legacy payload parity (portal)', () => {
                     previewHost="portal"
                     scenario={scenario}
                     onComplete={onComplete}
-                    options={{ ...defaultContainerPreviewOptions, layout }}
+                    options={defaultContainerPreviewOptions}
                 />
             </FluentProvider>,
         );
         await waitFor(() =>
             expect(container.querySelector<HTMLInputElement>('#collectionId')?.value).toBe(scenario.containerId),
         );
-        fireEvent.click(screen.getByRole('button', { name: layout === 'default' ? 'Review + create' : 'OK' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Review + create' }));
         await waitFor(() => expect(onComplete).toHaveBeenCalled());
         const created = session
             .getSnapshot()
@@ -99,15 +84,13 @@ describe('New Container default vs legacy payload parity (portal)', () => {
     };
 
     it.each(['C-01', 'C-03', 'C-06', 'C-10', 'C-12', 'C-25', 'C-49'])(
-        '%s creates the same request in both layouts',
+        '%s creates a container request',
         async (scenarioId) => {
-            const legacy = await createdPayload(scenarioId, 'legacy');
-            expect(legacy).toBeTruthy();
-            expect(await createdPayload(scenarioId, 'default')).toEqual(legacy);
+            expect(await createdPayload(scenarioId)).toBeTruthy();
         },
     );
 
-    it('blocks C-24 (/region + /id) in the default layout only', async () => {
+    it('blocks C-24 (/region + /id)', async () => {
         const scenario = fixtures.scenarios.find((item) => item.id === 'C-24');
         if (!scenario) {
             throw new Error('Missing C-24 fixture');
@@ -121,7 +104,7 @@ describe('New Container default vs legacy payload parity (portal)', () => {
                     previewHost="portal"
                     scenario={scenario}
                     onComplete={vi.fn()}
-                    options={{ ...defaultContainerPreviewOptions, layout: 'default' }}
+                    options={defaultContainerPreviewOptions}
                 />
             </FluentProvider>,
         );
@@ -140,13 +123,8 @@ describe('New Container default vs legacy payload parity (portal)', () => {
     });
 });
 
-describe.each([
-    ['portal', 'default'],
-    ['portal', 'legacy'],
-    ['explorer', 'default'],
-    ['explorer', 'legacy'],
-] as const)('playground form (%s, %s layout)', (host, layout) => {
-    const submitName = layout === 'default' ? 'Review + create' : 'OK';
+describe.each(['portal', 'explorer'] as const)('playground form (%s)', (host) => {
+    const submitName = 'Review + create';
 
     it('restores the kitchen-sink preset after a failed read and reload', async () => {
         const scenario = fixtures.scenarios.find((item) => item.id === 'C-51');
@@ -163,15 +141,13 @@ describe.each([
                     previewHost={host}
                     scenario={scenario}
                     onComplete={onComplete}
-                    options={{ ...defaultContainerPreviewOptions, layout }}
+                    options={defaultContainerPreviewOptions}
                 />
             </FluentProvider>,
         );
         const containerId = () => container.querySelector<HTMLInputElement>('#collectionId')?.value;
         await waitFor(() => expect(containerId()).toBe('docs-all-features'));
-        const form = screen.getByTestId(
-            layout === 'default' ? 'create-container-form' : 'legacy-create-container-form',
-        );
+        const form = screen.getByTestId('create-container-form');
         const untaggedControls = Array.from(
             form.querySelectorAll('input, textarea, button, a, select, [role=combobox]'),
         )
@@ -216,7 +192,7 @@ describe.each([
                     previewHost={host}
                     scenario={scenario}
                     onComplete={onComplete}
-                    options={{ ...defaultContainerPreviewOptions, layout }}
+                    options={defaultContainerPreviewOptions}
                 />
             </FluentProvider>,
         );

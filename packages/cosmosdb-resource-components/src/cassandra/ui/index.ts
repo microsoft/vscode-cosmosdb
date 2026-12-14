@@ -18,20 +18,6 @@ export type {
 export { FormFrame } from '../../shared/ui/shared/FormFrame.js';
 export type { FormFrameProps } from '../../shared/ui/shared/FormFrame.js';
 
-// Legacy forms (strict Data Explorer parity)
-export { LegacyCreateTableForm } from './legacy/CreateTableForm.js';
-export type { LegacyCreateTableFormProps } from './legacy/CreateTableForm.js';
-export {
-    LegacyCreateKeyspaceForm,
-    LegacyDeleteKeyspaceForm,
-    LegacyDeleteTableForm,
-} from './legacy/KeyspaceAndDeleteForms.js';
-export type {
-    LegacyCreateKeyspaceFormProps,
-    LegacyDeleteKeyspaceFormProps,
-    LegacyDeleteTableFormProps,
-} from './legacy/KeyspaceAndDeleteForms.js';
-
 // Add Table fields ("Recommended setup" design; the table id and schema fields are Data Explorer's, unchanged)
 export { DatabaseField } from '../../shared/ui/fields/DatabaseField.js';
 export type { DatabaseFieldProps, DatabaseFieldStringKey } from '../../shared/ui/fields/DatabaseField.js';
@@ -49,30 +35,8 @@ export type {
     ThroughputSetupRowProps,
     ThroughputSetupRowStringKey,
 } from '../../shared/ui/fields/ThroughputSetupRow.js';
-// Shared with /nosql; the keyspace wording comes from the controller's translator.
-export { LegacyDatabaseIdField, DatabaseIdField } from '../../shared/ui/legacy/DatabaseIdField.js';
-export type { LegacyDatabaseIdFieldProps, DatabaseIdFieldProps } from '../../shared/ui/legacy/DatabaseIdField.js';
-export { LegacyDatabaseSelectField, DatabaseSelectField } from '../../shared/ui/legacy/DatabaseSelectField.js';
-export type {
-    LegacyDatabaseSelectFieldProps,
-    DatabaseSelectFieldProps,
-} from '../../shared/ui/legacy/DatabaseSelectField.js';
-export {
-    LegacyDedicatedThroughputField,
-    DedicatedThroughputField,
-} from '../../shared/ui/legacy/DedicatedThroughputField.js';
-export type {
-    LegacyDedicatedThroughputFieldProps,
-    DedicatedThroughputFieldProps,
-} from '../../shared/ui/legacy/DedicatedThroughputField.js';
-export { LegacyThroughputField, ThroughputField } from '../../shared/ui/legacy/ThroughputField.js';
-export type { LegacyThroughputFieldProps, ThroughputFieldProps } from '../../shared/ui/legacy/ThroughputField.js';
 
 // Delete Keyspace / Delete Table fields
-export { LegacyConfirmIdField, ConfirmIdField } from '../../shared/ui/legacy/ConfirmIdField.js';
-export type { LegacyConfirmIdFieldProps, ConfirmIdFieldProps } from '../../shared/ui/legacy/ConfirmIdField.js';
-export { LegacyCopyableIdField, CopyableIdField } from '../../shared/ui/legacy/CopyableIdField.js';
-export type { LegacyCopyableIdFieldProps, CopyableIdFieldProps } from '../../shared/ui/legacy/CopyableIdField.js';
 export { DeleteFeedbackField } from '../../shared/ui/fields/DeleteFeedbackField.js';
 export type { DeleteFeedbackFieldProps } from '../../shared/ui/fields/DeleteFeedbackField.js';
 export { ResourcePickerField } from '../../shared/ui/fields/ResourcePickerField.js';

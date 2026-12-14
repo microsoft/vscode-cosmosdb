@@ -43,25 +43,50 @@
       "import": "./dist/nosql/index.js",
       "default": "./dist/nosql/index.js"
     },
+    "./nosql/headless": {
+      "types": "./dist/nosql/headless.d.ts",
+      "import": "./dist/nosql/headless.js",
+      "default": "./dist/nosql/headless.js"
+    },
     "./cassandra": {
       "types": "./dist/cassandra/index.d.ts",
       "import": "./dist/cassandra/index.js",
       "default": "./dist/cassandra/index.js"
+    },
+    "./cassandra/headless": {
+      "types": "./dist/cassandra/headless.d.ts",
+      "import": "./dist/cassandra/headless.js",
+      "default": "./dist/cassandra/headless.js"
     },
     "./mongo": {
       "types": "./dist/mongo/index.d.ts",
       "import": "./dist/mongo/index.js",
       "default": "./dist/mongo/index.js"
     },
+    "./mongo/headless": {
+      "types": "./dist/mongo/headless.d.ts",
+      "import": "./dist/mongo/headless.js",
+      "default": "./dist/mongo/headless.js"
+    },
     "./gremlin": {
       "types": "./dist/gremlin/index.d.ts",
       "import": "./dist/gremlin/index.js",
       "default": "./dist/gremlin/index.js"
     },
+    "./gremlin/headless": {
+      "types": "./dist/gremlin/headless.d.ts",
+      "import": "./dist/gremlin/headless.js",
+      "default": "./dist/gremlin/headless.js"
+    },
     "./tables": {
       "types": "./dist/tables/index.d.ts",
       "import": "./dist/tables/index.js",
       "default": "./dist/tables/index.js"
+    },
+    "./tables/headless": {
+      "types": "./dist/tables/headless.d.ts",
+      "import": "./dist/tables/headless.js",
+      "default": "./dist/tables/headless.js"
     },
     "./package.json": "./package.json"
   },
@@ -70,17 +95,32 @@
       "nosql": [
         "./dist/nosql/index.d.ts"
       ],
+      "nosql/headless": [
+        "./dist/nosql/headless.d.ts"
+      ],
       "cassandra": [
         "./dist/cassandra/index.d.ts"
+      ],
+      "cassandra/headless": [
+        "./dist/cassandra/headless.d.ts"
       ],
       "mongo": [
         "./dist/mongo/index.d.ts"
       ],
+      "mongo/headless": [
+        "./dist/mongo/headless.d.ts"
+      ],
       "gremlin": [
         "./dist/gremlin/index.d.ts"
       ],
+      "gremlin/headless": [
+        "./dist/gremlin/headless.d.ts"
+      ],
       "tables": [
         "./dist/tables/index.d.ts"
+      ],
+      "tables/headless": [
+        "./dist/tables/headless.d.ts"
       ]
     }
   },

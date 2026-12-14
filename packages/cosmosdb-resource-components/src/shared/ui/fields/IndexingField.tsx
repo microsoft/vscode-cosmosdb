@@ -55,16 +55,14 @@ export const IndexingField: React.FunctionComponent<IndexingFieldProps> = ({
                 onChange={(_event, data) => onChange(data.value === 'on')}
             >
                 <Radio
-                    input={{ ...testIdProps('indexing-on') }}
+                    input={{ ...testIdProps('indexing-on'), 'aria-description': t('addCollection.turnOnIndexing') }}
                     value="on"
                     label={t('addCollection.automatic')}
-                    aria-label={t('addCollection.turnOnIndexing')}
                 />
                 <Radio
-                    input={{ ...testIdProps('indexing-off') }}
+                    input={{ ...testIdProps('indexing-off'), 'aria-description': t('addCollection.turnOffIndexing') }}
                     value="off"
                     label={t('addCollection.off')}
-                    aria-label={t('addCollection.turnOffIndexing')}
                 />
             </RadioGroup>
             <Text data-testid="indexing-field-text" size={200}>

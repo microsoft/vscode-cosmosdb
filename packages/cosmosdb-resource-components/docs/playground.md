@@ -38,8 +38,6 @@ working example of how a host wires the package. See [host integration](./hosts.
 
 - **Host**: Portal (ARM only) or Data Explorer (SDK routing and the explorer's sessions). Switching the host changes
   routing and host behavior, not the form's gutters.
-- **Form layout**: Default (the "Recommended setup" forms) or Legacy (Data Explorer parity forms). Running a card in both
-  layouts should produce the same request and outcome.
 - **Theme**: light, dark or high contrast.
 - **Host panel width**: 360, 470 or 640 px, or fill.
 - **Account** preset or overrides, to try other capabilities.

@@ -47,6 +47,34 @@ describe('Data Explorer parity (golden)', () => {
     });
 });
 
+describe('buildCreateTableCql with an existing WITH clause', () => {
+    const schemaText = '(a int, b int, c text, PRIMARY KEY (a, b)) WITH CLUSTERING ORDER BY (b DESC)';
+    const base = { keyspaceId: 'ks', tableId: 't', schemaText };
+
+    it('appends manual throughput with AND instead of a second WITH', () => {
+        expect(buildCreateTableCql({ ...base, throughput: { mode: 'manual', throughput: 400 } })).toBe(
+            `CREATE TABLE ks.t ${schemaText} AND cosmosdb_provisioned_throughput=400;`,
+        );
+    });
+
+    it('appends autoscale throughput with AND instead of a second WITH', () => {
+        expect(buildCreateTableCql({ ...base, throughput: { mode: 'autoscale', maxThroughput: 4000 } })).toBe(
+            `CREATE TABLE ks.t ${schemaText} AND cosmosdb_autoscale_max_throughput=4000;`,
+        );
+    });
+
+    it('does not mistake a WITH inside a name or a quoted identifier for a clause', () => {
+        const throughput = { mode: 'manual', throughput: 400 } as const;
+
+        expect(buildCreateTableCql({ ...base, schemaText: '(withdrawn int PRIMARY KEY)', throughput })).toBe(
+            'CREATE TABLE ks.t (withdrawn int PRIMARY KEY) WITH cosmosdb_provisioned_throughput=400;',
+        );
+        expect(buildCreateTableCql({ ...base, schemaText: '("with" int PRIMARY KEY)', throughput })).toBe(
+            'CREATE TABLE ks.t ("with" int PRIMARY KEY) WITH cosmosdb_provisioned_throughput=400;',
+        );
+    });
+});
+
 describe('buildArmCreateTableBody', () => {
     it('maps the parsed schema and throughput (options next to resource)', () => {
         const schema = parseCqlTableSchema(

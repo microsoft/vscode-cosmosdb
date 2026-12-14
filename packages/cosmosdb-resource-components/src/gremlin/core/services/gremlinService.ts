@@ -107,6 +107,7 @@ export const createGremlinService = (host: HostContext): GremlinService => {
                                     databaseBody,
                                     containerBody,
                                     signal,
+                                    input.database.isNew,
                                 ));
                             } catch (error) {
                                 databaseCreated = !!(error as { databaseCreated?: boolean } | undefined)

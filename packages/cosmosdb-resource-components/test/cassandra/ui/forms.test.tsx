@@ -12,11 +12,9 @@ import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     CreateKeyspaceForm,
-    LegacyCreateKeyspaceForm,
     CreateTableForm,
-    LegacyCreateTableForm,
-    LegacyDeleteKeyspaceForm,
-    LegacyDeleteTableForm,
+    DeleteKeyspaceForm,
+    DeleteTableForm,
     useCreateKeyspace,
     useCreateTable,
     useDeleteKeyspace,
@@ -86,19 +84,6 @@ const Provider: React.FunctionComponent<{ children: React.ReactNode }> = ({ chil
     <FluentProvider theme={webLightTheme}>{children}</FluentProvider>
 );
 
-const TableHost: React.FunctionComponent<{
-    host: HostContext;
-    keyspaceId?: string;
-    onCreated?(event: CreatedEvent): void;
-}> = ({ host, keyspaceId, onCreated }) => (
-    <Provider>
-        <LegacyCreateTableForm
-            controller={useCreateTable(host, { initialKeyspaceId: keyspaceId, onCreated })}
-            autoFocus
-        />
-    </Provider>
-);
-
 const DefaultTableHost: React.FunctionComponent<{
     host: HostContext;
     keyspaceId?: string;
@@ -118,48 +103,6 @@ const footerButtons = (): string[] =>
     Array.from(document.querySelectorAll('form > div:nth-of-type(2) button')).map((button) => button.textContent ?? '');
 
 const okButton = (): HTMLElement => document.querySelector<HTMLElement>('[data-test="Panel/OkButton"]')!;
-
-describe('LegacyCreateKeyspaceForm', () => {
-    it("shows Data Explorer's keyspace wording and creates the keyspace", async () => {
-        const transport = dataPlane();
-        const onCreated = vi.fn();
-        const host = makeHost(transport);
-        const KeyspaceHost = () => (
-            <Provider>
-                <LegacyCreateKeyspaceForm controller={useCreateKeyspace(host, { onCreated })} autoFocus />
-            </Provider>
-        );
-        render(<KeyspaceHost />);
-        const input = await screen.findByPlaceholderText('Type a new keyspace id');
-        expect(screen.getByText('Keyspace id')).toBeTruthy();
-        expect(document.activeElement).toBe(input);
-        fireEvent.change(input, { target: { value: 'ks1' } });
-        fireEvent.click(okButton());
-        await waitFor(() => expect(onCreated).toHaveBeenCalled());
-        expect(transport.createDatabase).toHaveBeenCalledWith({ id: 'ks1' }, expect.anything());
-    });
-
-    it('trims the keyspace id and warns, without blocking, about unconventional CQL names (F1, F2)', async () => {
-        const transport = dataPlane();
-        const onCreated = vi.fn();
-        const host = makeHost(transport);
-        const KeyspaceHost = () => (
-            <Provider>
-                <LegacyCreateKeyspaceForm controller={useCreateKeyspace(host, { onCreated })} />
-            </Provider>
-        );
-        render(<KeyspaceHost />);
-        const input = await screen.findByPlaceholderText('Type a new keyspace id');
-        fireEvent.change(input, { target: { value: 'nk-ks-06' } });
-        expect(screen.getByText(/Cassandra names normally start with a letter/)).toBeTruthy();
-        expect(input.getAttribute('aria-invalid')).not.toBe('true');
-        fireEvent.change(input, { target: { value: '  nk_ks04 ' } });
-        expect(screen.queryByText(/Cassandra names normally start with a letter/)).toBeNull();
-        fireEvent.click(okButton());
-        await waitFor(() => expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ databaseId: 'nk_ks04' })));
-        expect(transport.createDatabase).toHaveBeenCalledWith({ id: 'nk_ks04' }, expect.anything());
-    });
-});
 
 describe('CreateKeyspaceForm shared throughput', () => {
     const KeyspaceHost: React.FunctionComponent<{
@@ -219,95 +162,6 @@ describe('CreateKeyspaceForm shared throughput', () => {
         fireEvent.click(await screen.findByRole('checkbox', { name: 'Share throughput across tables' }));
         expect(onChange).toHaveBeenLastCalledWith({ mode: 'manual', throughput: 400 });
         expect(screen.queryByRole('spinbutton')).toBeNull();
-    });
-});
-
-describe('LegacyCreateTableForm', () => {
-    it("creates a keyspace and a table through the host's proxy with Data Explorer's selectors", async () => {
-        const statements: string[] = [];
-        const onCreated = vi.fn();
-        render(<TableHost host={makeHost(dataPlane(), statements)} onCreated={onCreated} />);
-        const keyspaceInput = await screen.findByPlaceholderText('Type a new keyspace id');
-        expect(document.activeElement).toBe(keyspaceInput);
-        expect(screen.getByRole('radio', { name: 'Create new keyspace' })).toBeTruthy();
-        expect(screen.getByRole('textbox', { name: 'Table schema' })).toHaveProperty(
-            'value',
-            '(userid int, name text, email text, PRIMARY KEY (userid))',
-        );
-        expect(document.querySelector('[data-test="autoscaleRUInput"]')).toBeTruthy();
-        fireEvent.change(keyspaceInput, { target: { value: 'ks1' } });
-        expect(screen.getByText('CREATE TABLE ks1.')).toBeTruthy();
-        fireEvent.change(screen.getByPlaceholderText('Enter table Id'), { target: { value: 'users' } });
-        fireEvent.click(okButton());
-        await waitFor(() => expect(onCreated).toHaveBeenCalled());
-        expect(statements).toEqual([
-            "CREATE KEYSPACE ks1 WITH REPLICATION = { 'class' : 'SimpleStrategy', 'replication_factor' : 3 };",
-            'CREATE TABLE ks1.users (userid int, name text, email text, PRIMARY KEY (userid)) WITH cosmosdb_autoscale_max_throughput=4000;',
-        ]);
-    });
-
-    it("preselects the host's keyspace and detects shared throughput (deviations 1 and 2)", async () => {
-        const statements: string[] = [];
-        render(<TableHost host={makeHost(dataPlane({ shared: [] }, ['shared']), statements)} keyspaceId="shared" />);
-        const dedicated = await screen.findByRole('checkbox', {
-            name: 'Provision dedicated throughput for this table',
-        });
-        expect(document.querySelector('[data-test="autoscaleRUInput"]')).toBeNull();
-        fireEvent.click(dedicated);
-        expect(document.querySelector('[data-test="autoscaleRUInput"]')).toBeTruthy();
-        fireEvent.click(dedicated);
-        fireEvent.change(screen.getByPlaceholderText('Enter table Id'), { target: { value: 't1' } });
-        fireEvent.click(okButton());
-        await waitFor(() => expect(statements).toHaveLength(1));
-        expect(statements[0]).toBe('CREATE TABLE shared.t1 (userid int, name text, email text, PRIMARY KEY (userid));');
-    });
-
-    it('parses the column definitions on the ARM path and blocks submit on errors', async () => {
-        const transport = dataPlane();
-        const host = makeHost(transport);
-        render(<TableHost host={host} />);
-        fireEvent.change(await screen.findByPlaceholderText('Type a new keyspace id'), { target: { value: 'ks1' } });
-        fireEvent.change(screen.getByPlaceholderText('Enter table Id'), { target: { value: 't1' } });
-        fireEvent.change(screen.getByRole('textbox', { name: 'Table schema' }), {
-            target: { value: '(a int, b text)' },
-        });
-        expect(await screen.findByText('The table schema needs a PRIMARY KEY.')).toBeTruthy();
-        fireEvent.click(okButton());
-        expect(await screen.findByText('Fix the table schema before creating the table.')).toBeTruthy();
-    });
-
-    it('shows a partial success and switches to the created keyspace for the retry (deviation 12)', async () => {
-        const host = makeHost(dataPlane());
-        host.transport.cassandraProxy = {
-            executeDdl: async (request) => {
-                if (request.kind === 'createTable') {
-                    // oxlint-disable-next-line typescript/only-throw-error
-                    throw { status: 400, message: 'Invalid column type' };
-                }
-            },
-        };
-        render(<TableHost host={host} />);
-        fireEvent.change(await screen.findByPlaceholderText('Type a new keyspace id'), { target: { value: 'ks1' } });
-        fireEvent.change(screen.getByPlaceholderText('Enter table Id'), { target: { value: 't1' } });
-        fireEvent.click(okButton());
-        expect(
-            await screen.findByText('Keyspace ks1 was created, but creating table t1 failed: Invalid column type'),
-        ).toBeTruthy();
-        expect(screen.getByRole('radio', { name: 'Use existing keyspace' })).toHaveProperty('checked', true);
-    });
-
-    it('shows the keyspace and table CQL-name notes as warnings, not errors (F3)', async () => {
-        const statements: string[] = [];
-        render(<TableHost host={makeHost(dataPlane(), statements)} />);
-        const keyspaceInput = await screen.findByPlaceholderText('Type a new keyspace id');
-        fireEvent.change(keyspaceInput, { target: { value: 'at-ks-25' } });
-        const tableInput = screen.getByPlaceholderText('Enter table Id');
-        fireEvent.change(tableInput, { target: { value: 'order-items' } });
-        expect(screen.getAllByText(/Cassandra names normally start with a letter/)).toHaveLength(2);
-        expect(keyspaceInput.getAttribute('aria-invalid')).not.toBe('true');
-        expect(tableInput.getAttribute('aria-invalid')).not.toBe('true');
-        fireEvent.click(okButton());
-        await waitFor(() => expect(statements).toHaveLength(2));
     });
 });
 
@@ -456,7 +310,7 @@ describe('Delete forms', () => {
         const host = makeHost(transport);
         const Host = () => (
             <Provider>
-                <LegacyDeleteKeyspaceForm controller={useDeleteKeyspace(host, { keyspaceId: 'ks1', onDeleted })} />
+                <DeleteKeyspaceForm controller={useDeleteKeyspace(host, { keyspaceId: 'ks1', onDeleted })} />
             </Provider>
         );
         render(<Host />);
@@ -473,13 +327,10 @@ describe('Delete forms', () => {
         const host = makeHost(transport);
         const Host = () => (
             <Provider>
-                <LegacyDeleteTableForm
-                    controller={useDeleteTable(host, { keyspaceId: 'ks1', tableId: 't1', onDeleted })}
-                />
+                <DeleteTableForm controller={useDeleteTable(host, { keyspaceId: 'ks1', tableId: 't1', onDeleted })} />
             </Provider>
         );
         render(<Host />);
-        expect(screen.getByText('Table Id:')).toBeTruthy();
         fireEvent.change(await screen.findByRole('textbox', { name: /Confirm by typing the table id/ }), {
             target: { value: 't1' },
         });
@@ -492,7 +343,7 @@ describe('Delete forms', () => {
         const host = makeHost(dataPlane({ ks1: ['t1'] }));
         const Host = () => (
             <Provider>
-                <LegacyDeleteTableForm controller={useDeleteTable(host)} />
+                <DeleteTableForm controller={useDeleteTable(host)} />
             </Provider>
         );
         render(<Host />);

@@ -21,7 +21,7 @@ export interface AccountSnapshot {
     apiKind: ApiKind;
     capabilities: string[];
     // (undocumented)
-    capacityMode?: "Provisioned" | "Serverless";
+    capacityMode?: 'Provisioned' | 'Serverless';
     // (undocumented)
     disableLocalAuth: boolean;
     // (undocumented)
@@ -39,14 +39,8 @@ export interface AccountSnapshot {
     workloadType: WorkloadType;
 }
 
-// @public (undocumented)
-export type AnalyticalStoreFieldSlot = "root";
-
-// @public (undocumented)
-export type AnalyticalStoreFieldStyles = SlotClassNames<AnalyticalStoreFieldSlot>;
-
 // @public
-export type ApiKind = "SQL" | "Cassandra" | "Mongo" | "Gremlin" | "Tables";
+export type ApiKind = 'SQL' | 'Cassandra' | 'Mongo' | 'Gremlin' | 'Tables';
 
 // @public (undocumented)
 export interface ArmCassandraTableCreateUpdateParameters {
@@ -72,7 +66,7 @@ export interface ArmCassandraTableResource {
         }>;
         clusterKeys?: Array<{
             name: string;
-            orderBy: "Asc" | "Desc";
+            orderBy: 'Asc' | 'Desc';
         }>;
     };
 }
@@ -168,7 +162,7 @@ export interface ArmHttpRequest {
     // (undocumented)
     headers: Record<string, string>;
     // (undocumented)
-    method: "GET" | "PUT" | "POST" | "DELETE";
+    method: 'GET' | 'PUT' | 'POST' | 'DELETE';
     // (undocumented)
     signal?: AbortSignal;
     // (undocumented)
@@ -185,7 +179,7 @@ export interface ArmHttpResponse {
 }
 
 // @public (undocumented)
-export type AssistButtonSlot = "root" | "menuItem" | "itemDescription";
+export type AssistButtonSlot = 'root' | 'menuItem' | 'itemDescription';
 
 // @public (undocumented)
 export type AssistButtonStyles = SlotClassNames<AssistButtonSlot>;
@@ -224,16 +218,16 @@ export const buildCreateTableInput: (state: TableFormState, context: TableFormCo
 
 // @public (undocumented)
 export const CapabilityNames: {
-    readonly EnableServerless: "EnableServerless";
-    readonly EnableStorageAnalytics: "EnableStorageAnalytics";
-    readonly EnableNoSQLVectorSearch: "EnableNoSQLVectorSearch";
-    readonly EnableNoSQLFullTextSearch: "EnableNoSQLFullTextSearch";
-    readonly EnableNoSQLFullTextSearchPreviewFeatures: "EnableNoSQLFullTextSearchPreviewFeatures";
-    readonly EnableCassandra: "EnableCassandra";
-    readonly EnableGremlin: "EnableGremlin";
-    readonly EnableMongo: "EnableMongo";
-    readonly EnableMongo16MBDocumentSupport: "EnableMongo16MBDocumentSupport";
-    readonly EnableTable: "EnableTable";
+    readonly EnableServerless: 'EnableServerless';
+    readonly EnableStorageAnalytics: 'EnableStorageAnalytics';
+    readonly EnableNoSQLVectorSearch: 'EnableNoSQLVectorSearch';
+    readonly EnableNoSQLFullTextSearch: 'EnableNoSQLFullTextSearch';
+    readonly EnableNoSQLFullTextSearchPreviewFeatures: 'EnableNoSQLFullTextSearchPreviewFeatures';
+    readonly EnableCassandra: 'EnableCassandra';
+    readonly EnableGremlin: 'EnableGremlin';
+    readonly EnableMongo: 'EnableMongo';
+    readonly EnableMongo16MBDocumentSupport: 'EnableMongo16MBDocumentSupport';
+    readonly EnableTable: 'EnableTable';
 };
 
 // @public (undocumented)
@@ -241,7 +235,7 @@ export interface CassandraClusterKey {
     // (undocumented)
     name: string;
     // (undocumented)
-    orderBy: "Asc" | "Desc";
+    orderBy: 'Asc' | 'Desc';
 }
 
 // @public (undocumented)
@@ -253,7 +247,7 @@ export interface CassandraColumn {
 // @public (undocumented)
 export interface CassandraDdlRequest {
     // (undocumented)
-    kind: "createKeyspace" | "createTable";
+    kind: 'createKeyspace' | 'createTable';
     signal?: AbortSignal;
     // (undocumented)
     statement: string;
@@ -267,7 +261,7 @@ export const cassandraKeyspacesPath: (account: AccountCoordinates) => string;
 
 // @public (undocumented)
 export const CassandraLinks: {
-    readonly createTable: "https://aka.ms/cassandra-create-table";
+    readonly createTable: 'https://aka.ms/cassandra-create-table';
 };
 
 // @public
@@ -315,7 +309,7 @@ export interface CassandraTransportOptions extends TransportOptions {
 }
 
 // @public (undocumented)
-export type CheckboxFieldSlot = "root" | "description";
+export type CheckboxFieldSlot = 'root' | 'description';
 
 // @public (undocumented)
 export type CheckboxFieldStyles = SlotClassNames<CheckboxFieldSlot>;
@@ -329,7 +323,7 @@ export const checkThroughputCap: (args: {
 }) => ThroughputCapResult;
 
 // @public (undocumented)
-export type CollapsibleSectionSlot = "root" | "header" | "title" | "marker" | "aside" | "body";
+export type CollapsibleSectionSlot = 'root' | 'header' | 'title' | 'marker' | 'aside' | 'body';
 
 // @public (undocumented)
 export type CollapsibleSectionStyles = SlotClassNames<CollapsibleSectionSlot>;
@@ -349,24 +343,6 @@ export const computeCostEstimate: (args: ComputeRUUsagePriceHourlyArgs) => CostE
 // @public
 export const confirmationMatches: (typed: string, id: string) => boolean;
 
-// @public @deprecated (undocumented)
-export const ConfirmIdField: React_2.FunctionComponent<LegacyConfirmIdFieldProps>;
-
-// @public @deprecated (undocumented)
-export type ConfirmIdFieldProps = LegacyConfirmIdFieldProps;
-
-// @public (undocumented)
-export type ConfirmIdFieldSlot = "root" | "input";
-
-// @public (undocumented)
-export type ConfirmIdFieldStyles = SlotClassNames<ConfirmIdFieldSlot>;
-
-// @public (undocumented)
-export type ContainerIdFieldSlot = "root" | "input";
-
-// @public (undocumented)
-export type ContainerIdFieldStyles = SlotClassNames<ContainerIdFieldSlot>;
-
 // @public
 export interface ContainerInfo {
     // (undocumented)
@@ -378,20 +354,8 @@ export interface ContainerInfo {
     partitionKey?: PartitionKey;
 }
 
-// @public @deprecated (undocumented)
-export const CopyableIdField: React_2.FunctionComponent<LegacyCopyableIdFieldProps>;
-
-// @public @deprecated (undocumented)
-export type CopyableIdFieldProps = LegacyCopyableIdFieldProps;
-
-// @public (undocumented)
-export type CopyableIdFieldSlot = "root" | "input";
-
-// @public (undocumented)
-export type CopyableIdFieldStyles = SlotClassNames<CopyableIdFieldSlot>;
-
 // @public
-export type CoreStringKey = "addCollection.chooseExistingDatabase" | "addCollection.createNew" | "addCollection.createNewDatabaseAriaLabel" | "addCollection.databaseFieldLabelId" | "addCollection.databaseTooltip" | "addCollection.newDatabaseIdAriaLabel" | "addCollection.newDatabaseIdPlaceholder" | "addCollection.provisionDedicatedThroughput" | "addCollection.provisionDedicatedThroughputTooltip" | "addCollection.useExisting" | "addCollection.useExistingDatabaseAriaLabel" | "addDatabase.collectionsLabelLower" | "addDatabase.databaseIdLabel" | "addDatabase.databaseIdPlaceholder" | "addDatabase.databaseLabelLower" | "addDatabase.databaseTooltip" | "common.cancel" | "common.copy" | "common.learnMore" | "common.ok" | "deleteCollection.confirmPrompt" | "deleteCollection.copyableId" | "deleteCollection.feedbackReason" | "deleteCollection.feedbackTitle" | "deleteCollection.inputMismatch" | "deleteCollection.panelTitle" | "deleteCollection.warningMessage" | "deleteDatabase.confirmPrompt" | "deleteDatabase.copyableId" | "deleteDatabase.feedbackReason" | "deleteDatabase.feedbackTitle" | "deleteDatabase.inputMismatch" | "deleteDatabase.panelTitle" | "deleteDatabase.warningMessage" | "deleteFeedback.characterCount" | "deleteFeedback.limitReached" | "deletePicker.containerLabel" | "deletePicker.containerPlaceholder" | "deletePicker.databaseLabel" | "deletePicker.databasePlaceholder" | "deletePicker.noContainers" | "deletePicker.noDatabases" | "deletePicker.retry" | "operations.aborted" | "operations.accountNotFound" | "operations.armNotConfigured" | "operations.armOperationStatusUnavailable" | "operations.armOperationTimedOut" | "operations.armRequestFailedWithStatus" | "operations.containerAlreadyDeleted" | "operations.createDatabaseError" | "operations.createdDatabase" | "operations.creatingDatabase" | "operations.databaseAlreadyDeleted" | "operations.databaseAlreadyExists" | "operations.dataPlaneNotConfigured" | "operations.deleteContainerError" | "operations.deleteDatabaseError" | "operations.deletedContainer" | "operations.deletedDatabase" | "operations.deleteForbiddenArm" | "operations.deleteForbiddenDataPlane" | "operations.deleteOperationStatusUnavailable" | "operations.deleteOperationTimedOut" | "operations.deleteTargetRequired" | "operations.deletingContainer" | "operations.deletingDatabase" | "operations.operationEndedWithStatus" | "operations.requestTimedOut" | "operations.unsupportedAuthForDelete" | "operations.unsupportedAuthForManagement" | "panel.containerLabel" | "panel.containerLabelPlural" | "panel.databaseLabel" | "panel.information" | "panel.loading" | "setup.autoscaleHelper" | "setup.autoscaleSummary" | "setup.change" | "setup.costAutoscale" | "setup.costManual" | "setup.creating" | "setup.databaseName" | "setup.databaseNamePlaceholder" | "setup.databaseNameTooltip" | "setup.delete" | "setup.deleting" | "setup.done" | "setup.editing" | "setup.manualHelper" | "setup.manualSummary" | "setup.optional" | "setup.recommendedSetup" | "setup.requiredRu" | "setup.resourceToDelete" | "setup.reviewAndCreate" | "setup.sharedThroughputNote" | "setup.sharedThroughputSummary" | "setup.throughputLabel" | "throughput.acknowledgeDaily" | "throughput.acknowledgeMonthly" | "throughput.autoscale" | "throughput.autoscaleDescription" | "throughput.autoscaleHeader" | "throughput.autoscaleTooltip" | "throughput.capacityCalculator" | "throughput.capacityCalculatorPrefix" | "throughput.capExceededError" | "throughput.costDisclaimer" | "throughput.daily" | "throughput.estimatedCost" | "throughput.estimatedMonthlyCost" | "throughput.freeTierExceeded" | "throughput.freeTierUpsellExisting" | "throughput.freeTierUpsellFirst" | "throughput.hourly" | "throughput.manual" | "throughput.manualHeader" | "throughput.maximumRu" | "throughput.minimumRu" | "throughput.minimumRuTooltip" | "throughput.monthly" | "throughput.region" | "throughput.regions" | "throughput.requiredRu" | "throughput.ruTooltip" | "throughput.unlimited" | "throughput.upsellStartingPrice" | "validation.autoscaleInvalid" | "validation.idInvalid" | "validation.idRequired" | "validation.manualStep" | "validation.throughputBelowMinimum";
+export type CoreStringKey = 'addCollection.chooseExistingDatabase' | 'addCollection.createNew' | 'addCollection.createNewDatabaseAriaLabel' | 'addCollection.databaseFieldLabelId' | 'addCollection.databaseTooltip' | 'addCollection.newDatabaseIdAriaLabel' | 'addCollection.newDatabaseIdPlaceholder' | 'addCollection.provisionDedicatedThroughput' | 'addCollection.provisionDedicatedThroughputTooltip' | 'addCollection.useExisting' | 'addCollection.useExistingDatabaseAriaLabel' | 'addDatabase.collectionsLabelLower' | 'addDatabase.databaseIdLabel' | 'addDatabase.databaseIdPlaceholder' | 'addDatabase.databaseLabelLower' | 'addDatabase.databaseTooltip' | 'common.cancel' | 'common.copy' | 'common.learnMore' | 'common.ok' | 'deleteCollection.confirmPrompt' | 'deleteCollection.copyableId' | 'deleteCollection.feedbackReason' | 'deleteCollection.feedbackTitle' | 'deleteCollection.inputMismatch' | 'deleteCollection.panelTitle' | 'deleteCollection.warningMessage' | 'deleteDatabase.confirmPrompt' | 'deleteDatabase.copyableId' | 'deleteDatabase.feedbackReason' | 'deleteDatabase.feedbackTitle' | 'deleteDatabase.inputMismatch' | 'deleteDatabase.panelTitle' | 'deleteDatabase.warningMessage' | 'deleteFeedback.characterCount' | 'deleteFeedback.limitReached' | 'deletePicker.containerLabel' | 'deletePicker.containerPlaceholder' | 'deletePicker.databaseLabel' | 'deletePicker.databasePlaceholder' | 'deletePicker.noContainers' | 'deletePicker.noDatabases' | 'deletePicker.retry' | 'operations.aborted' | 'operations.accountNotFound' | 'operations.armNotConfigured' | 'operations.armOperationStatusUnavailable' | 'operations.armOperationTimedOut' | 'operations.armRequestFailedWithStatus' | 'operations.containerAlreadyDeleted' | 'operations.createDatabaseError' | 'operations.createdDatabase' | 'operations.creatingDatabase' | 'operations.databaseAlreadyDeleted' | 'operations.databaseAlreadyExists' | 'operations.dataPlaneNotConfigured' | 'operations.deleteContainerError' | 'operations.deleteDatabaseError' | 'operations.deletedContainer' | 'operations.deletedDatabase' | 'operations.deleteForbiddenArm' | 'operations.deleteForbiddenDataPlane' | 'operations.deleteOperationStatusUnavailable' | 'operations.deleteOperationTimedOut' | 'operations.deleteTargetRequired' | 'operations.deletingContainer' | 'operations.deletingDatabase' | 'operations.operationEndedWithStatus' | 'operations.requestTimedOut' | 'operations.unsupportedAuthForDelete' | 'operations.unsupportedAuthForManagement' | 'panel.containerLabel' | 'panel.containerLabelPlural' | 'panel.databaseLabel' | 'panel.information' | 'panel.loading' | 'setup.autoscaleHelper' | 'setup.autoscaleSummary' | 'setup.change' | 'setup.costAutoscale' | 'setup.costManual' | 'setup.creating' | 'setup.databaseName' | 'setup.databaseNamePlaceholder' | 'setup.databaseNameTooltip' | 'setup.delete' | 'setup.deleting' | 'setup.done' | 'setup.editing' | 'setup.manualHelper' | 'setup.manualSummary' | 'setup.optional' | 'setup.recommendedSetup' | 'setup.requiredRu' | 'setup.resourceToDelete' | 'setup.reviewAndCreate' | 'setup.sharedThroughputNote' | 'setup.sharedThroughputSummary' | 'setup.throughputLabel' | 'throughput.acknowledgeDaily' | 'throughput.acknowledgeMonthly' | 'throughput.autoscale' | 'throughput.autoscaleDescription' | 'throughput.autoscaleHeader' | 'throughput.autoscaleTooltip' | 'throughput.capacityCalculator' | 'throughput.capacityCalculatorPrefix' | 'throughput.capExceededError' | 'throughput.costDisclaimer' | 'throughput.daily' | 'throughput.estimatedCost' | 'throughput.estimatedMonthlyCost' | 'throughput.freeTierExceeded' | 'throughput.freeTierUpsellExisting' | 'throughput.freeTierUpsellFirst' | 'throughput.hourly' | 'throughput.manual' | 'throughput.manualHeader' | 'throughput.maximumRu' | 'throughput.minimumRu' | 'throughput.minimumRuTooltip' | 'throughput.monthly' | 'throughput.region' | 'throughput.regions' | 'throughput.requiredRu' | 'throughput.ruTooltip' | 'throughput.unlimited' | 'throughput.upsellStartingPrice' | 'validation.autoscaleInvalid' | 'validation.idInvalid' | 'validation.idRequired' | 'validation.manualStep' | 'validation.throughputBelowMinimum';
 
 // @public (undocumented)
 export type CoreTranslate = (key: CoreStringKey, values?: FormatValues) => string;
@@ -404,6 +368,7 @@ export interface CosmosClientLike {
             readAll(options?: CosmosRequestOptionsLike): CosmosQueryIteratorLike<CosmosResourceLike & {
                 partitionKey?: unknown;
             }>;
+            create(body: unknown, options?: CosmosRequestOptionsLike): Promise<unknown>;
         };
         container(id: string): {
             delete(options?: CosmosRequestOptionsLike): Promise<unknown>;
@@ -441,8 +406,6 @@ export interface CosmosQueryIteratorLike<Resource> {
 export interface CosmosRequestOptionsLike {
     // (undocumented)
     abortSignal?: AbortSignal;
-    // (undocumented)
-    initialHeaders?: Record<string, string>;
 }
 
 // @public (undocumented)
@@ -492,7 +455,7 @@ export interface CqlSchemaError {
 }
 
 // @public (undocumented)
-export type CqlSchemaErrorKey = "schema.unexpectedEnd" | "schema.unexpectedToken" | "schema.unterminatedQuotedIdentifier" | "schema.unterminatedComment" | "schema.missingPrimaryKey" | "schema.multiplePrimaryKeys" | "schema.duplicateColumn" | "schema.undeclaredKeyColumn" | "schema.duplicateKeyColumn" | "schema.clusteringOrderNotClusteringColumn" | "schema.clusteringOrderOutOfOrder" | "schema.staticNotSupported" | "schema.tableOptionsNotSupported";
+export type CqlSchemaErrorKey = 'schema.unexpectedEnd' | 'schema.unexpectedToken' | 'schema.unterminatedQuotedIdentifier' | 'schema.unterminatedComment' | 'schema.missingPrimaryKey' | 'schema.multiplePrimaryKeys' | 'schema.duplicateColumn' | 'schema.undeclaredKeyColumn' | 'schema.duplicateKeyColumn' | 'schema.clusteringOrderNotClusteringColumn' | 'schema.clusteringOrderOutOfOrder' | 'schema.staticNotSupported' | 'schema.tableOptionsNotSupported';
 
 // @public (undocumented)
 export interface CqlSchemaParseResult {
@@ -557,7 +520,7 @@ export interface CreateContainerFormFieldStyles {
 }
 
 // @public
-export type CreateContainerFormSlot = FormChromeSlot | "layout" | "formColumn";
+export type CreateContainerFormSlot = FormChromeSlot | 'layout' | 'formColumn';
 
 // @public (undocumented)
 export type CreateContainerFormStyles = SlotClassNames<CreateContainerFormSlot> & {
@@ -665,7 +628,7 @@ export const CreateKeyspaceForm: React_2.FunctionComponent<CreateKeyspaceFormPro
 // Warning: (ae-forgotten-export) The symbol "CreateDatabaseFormProps" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export interface CreateKeyspaceFormProps extends Omit<CreateDatabaseFormProps, "controller" | "styles"> {
+export interface CreateKeyspaceFormProps extends Omit<CreateDatabaseFormProps, 'controller' | 'styles'> {
     controller: CreateKeyspaceController;
     sharedThroughput?: SharedDatabaseThroughputOptions;
     styles?: CreateDatabaseFormStyles;
@@ -798,13 +761,13 @@ export interface DatabaseFieldProps {
     // (undocumented)
     inputRef?: React_2.Ref<HTMLInputElement | HTMLButtonElement>;
     // (undocumented)
-    mode: "new" | "existing";
+    mode: 'new' | 'existing';
     // (undocumented)
     newDatabaseId: string;
     // (undocumented)
     onBlur?(): void;
     // (undocumented)
-    onModeChange(mode: "new" | "existing"): void;
+    onModeChange(mode: 'new' | 'existing'): void;
     // (undocumented)
     onNewDatabaseIdChange(value: string): void;
     // (undocumented)
@@ -819,10 +782,10 @@ export interface DatabaseFieldProps {
 }
 
 // @public (undocumented)
-export type DatabaseFieldSlot = "root" | "radios" | "input";
+export type DatabaseFieldSlot = 'root' | 'radios' | 'input';
 
 // @public
-export type DatabaseFieldStringKey = "setup.databaseName" | "setup.databaseNameTooltip" | "setup.databaseNamePlaceholder" | "addCollection.createNew" | "addCollection.useExisting" | "addCollection.createNewDatabaseAriaLabel" | "addCollection.useExistingDatabaseAriaLabel" | "addCollection.chooseExistingDatabase";
+export type DatabaseFieldStringKey = 'setup.databaseName' | 'setup.databaseNameTooltip' | 'setup.databaseNamePlaceholder' | 'addCollection.createNew' | 'addCollection.useExisting' | 'addCollection.createNewDatabaseAriaLabel' | 'addCollection.useExistingDatabaseAriaLabel' | 'addCollection.chooseExistingDatabase';
 
 // @public (undocumented)
 export type DatabaseFieldStyles = SlotClassNames<DatabaseFieldSlot>;
@@ -846,18 +809,6 @@ export interface DatabaseFormState {
     databaseId: string;
 }
 
-// @public @deprecated (undocumented)
-export const DatabaseIdField: React_2.FunctionComponent<LegacyDatabaseIdFieldProps>;
-
-// @public @deprecated (undocumented)
-export type DatabaseIdFieldProps = LegacyDatabaseIdFieldProps;
-
-// @public (undocumented)
-export type DatabaseIdFieldSlot = "root" | "input";
-
-// @public (undocumented)
-export type DatabaseIdFieldStyles = SlotClassNames<DatabaseIdFieldSlot>;
-
 // @public
 export interface DatabaseInfo {
     // (undocumented)
@@ -865,24 +816,12 @@ export interface DatabaseInfo {
     offer?: Offer;
 }
 
-// @public @deprecated (undocumented)
-export const DatabaseSelectField: React_2.FunctionComponent<LegacyDatabaseSelectFieldProps>;
-
-// @public @deprecated (undocumented)
-export type DatabaseSelectFieldProps = LegacyDatabaseSelectFieldProps;
-
-// @public (undocumented)
-export type DatabaseSelectFieldSlot = "root" | "input";
-
-// @public (undocumented)
-export type DatabaseSelectFieldStyles = SlotClassNames<DatabaseSelectFieldSlot>;
-
 // @public
-export type DataPlaneCredentialKind = "key" | "resourceToken" | "tokenProvider" | "aad";
+export type DataPlaneCredentialKind = 'key' | 'resourceToken' | 'tokenProvider' | 'aad';
 
 // @public
 export interface DataPlaneTransport {
-    createContainer(databaseBody: SdkDatabaseRequest, containerBody: SdkContainerRequest, signal?: AbortSignal): Promise<{
+    createContainer(databaseBody: SdkDatabaseRequest, containerBody: SdkContainerRequest, signal?: AbortSignal, createDatabase?: boolean): Promise<{
         databaseCreated: boolean;
     }>;
     createDatabase(body: SdkDatabaseRequest, signal?: AbortSignal): Promise<void>;
@@ -903,18 +842,6 @@ export interface DataPlaneTransportSource {
     credentialKind: DataPlaneCredentialKind;
 }
 
-// @public @deprecated (undocumented)
-export const DedicatedThroughputField: React_2.FunctionComponent<LegacyDedicatedThroughputFieldProps>;
-
-// @public @deprecated (undocumented)
-export type DedicatedThroughputFieldProps = LegacyDedicatedThroughputFieldProps;
-
-// @public (undocumented)
-export type DedicatedThroughputFieldSlot = "root";
-
-// @public (undocumented)
-export type DedicatedThroughputFieldStyles = SlotClassNames<DedicatedThroughputFieldSlot>;
-
 // @public
 export const DEFAULT_ARM_API_VERSION = "2025-11-01-preview";
 
@@ -934,7 +861,7 @@ export interface DeleteContainerControllerOf<T extends CoreTranslate = CoreTrans
     // (undocumented)
     containerPicker: PickerState;
     // (undocumented)
-    kind: "container";
+    kind: 'container';
     // (undocumented)
     selectContainer(containerId: string | undefined): void;
 }
@@ -979,7 +906,7 @@ export interface DeleteControllerBaseOf<T extends CoreTranslate = CoreTranslate>
 // @public (undocumented)
 export interface DeleteDatabaseControllerOf<T extends CoreTranslate = CoreTranslate> extends DeleteControllerBaseOf<T> {
     // (undocumented)
-    kind: "database";
+    kind: 'database';
 }
 
 // @public (undocumented)
@@ -1011,7 +938,7 @@ export interface DeleteFeedbackFieldProps {
 }
 
 // @public (undocumented)
-export type DeleteFeedbackFieldSlot = "root" | "textarea";
+export type DeleteFeedbackFieldSlot = 'root' | 'textarea';
 
 // @public (undocumented)
 export type DeleteFeedbackFieldStyles = SlotClassNames<DeleteFeedbackFieldSlot>;
@@ -1087,7 +1014,7 @@ export interface DeleteResult {
     // (undocumented)
     databaseId: string;
     // (undocumented)
-    kind: DeleteTarget["kind"];
+    kind: DeleteTarget['kind'];
 }
 
 // @public
@@ -1123,10 +1050,10 @@ export interface DeleteTableInput {
 
 // @public (undocumented)
 export type DeleteTarget = {
-    kind: "database";
+    kind: 'database';
     databaseId: string;
 } | {
-    kind: "container";
+    kind: 'container';
     databaseId: string;
     containerId: string;
 };
@@ -1324,7 +1251,7 @@ export const format: (template: string, values?: FormatValues) => string;
 export type FormatValues = Record<string, string | number | undefined>;
 
 // @public
-export type FormChromeSlot = "root" | "body" | "messageBar" | "spinner" | "footer" | "status";
+export type FormChromeSlot = 'root' | 'body' | 'messageBar' | 'spinner' | 'footer' | 'status';
 
 // @public
 export const FormFrame: React_2.FunctionComponent<FormFrameProps>;
@@ -1334,7 +1261,7 @@ export interface FormFrameProps {
     // (undocumented)
     children?: React_2.ReactNode;
     executingLabel?: string;
-    footerLayout?: "start" | "end";
+    footerLayout?: 'start' | 'end';
     // (undocumented)
     isExecuting: boolean;
     noValidate: boolean;
@@ -1354,7 +1281,7 @@ export interface FormFrameProps {
 export type FormFrameStyles = SlotClassNames<FormChromeSlot>;
 
 // @public (undocumented)
-export type FormSectionSlot = "root" | "title";
+export type FormSectionSlot = 'root' | 'title';
 
 // @public (undocumented)
 export type FormSectionStyles = SlotClassNames<FormSectionSlot>;
@@ -1366,7 +1293,7 @@ export const FreeTierLimits: {
 };
 
 // @public (undocumented)
-export type FullTextPolicyFieldSlot = "root" | "defaultLanguage" | "dropdown" | "pathInput" | "pathsHeading" | "pathSection" | "pathHeaderRow" | "pathHeader" | "pathHeaderButton" | "pathIdentity" | "pathName" | "pathStatus" | "pathError" | "pathPanel" | "pathFields" | "inheritDescription" | "addButton";
+export type FullTextPolicyFieldSlot = 'root' | 'defaultLanguage' | 'dropdown' | 'pathInput' | 'pathsHeading' | 'pathSection' | 'pathHeaderRow' | 'pathHeader' | 'pathHeaderButton' | 'pathIdentity' | 'pathName' | 'pathStatus' | 'pathError' | 'pathPanel' | 'pathFields' | 'inheritDescription' | 'addButton';
 
 // @public (undocumented)
 export type FullTextPolicyFieldStyles = SlotClassNames<FullTextPolicyFieldSlot> & {
@@ -1382,7 +1309,7 @@ export const getCqlIdentifierWarning: (id: string) => StringKey | undefined;
 // @public
 export const getDefaultAutoscaleThroughput: (account: AccountSnapshot, options?: {
     isQuickstart?: boolean;
-}) => 1000 | 10000 | 4000;
+}) => 1000 | 4000 | 10000;
 
 // @public
 export const getDeleteFormErrorMessage: (controller: DeleteDatabaseControllerOf | DeleteContainerControllerOf) => string | undefined;
@@ -1412,7 +1339,7 @@ export const getTableThroughputErrorMessage: (controller: CreateTableController)
 export const getThroughputCapErrorText: (t: CoreTranslate, cap: ThroughputCapResult) => string | undefined;
 
 // @public
-export const getThroughputRangeError: (setting: ThroughputSetting) => "validation.autoscaleInvalid" | "validation.throughputBelowMinimum" | "validation.manualStep" | undefined;
+export const getThroughputRangeError: (setting: ThroughputSetting) => 'validation.autoscaleInvalid' | 'validation.throughputBelowMinimum' | 'validation.manualStep' | undefined;
 
 // @public
 export const getUpsellMessage: (t: CoreTranslate, options: {
@@ -1423,13 +1350,7 @@ export const getUpsellMessage: (t: CoreTranslate, options: {
 }) => string;
 
 // @public
-export type GraphPartitionKeyFieldSlot = "root" | "hint" | "input";
-
-// @public (undocumented)
-export type GraphPartitionKeyFieldStyles = SlotClassNames<GraphPartitionKeyFieldSlot>;
-
-// @public
-export type GraphPartitionKeySetupRowSlot = "root" | "input" | "guidance";
+export type GraphPartitionKeySetupRowSlot = 'root' | 'input' | 'guidance';
 
 // @public (undocumented)
 export type GraphPartitionKeySetupRowStyles = SlotClassNames<GraphPartitionKeySetupRowSlot> & {
@@ -1443,13 +1364,13 @@ export const hasCapability: (account: AccountSnapshot, capability: string) => bo
 export const hasThroughputCap: (account: AccountSnapshot) => boolean;
 
 // @public (undocumented)
-export type HelpFooterSlot = "root" | "text" | "link";
+export type HelpFooterSlot = 'root' | 'text' | 'link';
 
 // @public (undocumented)
 export type HelpFooterStyles = SlotClassNames<HelpFooterSlot>;
 
 // @public
-export type HostAuthType = "AAD" | "MasterKey" | "ConnectionString" | "ResourceToken" | "EncryptedToken";
+export type HostAuthType = 'AAD' | 'MasterKey' | 'ConnectionString' | 'ResourceToken' | 'EncryptedToken';
 
 // @public
 export interface HostContext extends HostContextBase {
@@ -1493,7 +1414,7 @@ export interface HostContextBase {
 }
 
 // @public (undocumented)
-export type IndexingFieldSlot = "root";
+export type IndexingFieldSlot = 'root';
 
 // @public (undocumented)
 export type IndexingFieldStyles = SlotClassNames<IndexingFieldSlot>;
@@ -1516,378 +1437,24 @@ export const isValidCosmosDbResourceId: (id: string) => boolean;
 // @public
 export const KEYSPACE_REPLICATION = "WITH REPLICATION = { 'class' : 'SimpleStrategy', 'replication_factor' : 3 }";
 
-// @public
-export const LegacyConfirmIdField: React_2.FunctionComponent<LegacyConfirmIdFieldProps>;
-
 // @public (undocumented)
-export interface LegacyConfirmIdFieldProps {
-    // (undocumented)
-    autoFocus: boolean;
-    // (undocumented)
-    dataTest?: string;
-    // (undocumented)
-    id: string;
-    label: string;
-    // (undocumented)
-    onChange(value: string): void;
-    // (undocumented)
-    styles?: ConfirmIdFieldStyles;
-    // (undocumented)
-    value: string;
-}
-
-// @public
-export const LegacyCopyableIdField: React_2.FunctionComponent<LegacyCopyableIdFieldProps>;
-
-// @public (undocumented)
-export interface LegacyCopyableIdFieldProps {
-    // (undocumented)
-    id: string;
-    // (undocumented)
-    label: string;
-    // (undocumented)
-    styles?: CopyableIdFieldStyles;
-    // (undocumented)
-    t: CoreTranslate;
-    // (undocumented)
-    value: string;
-}
-
-// @public (undocumented)
-export interface LegacyCreateCollectionFormFieldStyles {
-    // (undocumented)
-    analyticalStore?: AnalyticalStoreFieldStyles;
-    // (undocumented)
-    collectionId?: ContainerIdFieldStyles;
-    // (undocumented)
-    databaseSelect?: DatabaseSelectFieldStyles;
-    // (undocumented)
-    dedicatedThroughput?: DedicatedThroughputFieldStyles;
-    // (undocumented)
-    indexing?: IndexingFieldStyles;
-    // (undocumented)
-    sharding?: ShardingFieldStyles;
-    // (undocumented)
-    shardKey?: ShardKeyFieldStyles;
-    // (undocumented)
-    throughput?: ThroughputFieldStyles;
-    // (undocumented)
-    wildcardIndex?: WildcardIndexFieldStyles;
-}
-
-// @public
-export type LegacyCreateCollectionFormSlot = FormChromeSlot | "accordion";
-
-// @public (undocumented)
-export type LegacyCreateCollectionFormStyles = SlotClassNames<LegacyCreateCollectionFormSlot> & {
-    fields?: LegacyCreateCollectionFormFieldStyles;
-};
-
-// @public (undocumented)
-export interface LegacyCreateContainerFormFieldStyles {
-    // (undocumented)
-    analyticalStore?: AnalyticalStoreFieldStyles;
-    // (undocumented)
-    containerId?: ContainerIdFieldStyles;
-    // (undocumented)
-    databaseSelect?: DatabaseSelectFieldStyles;
-    // (undocumented)
-    dedicatedThroughput?: DedicatedThroughputFieldStyles;
-    // (undocumented)
-    fullTextPolicy?: FullTextPolicyFieldStyles;
-    // (undocumented)
-    indexing?: IndexingFieldStyles;
-    // (undocumented)
-    legacySdk?: LegacySdkFieldStyles;
-    // (undocumented)
-    partitionKey?: LegacyPartitionKeyFieldStyles;
-    // (undocumented)
-    throughput?: ThroughputFieldStyles;
-    // (undocumented)
-    uniqueKeys?: LegacyUniqueKeysFieldStyles;
-    // (undocumented)
-    vectorPolicy?: VectorPolicyFieldStyles;
-}
-
-// @public (undocumented)
-export type LegacyCreateContainerFormSlot = FormChromeSlot | "accordion" | "vectorSection";
-
-// @public (undocumented)
-export type LegacyCreateContainerFormStyles = SlotClassNames<LegacyCreateContainerFormSlot> & {
-    fields?: LegacyCreateContainerFormFieldStyles;
-};
-
-// @public (undocumented)
-export type LegacyCreateDatabaseFormSlot = FormChromeSlot;
-
-// @public (undocumented)
-export type LegacyCreateDatabaseFormStyles = SlotClassNames<LegacyCreateDatabaseFormSlot> & {
-    fields?: {
-        databaseId?: DatabaseIdFieldStyles;
-    };
-};
-
-// @public (undocumented)
-export interface LegacyCreateGraphFormFieldStyles {
-    // (undocumented)
-    databaseSelect?: DatabaseSelectFieldStyles;
-    // (undocumented)
-    dedicatedThroughput?: DedicatedThroughputFieldStyles;
-    // (undocumented)
-    graphId?: ContainerIdFieldStyles;
-    // (undocumented)
-    indexing?: IndexingFieldStyles;
-    // (undocumented)
-    partitionKey?: GraphPartitionKeyFieldStyles;
-    // (undocumented)
-    throughput?: ThroughputFieldStyles;
-}
-
-// @public
-export type LegacyCreateGraphFormSlot = FormChromeSlot;
-
-// @public (undocumented)
-export type LegacyCreateGraphFormStyles = SlotClassNames<LegacyCreateGraphFormSlot> & {
-    fields?: LegacyCreateGraphFormFieldStyles;
-};
-
-// @public
-export const LegacyCreateKeyspaceForm: React_2.FunctionComponent<LegacyCreateKeyspaceFormProps>;
-
-// Warning: (ae-forgotten-export) The symbol "LegacyCreateDatabaseFormProps" needs to be exported by the entry point index.d.ts
-//
-// @public (undocumented)
-export interface LegacyCreateKeyspaceFormProps extends Omit<LegacyCreateDatabaseFormProps, "controller" | "styles"> {
-    // (undocumented)
-    controller: CreateKeyspaceController;
-    styles?: LegacyCreateDatabaseFormStyles;
-}
-
-// @public
-export const LegacyCreateTableForm: React_2.FunctionComponent<LegacyCreateTableFormProps>;
-
-// @public (undocumented)
-export interface LegacyCreateTableFormFieldStyles {
-    // (undocumented)
-    dedicatedThroughput?: DedicatedThroughputFieldStyles;
-    // (undocumented)
-    keyspaceSelect?: DatabaseSelectFieldStyles;
-    // (undocumented)
-    schema?: TableSchemaFieldStyles;
-    // (undocumented)
-    tableId?: TableIdFieldStyles;
-    // (undocumented)
-    throughput?: ThroughputFieldStyles;
-}
-
-// @public (undocumented)
-export interface LegacyCreateTableFormProps {
-    autoFocus?: boolean;
-    // (undocumented)
-    controller: CreateTableController;
-    onCancel?(): void;
-    styles?: LegacyCreateTableFormStyles;
-}
-
-// @public
-export type LegacyCreateTableFormSlot = FormChromeSlot;
-
-// @public (undocumented)
-export type LegacyCreateTableFormStyles = SlotClassNames<LegacyCreateTableFormSlot> & {
-    fields?: LegacyCreateTableFormFieldStyles;
-};
-
-// @public (undocumented)
-export interface LegacyCreateTablesTableFormFieldStyles {
-    // (undocumented)
-    dedicatedThroughput?: DedicatedThroughputFieldStyles;
-    // (undocumented)
-    indexing?: IndexingFieldStyles;
-    // (undocumented)
-    tableId?: ContainerIdFieldStyles;
-    // (undocumented)
-    throughput?: ThroughputFieldStyles;
-}
-
-// @public
-export type LegacyCreateTablesTableFormSlot = FormChromeSlot;
-
-// @public (undocumented)
-export type LegacyCreateTablesTableFormStyles = SlotClassNames<LegacyCreateTablesTableFormSlot> & {
-    fields?: LegacyCreateTablesTableFormFieldStyles;
-};
-
-// @public
-export const LegacyDatabaseIdField: React_2.FunctionComponent<LegacyDatabaseIdFieldProps>;
-
-// @public (undocumented)
-export interface LegacyDatabaseIdFieldProps {
-    autoFocus?: boolean;
-    // (undocumented)
-    errorMessage?: string;
-    // (undocumented)
-    onChange(value: string): void;
-    // (undocumented)
-    styles?: DatabaseIdFieldStyles;
-    // (undocumented)
-    t: CoreTranslate;
-    // (undocumented)
-    value: string;
-    warningMessage?: string;
-}
-
-// @public
-export const LegacyDatabaseSelectField: React_2.FunctionComponent<LegacyDatabaseSelectFieldProps>;
-
-// @public (undocumented)
-export interface LegacyDatabaseSelectFieldProps {
-    autoFocus?: boolean;
-    // (undocumented)
-    databases: ReadonlyArray<{
-        id: string;
-    }>;
-    errorMessage?: string;
-    // (undocumented)
-    mode: "new" | "existing";
-    // (undocumented)
-    newDatabaseId: string;
-    // (undocumented)
-    onModeChange(mode: "new" | "existing"): void;
-    // (undocumented)
-    onNewDatabaseIdChange(value: string): void;
-    // (undocumented)
-    onSelectDatabase(databaseId: string): void;
-    // (undocumented)
-    selectedDatabaseId: string;
-    // (undocumented)
-    styles?: DatabaseSelectFieldStyles;
-    // (undocumented)
-    t: CoreTranslate;
-    warningMessage?: string;
-}
-
-// @public
-export const LegacyDedicatedThroughputField: React_2.FunctionComponent<LegacyDedicatedThroughputFieldProps>;
-
-// @public (undocumented)
-export interface LegacyDedicatedThroughputFieldProps {
-    // (undocumented)
-    checked: boolean;
-    // (undocumented)
-    onChange(checked: boolean): void;
-    // (undocumented)
-    styles?: DedicatedThroughputFieldStyles;
-    // (undocumented)
-    t: CoreTranslate;
-}
-
-// @public (undocumented)
-export interface LegacyDeleteFormFieldStyles {
-    // (undocumented)
-    confirmId?: ConfirmIdFieldStyles;
-    // (undocumented)
-    containerPicker?: ResourcePickerFieldStyles;
-    // (undocumented)
-    copyableId?: CopyableIdFieldStyles;
-    // (undocumented)
-    databasePicker?: ResourcePickerFieldStyles;
-    // (undocumented)
-    feedback?: DeleteFeedbackFieldStyles;
-}
-
-// @public (undocumented)
-export type LegacyDeleteFormSlot = FormChromeSlot;
-
-// @public (undocumented)
-export type LegacyDeleteFormStyles = SlotClassNames<LegacyDeleteFormSlot> & {
-    fields?: LegacyDeleteFormFieldStyles;
-};
-
-// @public
-export const LegacyDeleteKeyspaceForm: React_2.FunctionComponent<LegacyDeleteKeyspaceFormProps>;
-
-// @public (undocumented)
-export interface LegacyDeleteKeyspaceFormProps {
-    // (undocumented)
-    controller: DeleteKeyspaceController;
-    onCancel?(): void;
-    styles?: LegacyDeleteFormStyles;
-}
-
-// @public
-export const LegacyDeleteTableForm: React_2.FunctionComponent<LegacyDeleteTableFormProps>;
-
-// @public (undocumented)
-export interface LegacyDeleteTableFormProps {
-    // (undocumented)
-    controller: DeleteTableController;
-    onCancel?(): void;
-    styles?: LegacyDeleteFormStyles;
-}
-
-// @public (undocumented)
-export type LegacyPartitionKeyFieldSlot = "root" | "hint" | "input" | "subKeyRow" | "addButton";
-
-// @public (undocumented)
-export type LegacyPartitionKeyFieldStyles = SlotClassNames<LegacyPartitionKeyFieldSlot>;
-
-// @public (undocumented)
-export type LegacySdkFieldSlot = "root";
+export type LegacySdkFieldSlot = 'root';
 
 // @public (undocumented)
 export type LegacySdkFieldStyles = SlotClassNames<LegacySdkFieldSlot>;
 
-// @public
-export const LegacyThroughputField: React_2.FunctionComponent<LegacyThroughputFieldProps>;
-
-// @public (undocumented)
-export interface LegacyThroughputFieldProps {
-    // (undocumented)
-    costAcknowledgementText?: string;
-    // (undocumented)
-    costEstimate?: CostEstimate;
-    errorMessage?: string;
-    // (undocumented)
-    isCostAcknowledged: boolean;
-    isSharded: boolean;
-    // (undocumented)
-    mode: "autoscale" | "manual";
-    // (undocumented)
-    onCostAcknowledgedChange(isAcknowledged: boolean): void;
-    // (undocumented)
-    onModeChange(mode: "autoscale" | "manual"): void;
-    // (undocumented)
-    onValueChange(value: number): void;
-    // (undocumented)
-    requiresCostAcknowledgement: boolean;
-    resourceLabel: string;
-    showFreeTierExceedThroughputTooltip: boolean;
-    // (undocumented)
-    styles?: ThroughputFieldStyles;
-    // (undocumented)
-    t: CoreTranslate;
-    // (undocumented)
-    value: number;
-}
-
-// @public (undocumented)
-export type LegacyUniqueKeysFieldSlot = "root" | "row" | "input" | "addButton";
-
-// @public (undocumented)
-export type LegacyUniqueKeysFieldStyles = SlotClassNames<LegacyUniqueKeysFieldSlot>;
-
 // @public (undocumented)
 export const Links: {
-    readonly capacityCalculator: "https://cosmos.azure.com/capacitycalculator/";
-    readonly analyticalStoreOverview: "https://aka.ms/analytical-store-overview";
-    readonly vectorSetup: "https://aka.ms/CosmosDBVectorSetup";
-    readonly autopilotDocumentation: "https://aka.ms/cosmos-autoscale-info";
-    readonly freeTierInformation: "https://aka.ms/cosmos-free-tier";
-    readonly hierarchicalPartitioning: "https://aka.ms/cosmos-hierarchical-partitioning";
+    readonly capacityCalculator: 'https://cosmos.azure.com/capacitycalculator/';
+    readonly analyticalStoreOverview: 'https://aka.ms/analytical-store-overview';
+    readonly vectorSetup: 'https://aka.ms/CosmosDBVectorSetup';
+    readonly autopilotDocumentation: 'https://aka.ms/cosmos-autoscale-info';
+    readonly freeTierInformation: 'https://aka.ms/cosmos-free-tier';
+    readonly hierarchicalPartitioning: 'https://aka.ms/cosmos-hierarchical-partitioning';
 };
 
 // @public (undocumented)
-export type LoadStatus = "loading" | "ready" | "error";
+export type LoadStatus = 'loading' | 'ready' | 'error';
 
 // @public (undocumented)
 export interface LroOptions {
@@ -1945,7 +1512,7 @@ export interface NameFieldProps {
 }
 
 // @public (undocumented)
-export type NameFieldSlot = "root" | "input" | "helper";
+export type NameFieldSlot = 'root' | 'input' | 'helper';
 
 // @public (undocumented)
 export type NameFieldStyles = SlotClassNames<NameFieldSlot>;
@@ -1988,13 +1555,13 @@ export interface PartialCreateResult {
 }
 
 // @public (undocumented)
-export type PartitionKeyAdvisorPaneSlot = "root" | "header" | "body" | "author" | "intro" | "scenarios" | "scenario" | "result" | "resultHead" | "resultKey" | "resultBody" | "tags" | "resultActions" | "footer" | "privacy";
+export type PartitionKeyAdvisorPaneSlot = 'root' | 'header' | 'body' | 'author' | 'intro' | 'scenarios' | 'scenario' | 'result' | 'resultHead' | 'resultKey' | 'resultBody' | 'tags' | 'resultActions' | 'footer' | 'privacy';
 
 // @public (undocumented)
 export type PartitionKeyAdvisorPaneStyles = SlotClassNames<PartitionKeyAdvisorPaneSlot>;
 
 // @public (undocumented)
-export type PartitionKeySetupRowSlot = "root" | "keyRow" | "input" | "guidance" | "levels" | "levelRow" | "levelLabel" | "levelError" | "finalId" | "finalIdDescription" | "levelsUsed" | "addButton";
+export type PartitionKeySetupRowSlot = 'root' | 'keyRow' | 'input' | 'guidance' | 'levels' | 'levelRow' | 'levelLabel' | 'levelError' | 'finalId' | 'finalIdDescription' | 'levelsUsed' | 'addButton';
 
 // @public (undocumented)
 export type PartitionKeySetupRowStyles = SlotClassNames<PartitionKeySetupRowSlot> & {
@@ -2024,8 +1591,8 @@ export interface ProgressHandle {
 
 // @public
 export const QuickstartDefaults: {
-    readonly keyspaceId: "SampleKeyspace";
-    readonly tableId: "SampleTable";
+    readonly keyspaceId: 'SampleKeyspace';
+    readonly tableId: 'SampleTable';
 };
 
 // @public (undocumented)
@@ -2064,19 +1631,11 @@ export interface ResourceCoreService {
 // @public
 export interface ResourceCreatorStyles {
     // (undocumented)
-    analyticalStoreField?: AnalyticalStoreFieldStyles;
-    // (undocumented)
     assistButton?: AssistButtonStyles;
     // (undocumented)
     checkboxField?: CheckboxFieldStyles;
     // (undocumented)
     collapsibleSection?: CollapsibleSectionStyles;
-    // (undocumented)
-    confirmIdField?: ConfirmIdFieldStyles;
-    // (undocumented)
-    containerIdField?: ContainerIdFieldStyles;
-    // (undocumented)
-    copyableIdField?: CopyableIdFieldStyles;
     // (undocumented)
     createCollectionForm?: CreateCollectionFormStyles;
     createContainerForm?: CreateContainerFormStyles;
@@ -2092,12 +1651,6 @@ export interface ResourceCreatorStyles {
     createTablesTableForm?: CreateTablesTableFormStyles;
     // (undocumented)
     databaseField?: DatabaseFieldStyles;
-    // (undocumented)
-    databaseIdField?: DatabaseIdFieldStyles;
-    // (undocumented)
-    databaseSelectField?: DatabaseSelectFieldStyles;
-    // (undocumented)
-    dedicatedThroughputField?: DedicatedThroughputFieldStyles;
     // (undocumented)
     deleteCollectionForm?: DeleteFormStyles;
     // (undocumented)
@@ -2123,55 +1676,13 @@ export interface ResourceCreatorStyles {
     // (undocumented)
     fullTextPolicyField?: FullTextPolicyFieldStyles;
     // (undocumented)
-    graphPartitionKeyField?: GraphPartitionKeyFieldStyles;
-    // (undocumented)
     graphPartitionKeySetupRow?: GraphPartitionKeySetupRowStyles;
     // (undocumented)
     helpFooter?: HelpFooterStyles;
     // (undocumented)
     indexingField?: IndexingFieldStyles;
     // (undocumented)
-    legacyCreateCollectionForm?: LegacyCreateCollectionFormStyles;
-    // (undocumented)
-    legacyCreateContainerForm?: LegacyCreateContainerFormStyles;
-    // (undocumented)
-    legacyCreateDatabaseForm?: LegacyCreateDatabaseFormStyles;
-    // (undocumented)
-    legacyCreateGraphForm?: LegacyCreateGraphFormStyles;
-    // (undocumented)
-    legacyCreateGremlinDatabaseForm?: LegacyCreateDatabaseFormStyles;
-    // (undocumented)
-    legacyCreateKeyspaceForm?: LegacyCreateDatabaseFormStyles;
-    // (undocumented)
-    legacyCreateMongoDatabaseForm?: LegacyCreateDatabaseFormStyles;
-    // (undocumented)
-    legacyCreateTableForm?: LegacyCreateTableFormStyles;
-    // (undocumented)
-    legacyCreateTablesTableForm?: LegacyCreateTablesTableFormStyles;
-    // (undocumented)
-    legacyDeleteCollectionForm?: LegacyDeleteFormStyles;
-    // (undocumented)
-    legacyDeleteContainerForm?: LegacyDeleteFormStyles;
-    // (undocumented)
-    legacyDeleteDatabaseForm?: LegacyDeleteFormStyles;
-    // (undocumented)
-    legacyDeleteGraphForm?: LegacyDeleteFormStyles;
-    // (undocumented)
-    legacyDeleteGremlinDatabaseForm?: LegacyDeleteFormStyles;
-    // (undocumented)
-    legacyDeleteKeyspaceForm?: LegacyDeleteFormStyles;
-    // (undocumented)
-    legacyDeleteMongoDatabaseForm?: LegacyDeleteFormStyles;
-    // (undocumented)
-    legacyDeleteTableForm?: LegacyDeleteFormStyles;
-    // (undocumented)
-    legacyDeleteTablesTableForm?: LegacyDeleteFormStyles;
-    // (undocumented)
-    legacyPartitionKeyField?: LegacyPartitionKeyFieldStyles;
-    // (undocumented)
     legacySdkField?: LegacySdkFieldStyles;
-    // (undocumented)
-    legacyUniqueKeysField?: LegacyUniqueKeysFieldStyles;
     // (undocumented)
     nameField?: NameFieldStyles;
     // (undocumented)
@@ -2185,10 +1696,6 @@ export interface ResourceCreatorStyles {
     // (undocumented)
     setupRow?: SetupRowStyles;
     // (undocumented)
-    shardingField?: ShardingFieldStyles;
-    // (undocumented)
-    shardKeyField?: ShardKeyFieldStyles;
-    // (undocumented)
     shardKeySetupRow?: ShardKeySetupRowStyles;
     // (undocumented)
     stopwordSettings?: StopwordSettingsStyles;
@@ -2199,8 +1706,6 @@ export interface ResourceCreatorStyles {
     // (undocumented)
     tableSchemaSetupRow?: TableSchemaSetupRowStyles;
     // (undocumented)
-    throughputField?: ThroughputFieldStyles;
-    // (undocumented)
     throughputSetupRow?: ThroughputSetupRowStyles;
     // (undocumented)
     uniqueKeysField?: UniqueKeysFieldStyles;
@@ -2208,8 +1713,6 @@ export interface ResourceCreatorStyles {
     validationCallout?: ValidationCalloutStyles;
     // (undocumented)
     vectorPolicyField?: VectorPolicyFieldStyles;
-    // (undocumented)
-    wildcardIndexField?: WildcardIndexFieldStyles;
 }
 
 // @public
@@ -2226,43 +1729,43 @@ export interface ResourceCreatorStylesProviderProps {
 // @public (undocumented)
 export type ResourceErrorCode =
 /** A database or container with the requested id already exists. */
-"AlreadyExists"
+'AlreadyExists'
 /** Entra ID data-plane tokens cannot create or delete databases/containers; use ARM instead. */
-| "UnsupportedAuthForManagement"
+| 'UnsupportedAuthForManagement'
 /** An ARM call was needed but the host did not provide coordinates or an ARM credential. */
-| "ArmNotConfigured"
+| 'ArmNotConfigured'
 /** A data-plane call was needed but the host did not provide a data-plane transport. */
-| "DataPlaneNotConfigured"
+| 'DataPlaneNotConfigured'
 /** The account is not an Azure Cosmos DB for NoSQL account. */
-| "NotNoSqlAccount"
+| 'NotNoSqlAccount'
 /** The account is not an Azure Cosmos DB for Apache Cassandra account. */
-| "NotCassandraAccount"
+| 'NotCassandraAccount'
 /** The account is not an Azure Cosmos DB for MongoDB (RU) account. */
-| "NotMongoAccount"
+| 'NotMongoAccount'
 /** The account is not an Azure Cosmos DB for Apache Gremlin account. */
-| "NotGremlinAccount"
+| 'NotGremlinAccount'
 /** The account is not an Azure Cosmos DB for Table account. */
-| "NotTablesAccount"
+| 'NotTablesAccount'
 /** The operation does not exist for this API (e.g. New Database for Azure Cosmos DB for Table). */
-| "UnsupportedOperation"
+| 'UnsupportedOperation'
 /** A host proxy request (Cassandra CQL, Mongo createCollection) failed. */
-| "ProxyRequestFailed"
+| 'ProxyRequestFailed'
 /** A host proxy request was needed but the host did not provide a proxy transport. */
-| "ProxyNotConfigured"
+| 'ProxyNotConfigured'
 /** An ARM request returned a non-success status. */
-| "ArmRequestFailed"
+| 'ArmRequestFailed'
 /** A long-running ARM operation ended in `Failed` or `Canceled`. */
-| "OperationFailed"
+| 'OperationFailed'
 /** The request was accepted but its status could not be tracked (e.g. 403 on the status URL). */
-| "OperationStatusUnavailable"
+| 'OperationStatusUnavailable'
 /** A long-running ARM operation did not complete before the configured timeout. */
-| "OperationTimedOut"
+| 'OperationTimedOut'
 /** A data-plane (SDK) request failed. */
-| "DataPlaneRequestFailed"
+| 'DataPlaneRequestFailed'
 /** Client-side validation failed; see `validationErrors`. */
-| "Validation"
+| 'Validation'
 /** The caller aborted the request. */
-| "Aborted";
+| 'Aborted';
 
 // @public
 export interface ResourceKind {
@@ -2327,7 +1830,7 @@ export interface ResourcePickerFieldProps {
 }
 
 // @public (undocumented)
-export type ResourcePickerFieldSlot = "root" | "spinner" | "dropdown";
+export type ResourcePickerFieldSlot = 'root' | 'spinner' | 'dropdown';
 
 // @public (undocumented)
 export type ResourcePickerFieldStyles = SlotClassNames<ResourcePickerFieldSlot>;
@@ -2402,31 +1905,19 @@ export interface SdkResourceRef {
 }
 
 // @public (undocumented)
-export type SetupCardSlot = "root";
+export type SetupCardSlot = 'root';
 
 // @public (undocumented)
 export type SetupCardStyles = SlotClassNames<SetupCardSlot>;
 
 // @public (undocumented)
-export type SetupRowSlot = "root" | "label" | "content" | "summary" | "note" | "action" | "status" | "editor";
+export type SetupRowSlot = 'root' | 'label' | 'content' | 'summary' | 'note' | 'action' | 'status' | 'editor';
 
 // @public (undocumented)
 export type SetupRowStyles = SlotClassNames<SetupRowSlot>;
 
 // @public
-export type ShardingFieldSlot = "root";
-
-// @public (undocumented)
-export type ShardingFieldStyles = SlotClassNames<ShardingFieldSlot>;
-
-// @public
-export type ShardKeyFieldSlot = "root" | "hint" | "input";
-
-// @public (undocumented)
-export type ShardKeyFieldStyles = SlotClassNames<ShardKeyFieldSlot>;
-
-// @public
-export type ShardKeySetupRowSlot = "root" | "radios" | "input" | "guidance";
+export type ShardKeySetupRowSlot = 'root' | 'radios' | 'input' | 'guidance';
 
 // @public (undocumented)
 export type ShardKeySetupRowStyles = SlotClassNames<ShardKeySetupRowSlot> & {
@@ -2462,7 +1953,7 @@ export interface SharedThroughputOptions {
 export type SlotClassNames<Slot extends string> = Partial<Record<Slot, string>>;
 
 // @public (undocumented)
-export type StopwordSettingsSlot = "root" | "heading" | "introduction" | "presetDropdown" | "wordLists" | "wordField" | "wordTextarea" | "hint" | "error";
+export type StopwordSettingsSlot = 'root' | 'heading' | 'introduction' | 'presetDropdown' | 'wordLists' | 'wordField' | 'wordTextarea' | 'hint' | 'error';
 
 // @public (undocumented)
 export type StopwordSettingsStyles = SlotClassNames<StopwordSettingsSlot>;
@@ -2478,35 +1969,35 @@ export type StringTable = Record<StringKey, string>;
 
 // @public (undocumented)
 export type TableFormAction = {
-    type: "setKeyspaceMode";
-    mode: "new" | "existing";
+    type: 'setKeyspaceMode';
+    mode: 'new' | 'existing';
 } | {
-    type: "setNewKeyspaceId";
+    type: 'setNewKeyspaceId';
     value: string;
 } | {
-    type: "selectKeyspace";
+    type: 'selectKeyspace';
     keyspaceId: string;
 } | {
-    type: "setTableId";
+    type: 'setTableId';
     value: string;
 } | {
-    type: "setSchemaText";
+    type: 'setSchemaText';
     value: string;
 } | {
-    type: "setEnableDedicatedThroughput";
+    type: 'setEnableDedicatedThroughput';
     value: boolean;
 } | {
-    type: "setThroughputMode";
-    mode: "autoscale" | "manual";
+    type: 'setThroughputMode';
+    mode: 'autoscale' | 'manual';
     defaultAutoscaleThroughput: number;
 } | {
-    type: "setThroughputValue";
+    type: 'setThroughputValue';
     value: number;
 } | {
-    type: "setCostAcknowledged";
+    type: 'setCostAcknowledged';
     value: boolean;
 } | {
-    type: "reset";
+    type: 'reset';
     state: TableFormState;
 };
 
@@ -2530,7 +2021,7 @@ export interface TableFormErrors {
     keyspaceIdWarning?: StringKey;
     // (undocumented)
     newKeyspaceId?: StringKey;
-    schema: CqlSchemaParseResult["errors"];
+    schema: CqlSchemaParseResult['errors'];
     // (undocumented)
     tableId?: StringKey;
     // (undocumented)
@@ -2549,7 +2040,7 @@ export interface TableFormState {
     // (undocumented)
     isCostAcknowledged: boolean;
     // (undocumented)
-    keyspaceMode: "new" | "existing";
+    keyspaceMode: 'new' | 'existing';
     // (undocumented)
     newKeyspaceId: string;
     schemaText: string;
@@ -2558,7 +2049,7 @@ export interface TableFormState {
     // (undocumented)
     tableId: string;
     // (undocumented)
-    throughputMode: "autoscale" | "manual";
+    throughputMode: 'autoscale' | 'manual';
     // (undocumented)
     throughputValue: number;
 }
@@ -2609,7 +2100,7 @@ export interface TableIdFieldProps {
 }
 
 // @public
-export type TableIdFieldSlot = "root" | "header" | "row" | "prefix" | "input";
+export type TableIdFieldSlot = 'root' | 'header' | 'row' | 'prefix' | 'input';
 
 // @public (undocumented)
 export type TableIdFieldStyles = SlotClassNames<TableIdFieldSlot>;
@@ -2630,7 +2121,7 @@ export interface TableSchemaFieldProps {
 }
 
 // @public
-export type TableSchemaFieldSlot = "root" | "textarea";
+export type TableSchemaFieldSlot = 'root' | 'textarea';
 
 // @public (undocumented)
 export type TableSchemaFieldStyles = SlotClassNames<TableSchemaFieldSlot>;
@@ -2664,7 +2155,7 @@ export interface TableSchemaSetupRowProps {
 }
 
 // @public
-export type TableSchemaSetupRowSlot = "root";
+export type TableSchemaSetupRowSlot = 'root';
 
 // @public (undocumented)
 export type TableSchemaSetupRowStyles = SlotClassNames<TableSchemaSetupRowSlot> & {
@@ -2672,13 +2163,12 @@ export type TableSchemaSetupRowStyles = SlotClassNames<TableSchemaSetupRowSlot> 
 };
 
 // @public
-export type TableTransport = "proxy" | "arm";
+export type TableTransport = 'proxy' | 'arm';
 
 // @public (undocumented)
 export interface TelemetryEvent {
     // (undocumented)
     durationMs?: number;
-    // (undocumented)
     error?: {
         code?: string;
         status?: number;
@@ -2692,10 +2182,10 @@ export interface TelemetryEvent {
 }
 
 // @public (undocumented)
-export type TelemetryEventName = "ReadAccount" | "ReadDatabases" | "ReadContainers" | "ReadOffers" | "CreateDatabase" | "CreateContainer" | "DeleteDatabase" | "DeleteContainer";
+export type TelemetryEventName = 'ReadAccount' | 'ReadDatabases' | 'ReadContainers' | 'ReadOffers' | 'CreateDatabase' | 'CreateContainer' | 'DeleteDatabase' | 'DeleteContainer';
 
 // @public (undocumented)
-export type TelemetryPhase = "open" | "start" | "success" | "failure";
+export type TelemetryPhase = 'open' | 'start' | 'success' | 'failure';
 
 // @public (undocumented)
 export interface TelemetrySink {
@@ -2712,24 +2202,12 @@ export interface ThroughputCapResult {
     projectedTotal?: number;
 }
 
-// @public @deprecated (undocumented)
-export const ThroughputField: React_2.FunctionComponent<LegacyThroughputFieldProps>;
-
-// @public @deprecated (undocumented)
-export type ThroughputFieldProps = LegacyThroughputFieldProps;
-
-// @public (undocumented)
-export type ThroughputFieldSlot = "root" | "section" | "autoscaleRow" | "minimumRu" | "minimumRuValue" | "multiplier" | "autoscaleInput" | "manualInput" | "secondaryText" | "infoField";
-
-// @public (undocumented)
-export type ThroughputFieldStyles = SlotClassNames<ThroughputFieldSlot>;
-
 // @public (undocumented)
 export type ThroughputSetting = {
-    mode: "autoscale";
+    mode: 'autoscale';
     maxThroughput: number;
 } | {
-    mode: "manual";
+    mode: 'manual';
     throughput: number;
 };
 
@@ -2750,13 +2228,13 @@ export interface ThroughputSetupRowProps {
     isCostAcknowledged: boolean;
     maxRu?: number;
     // (undocumented)
-    mode: "autoscale" | "manual";
+    mode: 'autoscale' | 'manual';
     // (undocumented)
     onCostAcknowledgedChange(isAcknowledged: boolean): void;
     // (undocumented)
     onEditingChange(editing: boolean): void;
     // (undocumented)
-    onModeChange(mode: "autoscale" | "manual"): void;
+    onModeChange(mode: 'autoscale' | 'manual'): void;
     // (undocumented)
     onValueChange(value: number): void;
     rangeError?: string;
@@ -2775,12 +2253,12 @@ export interface ThroughputSetupRowProps {
 }
 
 // @public (undocumented)
-export type ThroughputSetupRowSlot = "editor" | "radios" | "helper" | "grid" | "field" | "input" | "checkbox" | "actions" | "secondaryText";
+export type ThroughputSetupRowSlot = 'editor' | 'radios' | 'helper' | 'grid' | 'field' | 'input' | 'checkbox' | 'actions' | 'secondaryText';
 
 // Warning: (ae-forgotten-export) The symbol "ThroughputSummaryStringKey" needs to be exported by the entry point index.d.ts
 //
 // @public
-export type ThroughputSetupRowStringKey = ThroughputSummaryStringKey | "setup.throughputLabel" | "setup.change" | "setup.editing" | "setup.done" | "setup.autoscaleHelper" | "setup.manualHelper" | "setup.requiredRu" | "setup.sharedThroughputSummary" | "setup.sharedThroughputNote" | "throughput.autoscale" | "throughput.manual" | "throughput.minimumRu" | "throughput.maximumRu" | "throughput.costDisclaimer" | "throughput.capacityCalculatorPrefix" | "throughput.capacityCalculator" | "addCollection.provisionDedicatedThroughput" | "panel.containerLabel";
+export type ThroughputSetupRowStringKey = ThroughputSummaryStringKey | 'setup.throughputLabel' | 'setup.change' | 'setup.editing' | 'setup.done' | 'setup.autoscaleHelper' | 'setup.manualHelper' | 'setup.requiredRu' | 'setup.sharedThroughputSummary' | 'setup.sharedThroughputNote' | 'throughput.autoscale' | 'throughput.manual' | 'throughput.minimumRu' | 'throughput.maximumRu' | 'throughput.costDisclaimer' | 'throughput.capacityCalculatorPrefix' | 'throughput.capacityCalculator' | 'addCollection.provisionDedicatedThroughput' | 'panel.containerLabel';
 
 // @public (undocumented)
 export type ThroughputSetupRowStyles = SlotClassNames<ThroughputSetupRowSlot> & {
@@ -2794,7 +2272,7 @@ export const toCassandraAccountSnapshot: (account: ArmDatabaseAccount) => Accoun
 export type Translate = (key: StringKey, values?: FormatValues) => string;
 
 // @public (undocumented)
-export type TransportMode = "arm" | "dataPlane" | "auto";
+export type TransportMode = 'arm' | 'dataPlane' | 'auto';
 
 // @public (undocumented)
 export interface TransportOptions {
@@ -2809,7 +2287,7 @@ export interface TransportOptions {
 }
 
 // @public (undocumented)
-export type UniqueKeysFieldSlot = "root" | "row" | "input" | "helper" | "addButton";
+export type UniqueKeysFieldSlot = 'root' | 'row' | 'input' | 'helper' | 'addButton';
 
 // @public (undocumented)
 export type UniqueKeysFieldStyles = SlotClassNames<UniqueKeysFieldSlot>;
@@ -2843,7 +2321,7 @@ export const useDeleteKeyspace: (host: HostContext, options?: UseDeleteKeyspaceO
 // Warning: (ae-forgotten-export) The symbol "UseDeleteDatabaseOptions" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export interface UseDeleteKeyspaceOptions extends Omit<UseDeleteDatabaseOptions, "databaseId"> {
+export interface UseDeleteKeyspaceOptions extends Omit<UseDeleteDatabaseOptions, 'databaseId'> {
     keyspaceId?: string;
 }
 
@@ -2853,7 +2331,7 @@ export const useDeleteTable: (host: HostContext, options?: UseDeleteTableOptions
 // Warning: (ae-forgotten-export) The symbol "UseDeleteContainerOptions" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export interface UseDeleteTableOptions extends Omit<UseDeleteContainerOptions, "databaseId" | "containerId"> {
+export interface UseDeleteTableOptions extends Omit<UseDeleteContainerOptions, 'databaseId' | 'containerId'> {
     keyspaceId?: string;
     tableId?: string;
 }
@@ -2871,28 +2349,22 @@ export const validateDatabaseForm: (state: DatabaseFormState, options?: Database
 export const validateTableForm: (state: TableFormState, context: TableFormContext) => TableFormErrors;
 
 // @public (undocumented)
-export type ValidationCalloutSlot = "root" | "icon" | "title" | "message";
+export type ValidationCalloutSlot = 'root' | 'icon' | 'title' | 'message';
 
 // @public (undocumented)
 export type ValidationCalloutStyles = SlotClassNames<ValidationCalloutSlot>;
 
 // @public (undocumented)
-export type VectorPolicyFieldSlot = "root" | "entry" | "header" | "indexOptions" | "dropdown" | "addButton" | "infoField";
+export type VectorPolicyFieldSlot = 'root' | 'entry' | 'header' | 'indexOptions' | 'dropdown' | 'addButton' | 'infoField';
 
 // @public (undocumented)
 export type VectorPolicyFieldStyles = SlotClassNames<VectorPolicyFieldSlot>;
 
-// @public
-export type WildcardIndexFieldSlot = "root";
+// @public (undocumented)
+export type WorkloadType = 'Learning' | 'Development/Testing' | 'Production' | 'None';
 
 // @public (undocumented)
-export type WildcardIndexFieldStyles = SlotClassNames<WildcardIndexFieldSlot>;
-
-// @public (undocumented)
-export type WorkloadType = "Learning" | "Development/Testing" | "Production" | "None";
-
-// @public (undocumented)
-export type WriteTransport = "arm" | "dataPlane";
+export type WriteTransport = 'arm' | 'dataPlane';
 
 // (No @packageDocumentation comment for this package)
 

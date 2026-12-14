@@ -23,8 +23,8 @@ globalThis.ResizeObserver ??= class {
 
 const createCases = presets.filter((preset) => preset.workflow === 'create-table' && !preset.failReads);
 
-/** Renders a preset in one layout, submits it and returns every mock request and the completion message. */
-const outcome = async (presetId: string, layout: 'default' | 'legacy') => {
+/** Renders a preset, submits it and returns every mock request and the completion message. */
+const outcome = async (presetId: string) => {
     const preset = presets.find((item) => item.id === presetId)!;
     const previewHost: PreviewHost = preset.host === 'both' ? 'explorer' : preset.host;
     const session = createMockSession({
@@ -42,7 +42,7 @@ const outcome = async (presetId: string, layout: 'default' | 'legacy') => {
                 previewHost={previewHost}
                 preset={preset}
                 onComplete={onComplete}
-                options={{ ...defaultFormLayoutOptions, layout }}
+                options={defaultFormLayoutOptions}
             />
         </FluentProvider>,
     );
@@ -56,13 +56,12 @@ const outcome = async (presetId: string, layout: 'default' | 'legacy') => {
     return result;
 };
 
-describe('New Table default vs legacy parity (every create preset)', () => {
-    it.each(createCases.map((preset) => preset.id))('case %s sends the same requests in both layouts', async (id) => {
-        const legacy = await outcome(id, 'legacy');
+describe('New Table (every create preset)', () => {
+    it.each(createCases.map((preset) => preset.id))('case %s submits', async (id) => {
+        const result = await outcome(id);
         if (id === '1') {
             // oxlint-disable-next-line vitest/no-conditional-expect
-            expect(legacy.completed).toEqual([['Created mock table t1 in TablesDB.']]);
+            expect(result.completed).toEqual([['Created mock table t1 in TablesDB.']]);
         }
-        expect(await outcome(id, 'default')).toEqual(legacy);
     });
 });

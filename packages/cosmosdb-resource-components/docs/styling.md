@@ -26,7 +26,7 @@ const styles: CreateContainerFormStyles = {
 Wrap the forms in `ResourceCreatorStylesProvider`:
 
 ```tsx
-<ResourceCreatorStylesProvider styles={{ createContainerForm: { body: classes.body }, throughputField: { root: x } }}>
+<ResourceCreatorStylesProvider styles={{ createContainerForm: { body: classes.body }, throughputSetupRow: { root: x } }}>
   ...
 </ResourceCreatorStylesProvider>
 ```
@@ -36,29 +36,26 @@ Wrap the forms in `ResourceCreatorStylesProvider`:
 Lowest first:
 
 1. Package defaults.
-2. Provider component entry (for example `throughputField`).
+2. Provider component entry (for example `throughputSetupRow`).
 3. Provider form `fields` entry (for example `createContainerForm.fields.throughput`).
 4. The `styles` prop.
 
-All slot types are exported (`CreateContainerFormStyles`, `ThroughputFieldStyles`, `FullTextPolicyFieldStyles` with
+All slot types are exported (`CreateContainerFormStyles`, `FullTextPolicyFieldStyles` with
 nested `stopwordSettings`, `DeleteFormStyles`, `ResourceCreatorStyles`, and so on). See
 `src/shared/ui/styles/types.ts`.
 
 ## Slots
 
-| Component                                    | Slots                                                                                          |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `CreateDatabaseForm`                         | `root` `body` `messageBar` `spinner` `footer` `status`; `fields.databaseId` (a `NameField`)    |
-| `CreateContainerForm`                        | the above + `layout` `formColumn`; `fields.*` (`database`, `throughput`, `partitionKey`, ...)  |
-| `LegacyCreateContainerForm`                  | the chrome slots + `accordion` `vectorSection`; `fields.*` for each field it renders           |
-| `ThroughputSetupRow`                         | `editor` `radios` `helper` `grid` `field` `input` `checkbox` `actions` ...; `setupRow.*`       |
-| `PartitionKeySetupRow`                       | `root` `keyRow` `input` `guidance` `levels` `levelRow` `levelError` ...; `setupRow.*`          |
-| `ValidationCallout`                          | `root` `icon` `title` `message`                                                                |
-| `DeleteDatabaseForm` / `DeleteContainerForm` | the chrome slots; `fields.*` (pickers, `target` row, `confirmId`, `feedback`)                  |
-| Legacy delete forms                          | the chrome slots; `fields.*` (pickers, `copyableId`, `confirmId`, `feedback`)                  |
-| `ThroughputField`                            | `root` `section` `autoscaleRow` `minimumRu` `minimumRuValue` `multiplier` `autoscaleInput` ... |
-| `VectorPolicyField`                          | `root` `entry` `header` `indexOptions` `dropdown` `addButton` `infoField`                      |
-| `FullTextPolicyField`                        | `root` `defaultLanguage` `dropdown` `pathInput` ... ; `stopwordSettings.*`                     |
+| Component                                    | Slots                                                                                         |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `CreateDatabaseForm`                         | `root` `body` `messageBar` `spinner` `footer` `status`; `fields.databaseId` (a `NameField`)   |
+| `CreateContainerForm`                        | the above + `layout` `formColumn`; `fields.*` (`database`, `throughput`, `partitionKey`, ...) |
+| `ThroughputSetupRow`                         | `editor` `radios` `helper` `grid` `field` `input` `checkbox` `actions` ...; `setupRow.*`      |
+| `PartitionKeySetupRow`                       | `root` `keyRow` `input` `guidance` `levels` `levelRow` `levelError` ...; `setupRow.*`         |
+| `ValidationCallout`                          | `root` `icon` `title` `message`                                                               |
+| `DeleteDatabaseForm` / `DeleteContainerForm` | the chrome slots; `fields.*` (pickers, `target` row, `confirmId`, `feedback`)                 |
+| `VectorPolicyField`                          | `root` `entry` `header` `indexOptions` `dropdown` `addButton` `infoField`                     |
+| `FullTextPolicyField`                        | `root` `defaultLanguage` `dropdown` `pathInput` ... ; `stopwordSettings.*`                    |
 
 Other APIs follow the same pattern with their own form names. See the API README for the exported `*Styles` types.
 

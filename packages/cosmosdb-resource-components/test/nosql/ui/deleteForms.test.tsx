@@ -14,13 +14,7 @@ import {
     type DeletedEvent,
     type HostContext,
 } from '../../../src/nosql/core/index.js';
-import {
-    DeleteDatabaseForm,
-    LegacyDeleteContainerForm,
-    LegacyDeleteDatabaseForm,
-    useDeleteContainer,
-    useDeleteDatabase,
-} from '../../../src/nosql/index.js';
+import { DeleteDatabaseForm, useDeleteDatabase } from '../../../src/nosql/index.js';
 
 afterEach(cleanup);
 
@@ -73,18 +67,6 @@ interface HostProps {
     onCancel?(): void;
 }
 
-const DatabaseHost: React.FunctionComponent<HostProps> = ({ host, databaseId, onDeleted, onCancel }) => (
-    <FluentProvider theme={webLightTheme}>
-        <LegacyDeleteDatabaseForm controller={useDeleteDatabase(host, { databaseId, onDeleted })} onCancel={onCancel} />
-    </FluentProvider>
-);
-
-const ContainerHost: React.FunctionComponent<HostProps> = ({ host, databaseId, containerId, onDeleted }) => (
-    <FluentProvider theme={webLightTheme}>
-        <LegacyDeleteContainerForm controller={useDeleteContainer(host, { databaseId, containerId, onDeleted })} />
-    </FluentProvider>
-);
-
 const byId = (container: HTMLElement, id: string): HTMLInputElement => {
     const element = container.querySelector<HTMLInputElement>(`#${id}`);
     if (!element) {
@@ -93,131 +75,15 @@ const byId = (container: HTMLElement, id: string): HTMLInputElement => {
     return element;
 };
 
-const pick = async (comboboxName: string, option: string): Promise<void> => {
-    fireEvent.click(await screen.findByRole('combobox', { name: comboboxName }));
-    fireEvent.click(await screen.findByRole('option', { name: option }));
-};
-
-describe('LegacyDeleteDatabaseForm (v9)', () => {
-    it('with a database id: behaves like Data Explorer (no picker, read-only id, mismatch in the error banner)', async () => {
-        const dataPlane = transport({ db1: 1 });
-        const onDeleted = vi.fn();
-        const onCancel = vi.fn();
-        const { container } = render(
-            <DatabaseHost host={makeHost(dataPlane)} databaseId="db1" onDeleted={onDeleted} onCancel={onCancel} />,
-        );
-
-        expect(screen.getByText(/This form is rendered by/)).toBeTruthy();
-        expect(screen.queryByRole('combobox')).toBeNull();
-        expect(screen.getByText(/^Warning! The action you are about to take cannot be undone/)).toBeTruthy();
-        expect(byId(container, 'copyableDatabaseId').value).toBe('db1');
-        expect(byId(container, 'copyableDatabaseId').readOnly).toBe(true);
-        expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
-        const confirm = byId(container, 'confirmDatabaseId');
-        expect(screen.getByTestId('legacy-delete-database-form').tagName).toBe('FORM');
-        expect(screen.getByTestId('confirm-database-id')).toBe(confirm);
-        expect(screen.getByTestId('copyable-database-id')).toBe(byId(container, 'copyableDatabaseId'));
-        expect(screen.getByTestId('form-submit')).toBe(screen.getByRole('button', { name: 'OK' }));
-        expect(screen.getByTestId('form-cancel')).toBe(screen.getByRole('button', { name: 'Cancel' }));
-        expect(confirm.getAttribute('data-test')).toBe('Input:confirmDatabaseId');
-        expect(confirm.required).toBe(true);
-        expect(screen.getByRole('button', { name: 'OK' })).toBeTruthy();
-        await waitFor(() => expect(container.querySelector('#deleteDatabaseFeedbackInput')).not.toBeNull());
-        expect(screen.getByTestId('delete-database-feedback-input')).toBe(
-            byId(container, 'deleteDatabaseFeedbackInput'),
-        );
-
-        fireEvent.change(confirm, { target: { value: 'DB1' } });
-        fireEvent.click(screen.getByRole('button', { name: 'OK' }));
-        expect(
-            await screen.findByText('Input Database name "DB1" does not match the selected Database "db1"'),
-        ).toBeTruthy();
-        expect(screen.queryByText(/^Warning!/)).toBeNull();
-
-        fireEvent.change(confirm, { target: { value: 'db1 ' } });
-        fireEvent.change(byId(container, 'deleteDatabaseFeedbackInput'), { target: { value: 'moving' } });
-        fireEvent.click(screen.getByRole('button', { name: 'OK' }));
-        await waitFor(() =>
-            expect(onDeleted).toHaveBeenCalledWith({
-                kind: 'database',
-                databaseId: 'db1',
-                alreadyDeleted: false,
-                feedback: 'moving',
-            }),
-        );
-        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-        expect(onCancel).toHaveBeenCalled();
-    });
-
-    it("without a database id: picks the database first, then shows Data Explorer's confirmation", async () => {
-        const dataPlane = transport({ db1: 0, db2: 0 });
-        const onDeleted = vi.fn();
-        const { container } = render(<DatabaseHost host={makeHost(dataPlane)} onDeleted={onDeleted} />);
-
-        expect(container.querySelector('#confirmDatabaseId')).toBeNull();
-        expect(screen.getByRole<HTMLButtonElement>('button', { name: 'OK' }).disabled).toBe(true);
-        await pick('Database', 'db2');
-        expect(byId(container, 'copyableDatabaseId').value).toBe('db2');
-        fireEvent.change(byId(container, 'confirmDatabaseId'), { target: { value: 'db2' } });
-        fireEvent.click(screen.getByRole('button', { name: 'OK' }));
-        await waitFor(() => expect(dataPlane.deleteDatabase).toHaveBeenCalledWith('db2', undefined));
-        expect(onDeleted).toHaveBeenCalledWith({ kind: 'database', databaseId: 'db2', alreadyDeleted: false });
-    });
-
-    it('shows a picker load error with Retry', async () => {
-        const listDatabases = vi
-            .fn<DataPlaneTransport['listDatabases']>()
-            .mockRejectedValueOnce(new Error('throttled'))
-            .mockResolvedValue([{ id: 'db1' }]);
-        render(<DatabaseHost host={makeHost(transport({}, { listDatabases }))} />);
-        expect(await screen.findByText('throttled')).toBeTruthy();
-        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-        await waitFor(() => expect(listDatabases).toHaveBeenCalledTimes(2));
-        await waitFor(() => expect(screen.queryByText('throttled')).toBeNull());
-    });
-});
-
-describe('LegacyDeleteContainerForm (v9)', () => {
-    it('without ids: picks a database, then a container', async () => {
-        const dataPlane = transport({ db1: 2, db2: 1 });
-        const onDeleted = vi.fn();
-        const { container } = render(<ContainerHost host={makeHost(dataPlane)} onDeleted={onDeleted} />);
-
-        await pick('Database', 'db1');
-        await pick('Container', 'c2');
-        expect(byId(container, 'copyableCollectionId').value).toBe('c2');
-        expect(screen.getByText('Confirm by typing the container id')).toBeTruthy();
-        fireEvent.change(byId(container, 'confirmCollectionId'), { target: { value: 'c2' } });
-        fireEvent.click(screen.getByRole('button', { name: 'OK' }));
-        await waitFor(() => expect(dataPlane.deleteContainer).toHaveBeenCalledWith('db1', 'c2', undefined));
-    });
-
-    it('with a database id only: shows just the container picker', async () => {
-        render(<ContainerHost host={makeHost(transport({ db1: 1 }))} databaseId="db1" />);
-        expect(screen.queryByRole('combobox', { name: 'Database' })).toBeNull();
-        expect(await screen.findByRole('combobox', { name: 'Container' })).toBeTruthy();
-    });
-
-    it('with both ids: no pickers', async () => {
-        const { container } = render(
-            <ContainerHost host={makeHost(transport({ db1: 1 }))} databaseId="db1" containerId="c1" />,
-        );
-        expect(screen.queryByRole('combobox')).toBeNull();
-        expect(byId(container, 'copyableCollectionId').value).toBe('c1');
-        expect(screen.getByText('Container Id:')).toBeTruthy();
-    });
-});
-
-const ModernDatabaseHost: React.FunctionComponent<HostProps> = ({ host, databaseId, onDeleted }) => (
+const Host: React.FunctionComponent<HostProps> = ({ host, databaseId, onDeleted }) => (
     <FluentProvider theme={webLightTheme}>
         <DeleteDatabaseForm controller={useDeleteDatabase(host, { databaseId, onDeleted })} />
     </FluentProvider>
 );
 
-describe.each([
-    ['DeleteDatabaseForm', ModernDatabaseHost, 'Delete'],
-    ['LegacyDeleteDatabaseForm', DatabaseHost, 'OK'],
-] as const)('%s feedback limit', (_name, Host, submitName) => {
+const submitName = 'Delete';
+
+describe('DeleteDatabaseForm feedback limit', () => {
     it('limits feedback to 1,000 characters with a linked counter and a polite announcement, never blocking submit', async () => {
         const onDeleted = vi.fn();
         const { container } = render(

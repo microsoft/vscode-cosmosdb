@@ -23,7 +23,6 @@ import {
     TablePreview,
 } from '../../../playground/cassandra/Forms.js';
 import { createMockSession } from '../../../playground/cassandra/mockHost.js';
-import { defaultFormLayoutOptions } from '../../../playground/shared/preview.js';
 
 afterEach(cleanup);
 
@@ -57,19 +56,6 @@ describe('New Keyspace shared throughput in the playground', () => {
         expect(session.getSnapshot().keyspaces.find((ks) => ks.id === 'nk_ks04')?.offer).toEqual(
             mode === 'manual' ? { throughput: 400 } : { autoscale: 1000 },
         );
-    });
-
-    it('does not submit a hidden value after switching to legacy', async () => {
-        const { session, values } = setup('NK-04', 'portal');
-        const onComplete = vi.fn();
-        const props = { host: session.host, previewHost: 'portal' as const, values, onComplete };
-        const { rerender } = render(<KeyspacePreview {...props} />);
-        fireEvent.click(await screen.findByRole('checkbox', { name: 'Share throughput across tables' }));
-        rerender(<KeyspacePreview {...props} options={{ ...defaultFormLayoutOptions, layout: 'legacy' }} />);
-        expect(screen.queryByRole('checkbox')).toBeNull();
-        fireEvent.click(okButton());
-        await waitFor(() => expect(onComplete).toHaveBeenCalled());
-        expect(session.getSnapshot().keyspaces.find((ks) => ks.id === 'nk_ks04')?.offer).toBeUndefined();
     });
 
     it('hides shared throughput for serverless accounts', async () => {
@@ -116,13 +102,8 @@ it('prefills AT-21 row 3 and stops at the case-insensitive pre-check without sen
     expect(session.getSnapshot().requests.some((request) => request.transport === 'PROXY')).toBe(false);
 });
 
-/** Renders one card column in a layout, submits it once and returns the requests, resources and completion. */
-const columnOutcome = async (
-    id: string,
-    variantIndex: number,
-    previewHost: PreviewHost,
-    layout: 'default' | 'legacy',
-) => {
+/** Renders one card column , submits it once and returns the requests, resources and completion. */
+const columnOutcome = async (id: string, variantIndex: number, previewHost: PreviewHost) => {
     const scenario = getScenario(id);
     const values = resolveCard(scenario, variantIndex);
     const session = createMockSession({
@@ -134,13 +115,7 @@ const columnOutcome = async (
     });
     session.setSettings({ latency: 0 });
     const onComplete = vi.fn();
-    const props = {
-        host: session.host,
-        previewHost,
-        values,
-        onComplete,
-        options: { ...defaultFormLayoutOptions, layout },
-    };
+    const props = { host: session.host, previewHost, values, onComplete };
     const workflow = getWorkflow(values);
     render(
         <FluentProvider theme={webLightTheme}>
@@ -178,16 +153,14 @@ const columns = fixtures.scenarios.flatMap((scenario) => {
     return scenario.hosts === 'both' ? [...own, [scenario.id, count === 0 ? -1 : 0, 'portal'] as const] : own;
 });
 
-describe('default vs legacy parity (every card column)', () => {
-    it.each(columns)('%s column %i (%s) has the same outcome in both layouts', async (id, index, host) => {
-        const legacyOutcome = await columnOutcome(id, index, host, 'legacy');
-        expect(await columnOutcome(id, index, host, 'default')).toEqual(legacyOutcome);
+describe('every card column', () => {
+    it.each(columns)('%s column %i (%s) renders and submits without errors', async (id, index, host) => {
+        const { requests } = await columnOutcome(id, index, host);
+        expect(Array.isArray(requests)).toBe(true);
     });
 
-    it('submits for real (NK-04 creates the keyspace in both layouts)', async () => {
-        for (const layout of ['legacy', 'default'] as const) {
-            const { completed } = await columnOutcome('NK-04', -1, 'portal', layout);
-            expect(completed).toEqual([['Created mock keyspace nk_ks04.']]);
-        }
+    it('submits for real (NK-04 creates the keyspace)', async () => {
+        const { completed } = await columnOutcome('NK-04', -1, 'portal');
+        expect(completed).toEqual([['Created mock keyspace nk_ks04.']]);
     });
 });

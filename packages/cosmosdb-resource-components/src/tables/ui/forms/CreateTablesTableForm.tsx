@@ -58,8 +58,7 @@ const COST_ACK_ERRORS: ReadonlyArray<StringKey | undefined> = [
 /**
  * "New Table" form for Azure Cosmos DB for Table in the "Recommended setup" design: the table name, a setup card with
  * the Throughput summary row (shared `TablesDB` or dedicated throughput in its editor, capped at 10,000 RU/s), the
- * free-tier indexing choice behind "Additional table settings", and a Cancel / Review + create footer. Same hook,
- * validation and request as `LegacyCreateTablesTableForm`, which keeps Data Explorer's panel layout.
+ * free-tier indexing choice behind "Additional table settings", and a Cancel / Review + create footer.
  */
 export const CreateTablesTableForm: React.FunctionComponent<CreateTablesTableFormProps> = ({
     controller,

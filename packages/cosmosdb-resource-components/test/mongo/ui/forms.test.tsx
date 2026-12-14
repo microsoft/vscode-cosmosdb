@@ -11,11 +11,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     CreateCollectionForm,
     CreateMongoDatabaseForm,
-    LegacyCreateCollectionForm,
-    LegacyCreateMongoDatabaseForm,
-    LegacyDeleteCollectionForm,
-    LegacyDeleteMongoDatabaseForm,
-    ResourceCreatorStylesProvider,
+    DeleteCollectionForm,
+    DeleteMongoDatabaseForm,
     useCreateCollection,
     useCreateMongoDatabase,
     useDeleteCollection,
@@ -91,20 +88,6 @@ const Provider: React.FunctionComponent<{ children: React.ReactNode }> = ({ chil
     <FluentProvider theme={webLightTheme}>{children}</FluentProvider>
 );
 
-const CollectionHost: React.FunctionComponent<{
-    host: HostContext;
-    databaseId?: string;
-    onCreated?(event: CreatedEvent): void;
-    onAdvancedExpand?(): void;
-}> = ({ host, databaseId, onCreated, onAdvancedExpand }) => (
-    <Provider>
-        <LegacyCreateCollectionForm
-            controller={useCreateCollection(host, { initialDatabaseId: databaseId, onCreated })}
-            onAdvancedExpand={onAdvancedExpand}
-        />
-    </Provider>
-);
-
 const DefaultCollectionHost: React.FunctionComponent<{
     host: HostContext;
     databaseId?: string;
@@ -156,167 +139,6 @@ const emulateFocusFixup = (): (() => void) => {
 
 /** Playwright's default name matching: case-insensitive substring. */
 const named = (name: string): RegExp => new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-
-describe('LegacyCreateCollectionForm', () => {
-    it("fills Data Explorer's E2E selectors and creates through the proxy", async () => {
-        const proxyRequests: MongoProxyCreateCollectionRequest[] = [];
-        const onCreated = vi.fn();
-        const { container } = render(
-            <CollectionHost host={makeHost(dataPlane(), proxyRequests)} onCreated={onCreated} />,
-        );
-        fireEvent.change(await screen.findByPlaceholderText('Type a new database id'), { target: { value: 'db1' } });
-        fireEvent.change(screen.getByRole('textbox', { name: 'Collection id, Example Collection1' }), {
-            target: { value: 'c1' },
-        });
-        const shardKey = screen.getByRole('textbox', { name: 'Shard key' });
-        expect(shardKey.id).toBe('addCollection-partitionKeyValue');
-        expect(shardKey.getAttribute('placeholder')).toBe('e.g., categoryId');
-        fireEvent.change(shardKey, { target: { value: 'pk' } });
-        fireEvent.change(container.querySelector('[data-test="autoscaleRUInput"]')!, { target: { value: '1000' } });
-        expect(screen.getByText('Database name')).toBeTruthy();
-        fireEvent.click(okButton());
-        await waitFor(() => expect(onCreated).toHaveBeenCalled());
-        expect(proxyRequests[0]).toEqual({
-            databaseID: 'db1',
-            collectionID: 'c1',
-            partitionKey: 'pk',
-            isAutoscale: true,
-            hasSharedThroughput: false,
-            offerThroughput: 1000,
-            createDatabase: true,
-            isSharded: true,
-            signal: expect.any(AbortSignal),
-        });
-    });
-
-    it("shows the Sharding radio with Data Explorer's ids and hides the shard key when Unsharded", async () => {
-        const proxyRequests: MongoProxyCreateCollectionRequest[] = [];
-        const { container } = render(<CollectionHost host={makeHost(dataPlane(), proxyRequests)} />);
-        await screen.findByPlaceholderText('Type a new database id');
-        expect(container.querySelector('#shardedOption')).toHaveProperty('checked', true);
-        fireEvent.click(screen.getByRole('radio', { name: 'Unsharded' }));
-        expect(screen.queryByRole('textbox', { name: 'Shard key' })).toBeNull();
-        fireEvent.change(screen.getByPlaceholderText('Type a new database id'), { target: { value: 'db1' } });
-        fireEvent.change(screen.getByRole('textbox', { name: named('Collection id') }), { target: { value: 'c1' } });
-        fireEvent.change(container.querySelector('[data-test="autoscaleRUInput"]')!, { target: { value: '20000' } });
-        // Under the input as soon as the value is typed, like Data Explorer's ThroughputInput.
-        expect(screen.getByText('Unsharded collections support up to 10,000 RUs')).toBeTruthy();
-        fireEvent.click(okButton());
-        await waitFor(() =>
-            expect(screen.getAllByText('Unsharded collections support up to 10,000 RUs')).toHaveLength(2),
-        );
-        expect(proxyRequests).toEqual([]);
-    });
-
-    it('blocks an empty or whitespace-only shard key (M16)', async () => {
-        const proxyRequests: MongoProxyCreateCollectionRequest[] = [];
-        render(<CollectionHost host={makeHost(dataPlane(), proxyRequests)} />);
-        fireEvent.change(await screen.findByPlaceholderText('Type a new database id'), { target: { value: 'db1' } });
-        fireEvent.change(screen.getByRole('textbox', { name: named('Collection id') }), { target: { value: 'c1' } });
-        fireEvent.change(screen.getByRole('textbox', { name: 'Shard key' }), { target: { value: '   ' } });
-        fireEvent.click(okButton());
-        expect(await screen.findByText('Shard key is required')).toBeTruthy();
-        expect(proxyRequests).toEqual([]);
-    });
-
-    it('3.2 accounts: no Sharding radio and an empty Advanced section (K7, K12)', async () => {
-        const onAdvancedExpand = vi.fn();
-        const host = makeHost(dataPlane(), [], account({ capabilities: [] }));
-        render(<CollectionHost host={host} onAdvancedExpand={onAdvancedExpand} />);
-        await screen.findByPlaceholderText('Type a new database id');
-        expect(screen.queryByRole('radio', { name: 'Unsharded' })).toBeNull();
-        expect(screen.getByRole('textbox', { name: 'Shard key' })).toBeTruthy();
-        fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
-        expect(onAdvancedExpand).toHaveBeenCalledTimes(1);
-        expect(screen.queryByRole('checkbox', { name: named('Wildcard') })).toBeNull();
-    });
-
-    it('shows the wildcard checkbox, checked, in the Advanced section (EnableMongo)', async () => {
-        render(<CollectionHost host={makeHost(dataPlane())} />);
-        await screen.findByPlaceholderText('Type a new database id');
-        fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
-        expect(await screen.findByRole('checkbox', { name: 'Create a Wildcard Index on all fields' })).toHaveProperty(
-            'checked',
-            true,
-        );
-    });
-
-    it('preselects the database from the menu and offers dedicated throughput in a shared database', async () => {
-        const proxyRequests: MongoProxyCreateCollectionRequest[] = [];
-        const host = makeHost(dataPlane({ shared: [] }, ['shared']), proxyRequests, account({ enableFreeTier: true }));
-        const { container } = render(<CollectionHost host={host} databaseId="shared" />);
-        expect(await screen.findByRole('radio', { name: /Use existing/i })).toHaveProperty('checked', true);
-        expect(screen.getByRole('radiogroup', { name: 'Indexing' })).toBeTruthy();
-        expect(container.querySelector('[data-test="autoscaleRUInput"]')).toBeNull();
-        const dedicated = screen.getByRole('checkbox', { name: /Provision dedicated throughput for this collection/i });
-        fireEvent.click(dedicated);
-        expect(container.querySelector('[data-test="autoscaleRUInput"]')).not.toBeNull();
-    });
-
-    it('ARM: after the database is created but the collection fails, switches to Use existing for the retry (I8)', async () => {
-        const fake = createFakeHttpClient({
-            'GET /mongodbDatabases?': [{ status: 200, body: { value: [] } }],
-            'GET /mongodbDatabases/db1?': [{ status: 404, body: { code: 'NotFound' } }],
-            'PUT /mongodbDatabases/db1?': [{ status: 200, body: {} }],
-            'GET /mongodbDatabases/db1/collections/c1?': [{ status: 404, body: { code: 'NotFound' } }],
-            'PUT /mongodbDatabases/db1/collections/c1?': [
-                { status: 400, body: { error: { code: 'BadRequest', message: 'Shard key is invalid' } } },
-                { status: 200, body: {} },
-            ],
-        });
-        const host: HostContext = {
-            account: armAccount,
-            accountSnapshot: account(),
-            authType: 'AAD',
-            transport: { mode: 'auto', httpClient: fake.client, lro: { initialDelayMs: 1 } },
-            credentials: { getArmAuthorizationHeader: async () => 'Bearer arm' },
-        };
-        const onCreated = vi.fn();
-        const { container } = render(<CollectionHost host={host} onCreated={onCreated} />);
-        fireEvent.change(await screen.findByPlaceholderText('Type a new database id'), { target: { value: 'db1' } });
-        fireEvent.change(screen.getByRole('textbox', { name: named('Collection id') }), { target: { value: 'c1' } });
-        fireEvent.change(screen.getByRole('textbox', { name: 'Shard key' }), { target: { value: 'pk' } });
-        fireEvent.click(okButton());
-        expect(
-            await screen.findByText(
-                /^Database db1 was created, but creating collection c1 failed: .*Shard key is invalid/,
-            ),
-        ).toBeTruthy();
-        expect(screen.getByRole('radio', { name: /Use existing/i })).toHaveProperty('checked', true);
-        // db1 has no offer, so it is not a shared database: the collection keeps its own throughput.
-        expect(container.querySelector('[data-test="autoscaleRUInput"]')).not.toBeNull();
-
-        const before = fake.requests.length;
-        fireEvent.click(okButton());
-        await waitFor(() => expect(onCreated).toHaveBeenCalled());
-        const retry = fake.requests.slice(before);
-        expect(retry.map((request) => request.method)).toEqual(['GET', 'PUT']);
-        expect(retry[1].url).toContain('/mongodbDatabases/db1/collections/c1?');
-        expect(JSON.parse(retry[1].body!).properties.options).toEqual({ autoscaleSettings: { maxThroughput: 4000 } });
-    });
-
-    it('applies the legacyCreateCollectionForm and shardKeyField provider entries', async () => {
-        const host = makeHost(dataPlane());
-        const StyledHost = () => <LegacyCreateCollectionForm controller={useCreateCollection(host)} />;
-        const { container } = render(
-            <Provider>
-                <ResourceCreatorStylesProvider
-                    styles={{
-                        legacyCreateCollectionForm: {
-                            root: 'host-root',
-                            fields: { shardKey: { input: 'host-shard' } },
-                        },
-                    }}
-                >
-                    <StyledHost />
-                </ResourceCreatorStylesProvider>
-            </Provider>,
-        );
-        await screen.findByRole('textbox', { name: 'Shard key' });
-        expect(container.querySelector('form')?.className).toContain('host-root');
-        expect(container.querySelector('.host-shard')).not.toBeNull();
-    });
-});
 
 describe('CreateCollectionForm (Recommended setup design)', () => {
     it('puts Unsharded / Sharded and the key in the Shard key row, with the VS Code footer, and sends the key as typed', async () => {
@@ -669,27 +491,6 @@ describe('CreateMongoDatabaseForm shared throughput', () => {
     });
 });
 
-describe('LegacyCreateMongoDatabaseForm', () => {
-    it("is id only with Data Explorer's label and submits the id as typed (K13)", async () => {
-        const transport = dataPlane();
-        const onCreated = vi.fn();
-        const host = makeHost(transport);
-        const DatabaseHost = () => (
-            <Provider>
-                <LegacyCreateMongoDatabaseForm controller={useCreateMongoDatabase(host, { onCreated })} />
-            </Provider>
-        );
-        render(<DatabaseHost />);
-        const input = await screen.findByPlaceholderText('Type a new database id');
-        expect(screen.getByText('Database id')).toBeTruthy();
-        expect(screen.queryByRole('checkbox', { name: /throughput/i })).toBeNull();
-        fireEvent.change(input, { target: { value: ' db1' } });
-        fireEvent.click(okButton());
-        await waitFor(() => expect(onCreated).toHaveBeenCalled());
-        expect(transport.createDatabase).toHaveBeenCalledWith({ id: ' db1' }, expect.anything());
-    });
-});
-
 describe('Delete forms', () => {
     it("Delete Collection: Data Explorer's confirmation textbox, then deletes", async () => {
         const transport = dataPlane({ db1: ['c1', 'c2'] });
@@ -697,7 +498,7 @@ describe('Delete forms', () => {
         const host = makeHost(transport);
         const DeleteHost = () => (
             <Provider>
-                <LegacyDeleteCollectionForm
+                <DeleteCollectionForm
                     controller={useDeleteCollection(host, { databaseId: 'db1', collectionId: 'c1', onDeleted })}
                 />
             </Provider>
@@ -705,7 +506,7 @@ describe('Delete forms', () => {
         const { container } = render(<DeleteHost />);
         const confirm = within(container).getByRole('textbox', { name: named('Confirm by typing the collection id') });
         expect(confirm.id).toBe('confirmCollectionId');
-        expect(screen.getByText('Collection Id:')).toBeTruthy();
+        expect(screen.getByText('Collection Id')).toBeTruthy();
         fireEvent.change(confirm, { target: { value: ' c1 ' } });
         fireEvent.click(okButton());
         await waitFor(() => expect(onDeleted).toHaveBeenCalled());
@@ -718,9 +519,7 @@ describe('Delete forms', () => {
         const host = makeHost(transport);
         const DeleteHost = () => (
             <Provider>
-                <LegacyDeleteMongoDatabaseForm
-                    controller={useDeleteMongoDatabase(host, { databaseId: 'db1', onDeleted })}
-                />
+                <DeleteMongoDatabaseForm controller={useDeleteMongoDatabase(host, { databaseId: 'db1', onDeleted })} />
             </Provider>
         );
         const { container } = render(<DeleteHost />);
@@ -740,7 +539,7 @@ describe('Delete forms', () => {
         const host = makeHost(transport);
         const DeleteHost = () => (
             <Provider>
-                <LegacyDeleteCollectionForm
+                <DeleteCollectionForm
                     controller={useDeleteCollection(host, { databaseId: 'db1', collectionId: 'c1' })}
                 />
             </Provider>
@@ -772,7 +571,7 @@ describe('Delete forms', () => {
         const host = makeHost({ ...dataPlane(), credentialKind: 'aad' });
         const DeleteHost = () => (
             <Provider>
-                <LegacyDeleteMongoDatabaseForm controller={useDeleteMongoDatabase(host, { databaseId: 'db1' })} />
+                <DeleteMongoDatabaseForm controller={useDeleteMongoDatabase(host, { databaseId: 'db1' })} />
             </Provider>
         );
         render(<DeleteHost />);

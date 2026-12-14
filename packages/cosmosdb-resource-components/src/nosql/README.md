@@ -14,6 +14,14 @@ There is no root (`.`) entry. `api-extractor/` has a second NoSQL report, `cosmo
 `dist/nosql/ui/index.d.ts`; it tracks only the UI surface for API review and is **not** a separate import path. Every
 symbol in it is also exported from `/nosql`.
 
+**Headless entry.** `@azure/cosmosdb-resource-components/nosql/headless` exports only the React-free layers (core
+types, validation, request builders, ARM client, services, strings and `createDataPlaneTransport`). It never loads React
+or Fluent UI, so Node consumers without the optional UI peers can use it:
+
+```ts
+import { createDataPlaneTransport } from "@azure/cosmosdb-resource-components/nosql/headless";
+```
+
 **Layers** (all re-exported from `src/nosql/index.ts`):
 
 | Layer                      | What it gives you                                                                                                                                        | Needs React |
@@ -28,14 +36,14 @@ Peer dependencies: `react` and `react-dom` (`>=16.14.0 <20`), `@fluentui/react-c
 
 **Supported operations**
 
-| Operation        | Hook                 | Form                  | Legacy (Data Explorer parity) form |
-| ---------------- | -------------------- | --------------------- | ---------------------------------- |
-| New Database     | `useCreateDatabase`  | `CreateDatabaseForm`  | `LegacyCreateDatabaseForm`         |
-| New Container    | `useCreateContainer` | `CreateContainerForm` | `LegacyCreateContainerForm`        |
-| Delete Database  | `useDeleteDatabase`  | `DeleteDatabaseForm`  | `LegacyDeleteDatabaseForm`         |
-| Delete Container | `useDeleteContainer` | `DeleteContainerForm` | `LegacyDeleteContainerForm`        |
+| Operation        | Hook                 | Form                  |
+| ---------------- | -------------------- | --------------------- |
+| New Database     | `useCreateDatabase`  | `CreateDatabaseForm`  |
+| New Container    | `useCreateContainer` | `CreateContainerForm` |
+| Delete Database  | `useDeleteDatabase`  | `DeleteDatabaseForm`  |
+| Delete Container | `useDeleteContainer` | `DeleteContainerForm` |
 
-Forms and legacy forms share one hook, one validation and one request; only the layout differs.
+The form and its hook share one validation and one request for each operation.
 
 **NoSQL specifics**
 
@@ -217,57 +225,6 @@ const controller = useDeleteContainer(host, { databaseId, containerId, onDeleted
 <DeleteContainerForm controller={controller} onCancel={closePane} />;
 ```
 
-### Legacy (Data Explorer parity) forms
-
-These keep Data Explorer's panels: the same fields, order, strings, validation, element ids and `data-test` hooks, and
-an OK / Cancel footer, using the same hooks as the forms above. Element ids kept include `database-id`, `newDatabaseId`,
-`collectionId`, `addCollection-partitionKeyValue`, `autoscaleRUValueField`, `Autoscale-input`, `Manual-input` and
-`confirmDatabaseId`, plus `data-test="Panel/OkButton"`. While a request runs the submit button is disabled and a
-visually hidden `aria-live` region announces "Loading".
-
-#### `LegacyCreateContainerForm`
-
-| Prop               | Type                              | Required | Why it is needed                                                                                        |
-| ------------------ | --------------------------------- | -------- | ------------------------------------------------------------------------------------------------------- |
-| `controller`       | `CreateContainerController`       | Yes      | From `useCreateContainer`.                                                                              |
-| `onCancel`         | `() => void`                      | No       | Shows a Cancel button when supplied.                                                                    |
-| `onAdvancedExpand` | `() => void`                      | No       | Called when the Advanced section opens (Data Explorer traces `ExpandAddCollectionPaneAdvancedSection`). |
-| `styles`           | `LegacyCreateContainerFormStyles` | No       | Chrome slots plus `accordion`, `vectorSection`; `fields.*` per field it renders.                        |
-
-```tsx
-import { LegacyCreateContainerForm, useCreateContainer } from "@azure/cosmosdb-resource-components/nosql";
-
-const controller = useCreateContainer(host, { onCreated: closePane });
-<LegacyCreateContainerForm controller={controller} onCancel={closePane} />;
-```
-
-#### `LegacyCreateDatabaseForm`
-
-| Prop         | Type                             | Required | Why it is needed                                                |
-| ------------ | -------------------------------- | -------- | --------------------------------------------------------------- |
-| `controller` | `CreateDatabaseControllerOf`     | Yes      | From `useCreateDatabase` (id only; no shared throughput field). |
-| `onCancel`   | `() => void`                     | No       | Shows a Cancel button when supplied.                            |
-| `autoFocus`  | `boolean`                        | No       | Focuses the database id input once ready (Data Explorer does).  |
-| `styles`     | `LegacyCreateDatabaseFormStyles` | No       | Chrome slots; `fields.databaseId` goes to the id field.         |
-
-```tsx
-<LegacyCreateDatabaseForm controller={useCreateDatabase(host, { onCreated })} onCancel={closePane} autoFocus />
-```
-
-#### `LegacyDeleteDatabaseForm` and `LegacyDeleteContainerForm`
-
-Read-only id with Copy, type the id to confirm, OK. Props mirror the recommended delete forms.
-
-| Prop         | Type                                                         | Required | Why it is needed                                                           |
-| ------------ | ------------------------------------------------------------ | -------- | -------------------------------------------------------------------------- |
-| `controller` | `DeleteDatabaseControllerOf` / `DeleteContainerControllerOf` | Yes      | From `useDeleteDatabase` / `useDeleteContainer`.                           |
-| `onCancel`   | `() => void`                                                 | No       | Shows a Cancel button when supplied.                                       |
-| `styles`     | `LegacyDeleteFormStyles`                                     | No       | Chrome slots; `fields.*` (pickers, `copyableId`, `confirmId`, `feedback`). |
-
-```tsx
-<LegacyDeleteDatabaseForm controller={useDeleteDatabase(host, { databaseId, onDeleted })} onCancel={closePane} />
-```
-
 ### Quickstart tour
 
 There is no public `QuickstartTour` component in `/nosql`. The tour is part of `CreateContainerForm`: it renders when
@@ -341,29 +298,18 @@ const [recommendation, setRecommendation] = React.useState<PartitionKeyRecommend
 ### Fields for custom forms
 
 Every field is a controlled component (values in, callbacks out) and can be placed inside `FormFrame`. The reference
-compositions are `src/nosql/ui/forms/CreateContainerForm.tsx` and `src/nosql/ui/legacy/CreateContainerForm.tsx`.
-Fields that take `t` accept `controller.t`. Every field also takes `styles`.
+composition is `src/nosql/ui/forms/CreateContainerForm.tsx`. Fields that take `t` accept `controller.t`. Every field also takes `styles`.
 
-| Form          | Fields                                                                                                                                                                                                                                                                            |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| New Database  | `NameField` (legacy: `LegacyDatabaseIdField`)                                                                                                                                                                                                                                     |
-| New Container | `DatabaseField`, `NameField`, `ThroughputSetupRow`, `PartitionKeySetupRow`, `UniqueKeysField`, `CheckboxField`, `IndexingField`, `VectorPolicyField`, `FullTextPolicyField` (with `StopwordSettings`), `LegacySdkField`, `PartitionKeyAdvisorPane`                                |
-| Legacy        | `LegacyDatabaseSelectField`, `LegacyContainerIdField`, `IndexingField`, `LegacyPartitionKeyField`, `LegacyDedicatedThroughputField`, `LegacyThroughputField`, `LegacyUniqueKeysField`, `LegacyAnalyticalStoreField`, `VectorPolicyField`, `FullTextPolicyField`, `LegacySdkField` |
-| Delete        | `ResourcePickerField`, `SetupRow`, `NameField`, `DeleteFeedbackField` (legacy: `LegacyCopyableIdField`, `LegacyConfirmIdField`)                                                                                                                                                   |
+| Form          | Fields                                                                                                                                                                                                                                             |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| New Database  | `NameField`                                                                                                                                                                                                                                        |
+| New Container | `DatabaseField`, `NameField`, `ThroughputSetupRow`, `PartitionKeySetupRow`, `UniqueKeysField`, `CheckboxField`, `IndexingField`, `VectorPolicyField`, `FullTextPolicyField` (with `StopwordSettings`), `LegacySdkField`, `PartitionKeyAdvisorPane` |
+| Delete        | `ResourcePickerField`, `SetupRow`, `NameField`, `DeleteFeedbackField`                                                                                                                                                                              |
 
-The old unprefixed names (`ThroughputField`, `DatabaseSelectField`, `ContainerIdField`, `DatabaseIdField`,
-`DedicatedThroughputField`, `AnalyticalStoreField`, `ConfirmIdField`, `CopyableIdField`, `PartitionKeyField`) remain
-exported as deprecated aliases of the `Legacy*` components.
-
-Composition sample (legacy fields inside `FormFrame`):
+Composition sample (fields inside `FormFrame`):
 
 ```tsx
-import {
-  FormFrame,
-  LegacyContainerIdField,
-  LegacyPartitionKeyField,
-  useCreateContainer,
-} from "@azure/cosmosdb-resource-components/nosql";
+import { FormFrame, NameField, useCreateContainer } from "@azure/cosmosdb-resource-components/nosql";
 
 const controller = useCreateContainer(host, { onCreated });
 const { state, dispatch, t } = controller;
@@ -376,21 +322,11 @@ const { state, dispatch, t } = controller;
 >
   {state && (
     <>
-      <LegacyContainerIdField
-        t={t}
+      <NameField
+        id="collectionId"
+        label="Container id"
         value={state.containerId}
         onChange={(value) => dispatch({ type: "setContainerId", value })}
-      />
-      <LegacyPartitionKeyField
-        t={t}
-        paths={state.partitionKeyPaths}
-        errorMessages={[]}
-        showDefaultSubtext={false}
-        allowSubPartitionKeys={!state.useHashV1}
-        canAddPath={!!controller.view?.canAddPartitionKeyPath}
-        onPathChange={(index, value) => dispatch({ type: "setPartitionKeyPath", index, value })}
-        onAddPath={() => dispatch({ type: "addPartitionKeyPath" })}
-        onRemovePath={(index) => dispatch({ type: "removePartitionKeyPath", index })}
       />
     </>
   )}
@@ -491,8 +427,6 @@ included).
 | `keys`                                   | `string[]`                   | Yes      | Unique key path rows.                                          |
 | `onKeyChange`, `onAddKey`, `onRemoveKey` | callbacks (`index`, `value`) | Yes      | Edit rows (`setUniqueKey`, `addUniqueKey`, `removeUniqueKey`). |
 
-`LegacyUniqueKeysField` has the same props.
-
 #### `IndexingField`, `CheckboxField`, `LegacySdkField`
 
 | Component        | Props                                                                                                                           |
@@ -523,24 +457,10 @@ included).
 
 #### Delete fields
 
-| Component               | Required props                                                                                                 | Optional props                                                                                |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `ResourcePickerField`   | `id`, `label`, `placeholder`, `emptyText`, `loadingText`, `picker` (`PickerState`), `disabled`, `onSelect(id)` | `value`                                                                                       |
-| `DeleteFeedbackField`   | `id`, `title`, `reason`, `value`, `onChange(value)`                                                            | `aside`, `maxLength` (default `DELETE_FEEDBACK_MAX_LENGTH`), `characterCount`, `limitReached` |
-| `LegacyConfirmIdField`  | `id`, `label`, `value`, `autoFocus`, `onChange(value)`                                                         | `dataTest`                                                                                    |
-| `LegacyCopyableIdField` | `t`, `id`, `label`, `value`                                                                                    |                                                                                               |
-
-#### Legacy container fields
-
-| Component                        | Props                                                                                                                                                                                                                                                                                                      |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LegacyDatabaseIdField`          | `t`, `value`, `onChange`; optional `errorMessage`, `warningMessage`, `autoFocus`.                                                                                                                                                                                                                          |
-| `LegacyDatabaseSelectField`      | `t`, `mode`, `newDatabaseId`, `selectedDatabaseId`, `databases`, `onModeChange`, `onNewDatabaseIdChange`, `onSelectDatabase`; optional `errorMessage`, `warningMessage`, `autoFocus`.                                                                                                                      |
-| `LegacyContainerIdField`         | `t`, `value`, `onChange`; optional `errorMessage`.                                                                                                                                                                                                                                                         |
-| `LegacyPartitionKeyField`        | `t`, `paths`, `errorMessages` (per path), `showDefaultSubtext`, `allowSubPartitionKeys` (`false` hides "Add hierarchical partition key"), `canAddPath`, `onPathChange`, `onAddPath`, `onRemovePath`.                                                                                                       |
-| `LegacyDedicatedThroughputField` | `t`, `checked`, `onChange(checked)`.                                                                                                                                                                                                                                                                       |
-| `LegacyThroughputField`          | `t`, `resourceLabel`, `mode`, `value`, `isSharded` (NoSQL is always sharded), `requiresCostAcknowledgement`, `isCostAcknowledged`, `showFreeTierExceedThroughputTooltip`, `onModeChange`, `onValueChange`, `onCostAcknowledgedChange`; optional `costEstimate`, `costAcknowledgementText`, `errorMessage`. |
-| `LegacyAnalyticalStoreField`     | `t`, `enabled`, `onChange(enabled)`.                                                                                                                                                                                                                                                                       |
+| Component             | Required props                                                                                                 | Optional props                                                                                |
+| --------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `ResourcePickerField` | `id`, `label`, `placeholder`, `emptyText`, `loadingText`, `picker` (`PickerState`), `disabled`, `onSelect(id)` | `value`                                                                                       |
+| `DeleteFeedbackField` | `id`, `title`, `reason`, `value`, `onChange(value)`                                                            | `aside`, `maxLength` (default `DELETE_FEEDBACK_MAX_LENGTH`), `characterCount`, `limitReached` |
 
 ### Layout primitives
 
@@ -680,20 +600,20 @@ For custom UIs that want the same banner text the forms use:
 `HostContext` (`HostContextBase` plus `strings`) is the only thing the package needs from its host. See
 [../../docs/hosts.md](../../docs/hosts.md) for the contract shared with the other API entries.
 
-| Field                 | Type                                             | Purpose                                                                                                                                                                                                         |
-| --------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `account`             | `{ subscriptionId, resourceGroup, accountName }` | Required for every ARM call (account GET, lists, throughput reads, creates, deletes).                                                                                                                           |
-| `accountSnapshot`     | `AccountSnapshot` (`apiKind: "SQL"`)             | For hosts that already hold the account; skips the ARM account GET. Describes capabilities, capacity mode, free tier, throughput limit, location counts, analytical storage, `disableLocalAuth`, workload type. |
-| `readAccountSnapshot` | `() => Promise<AccountSnapshot>`                 | Used when there is no `accountSnapshot` and no ARM access (e.g. Data Explorer account-key sessions). Called at most once per service until it succeeds; ignored if `accountSnapshot` is set.                    |
-| `arm`                 | `{ endpoint?, apiVersion? }`                     | ARM endpoint (default `https://management.azure.com`) and API version (default `DEFAULT_ARM_API_VERSION`).                                                                                                      |
-| `environment`         | `{ portalEnv?, isEmulator? }`                    | `portalEnv` selects pricing (`"mooncake"` = RMB); `isEmulator` hides the analytical store.                                                                                                                      |
-| `featureFlags`        | partial flags                                    | `partitionKeyDefault`, `partitionKeyDefault2` (default partition key), `ttl90Days`, `enableSDKoperations` (used by `auto` routing); `enableFixedCollectionWithSharedThroughput` is not used by NoSQL.           |
-| `authType`            | `HostAuthType`                                   | `"AAD" \| "MasterKey" \| "ConnectionString" \| "ResourceToken" \| "EncryptedToken"`; only used by `transport.mode: "auto"`.                                                                                     |
-| `transport`           | `TransportOptions` (required)                    | `mode: "arm" \| "dataPlane" \| "auto"`, optional `httpClient` (custom ARM client), `dataPlane`, `armTimeoutMs` (default 5000), `lro` (`initialDelayMs` 1000, `maxDelayMs` 10000, `timeoutMs` 600000).           |
-| `credentials`         | `{ getArmAuthorizationHeader?() }`               | Returns the full `Authorization` header value; called for every ARM request including LRO polls and never cached. Optional when `transport.httpClient` authorizes requests itself.                              |
-| `telemetry`           | `{ track(event) }`                               | Optional. Events: `ReadAccount`, `ReadDatabases`, `ReadContainers`, `ReadOffers`, `CreateDatabase`, `CreateContainer`, `DeleteDatabase`, `DeleteContainer`; never contains names, keys or tokens.               |
-| `notifications`       | `{ progress, info, error }`                      | Optional progress/notification sink for long operations.                                                                                                                                                        |
-| `strings`             | `StringOverrides`                                | Optional English overrides, e.g. localized strings.                                                                                                                                                             |
+| Field                 | Type                                             | Purpose                                                                                                                                                                                                                                                                                |
+| --------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `account`             | `{ subscriptionId, resourceGroup, accountName }` | Required for every ARM call (account GET, lists, throughput reads, creates, deletes).                                                                                                                                                                                                  |
+| `accountSnapshot`     | `AccountSnapshot` (`apiKind: "SQL"`)             | For hosts that already hold the account; skips the ARM account GET. Describes capabilities, capacity mode, free tier, throughput limit, location counts, analytical storage, `disableLocalAuth`, workload type.                                                                        |
+| `readAccountSnapshot` | `() => Promise<AccountSnapshot>`                 | Used when there is no `accountSnapshot` and no ARM access (e.g. Data Explorer account-key sessions). Called at most once per service until it succeeds; ignored if `accountSnapshot` is set.                                                                                           |
+| `arm`                 | `{ endpoint?, apiVersion? }`                     | ARM endpoint (default `https://management.azure.com`) and API version (default `DEFAULT_ARM_API_VERSION`).                                                                                                                                                                             |
+| `environment`         | `{ portalEnv?, isEmulator? }`                    | `portalEnv` selects pricing (`"mooncake"` = RMB); `isEmulator` hides the analytical store.                                                                                                                                                                                             |
+| `featureFlags`        | partial flags                                    | `partitionKeyDefault`, `partitionKeyDefault2` (default partition key), `ttl90Days`, `enableSDKoperations` (used by `auto` routing); `enableFixedCollectionWithSharedThroughput` is not used by NoSQL.                                                                                  |
+| `authType`            | `HostAuthType`                                   | `"AAD" \| "MasterKey" \| "ConnectionString" \| "ResourceToken" \| "EncryptedToken"`; only used by `transport.mode: "auto"`.                                                                                                                                                            |
+| `transport`           | `TransportOptions` (required)                    | `mode: "arm" \| "dataPlane" \| "auto"`, optional `httpClient` (custom ARM client), `dataPlane`, `armTimeoutMs` (default 5000), `lro` (`initialDelayMs` 1000, `maxDelayMs` 10000, `timeoutMs` 600000).                                                                                  |
+| `credentials`         | `{ getArmAuthorizationHeader?() }`               | Returns the full `Authorization` header value; called for every ARM request including LRO polls and never cached. Optional when `transport.httpClient` authorizes requests itself.                                                                                                     |
+| `telemetry`           | `{ track(event) }`                               | Optional. Events: `ReadAccount`, `ReadDatabases`, `ReadContainers`, `ReadOffers`, `CreateDatabase`, `CreateContainer`, `DeleteDatabase`, `DeleteContainer`; never contains names, keys or tokens. `error.message` is the error category (`ResourceErrorCode`), never raw service text. |
+| `notifications`       | `{ progress, info, error }`                      | Optional progress/notification sink for long operations.                                                                                                                                                                                                                               |
+| `strings`             | `StringOverrides`                                | Optional English overrides, e.g. localized strings.                                                                                                                                                                                                                                    |
 
 **Which transport is used.** One transport is resolved from `transport.mode` and used for reads and writes alike:
 `"arm"` is ARM, `"dataPlane"` is the data plane, and `"auto"` follows Data Explorer's rule: ARM when
@@ -712,6 +632,7 @@ Rules enforced by the service:
 - Before every ARM `PUT` the service does a `GET`; an existing resource fails with `AlreadyExists`. On the data plane it lists databases for new-database creates.
 - ARM long-running operations poll `Azure-AsyncOperation` then `Location`, honouring `Retry-After`.
 - The `DataPlaneTransport` contract: `listOffers` must resolve `[]` for serverless accounts; `createDatabase` must reject with `code === 409` when the database exists; `deleteDatabase` / `deleteContainer` must reject with `code === 404` when missing.
+- `DataPlaneTransport.createContainer` takes an optional fourth parameter `createDatabase` (default `true`). The service passes `false` when the form uses an existing database, so the transport must not create the parent database.
 
 `createDataPlaneTransport({ client, credentialKind })` builds a `DataPlaneTransport` from a host-owned client
 (`CosmosClientLike`; an `@azure/cosmos` 4.x `CosmosClient` satisfies it). `credentialKind` is `"key" | "resourceToken" |
@@ -746,8 +667,8 @@ validates the browser bundle into `playground-dist`.
 | File (under `playground\`)          | Role                                                                                                                                                                          |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `main.tsx`                          | Entry: hash-based tab per API.                                                                                                                                                |
-| `App.tsx`                           | NoSQL page: workflow, host, account and card selectors, mock controls, layout options, inspector.                                                                             |
-| `Forms.tsx`                         | `ContainerPreview`, `DatabasePreview`, `DeleteDatabasePreview`, `DeleteContainerPreview`: the real hooks and forms, in Default or Legacy layout.                              |
+| `App.tsx`                           | NoSQL page: workflow, host, account and card selectors, mock controls, theme and panel width options, inspector.                                                              |
+| `Forms.tsx`                         | `ContainerPreview`, `DatabasePreview`, `DeleteDatabasePreview`, `DeleteContainerPreview`: the real hooks and forms.                                                           |
 | `mockHost.ts`                       | `createMockSession`: builds a `HostContext` over a mock ARM `httpClient` and mock `DataPlaneTransport`; records requests, supports latency and read/write 403.                |
 | `fixtures.ts`, `manual-values.json` | Account setups (A1-A12), pre-created databases and container cards (C-01 ... C-55, plus N-01 ... N-20 for the New Container design); `createScenarioState` prefills the form. |
 
@@ -761,9 +682,9 @@ fixture.
 1. Pick **Host** (Portal ARM only, or Data Explorer SDK routing), an **Account** and a **Card**. A card prefills the
    first run; its expectation text describes repeat runs. **Reset scenario** restores seeded resources and form state.
 2. Choose **Workflow**: Create container, Create database, Delete container or Delete database.
-3. Choose **Form layout**: Default (recommended setup forms) or Legacy (`Legacy*` forms), plus theme (light, dark, high
+3. Choose the theme (light, dark, high
    contrast) and host panel width (360, 470, 640 px or fill).
-4. In Default layout for Create container, set Copilot (built-in, host callback or off), advisor provider (rule-based,
+4. For Create container, set Copilot (built-in, host callback or off), advisor provider (rule-based,
    slow mock, failing mock), advisor layout (inline or overlay), widening for Copilot, the VS Code link and the hidden
    throughput extras. Host callbacks (`onCancel`, `onAdvancedExpand`, `onOpenCopilot`, `onAdvisorOpenChange`,
    `onAdvisorEvent`) are listed under the form.
@@ -781,18 +702,16 @@ Mock success is not Azure acceptance; authentication, real long-running operatio
 render. To style everything at once wrap forms in `ResourceCreatorStylesProvider`. Precedence, lowest first: package
 defaults, provider component entry (for example `throughputSetupRow`), provider form `fields` entry (for example
 `createContainerForm.fields.throughput`), the `styles` prop. All slot types are exported (`CreateContainerFormStyles`,
-`CreateDatabaseFormStyles`, `DeleteFormStyles`, `LegacyCreateContainerFormStyles`, `FullTextPolicyFieldStyles` with
+`CreateDatabaseFormStyles`, `DeleteFormStyles`, `FullTextPolicyFieldStyles` with
 nested `stopwordSettings`, `ResourceCreatorStyles`, ...); see [../../docs/styling.md](../../docs/styling.md) and
 `src/shared/ui/styles/types.ts`.
 
 NoSQL provider keys in `ResourceCreatorStyles`: `createContainerForm`, `createDatabaseForm`, `deleteContainerForm`,
-`deleteDatabaseForm`, `legacyCreateContainerForm`, `legacyCreateDatabaseForm`, `legacyDeleteContainerForm`,
-`legacyDeleteDatabaseForm`, `partitionKeySetupRow`, `partitionKeyAdvisorPane`, `throughputSetupRow`, `vectorPolicyField`,
-`fullTextPolicyField`, `stopwordSettings`, `uniqueKeysField`, `legacyUniqueKeysField`, `legacyPartitionKeyField`,
+`deleteDatabaseForm`, `partitionKeySetupRow`, `partitionKeyAdvisorPane`, `throughputSetupRow`, `vectorPolicyField`,
+`fullTextPolicyField`, `stopwordSettings`, `uniqueKeysField`,
 `legacySdkField`, `indexingField`, `checkboxField`, `databaseField`, `nameField`, `resourcePickerField`,
 `deleteFeedbackField`, `setupCard`, `setupRow`, `formSection`, `collapsibleSection`, `validationCallout`,
-`assistButton`, `helpFooter`, and the legacy fields (`databaseSelectField`, `databaseIdField`, `containerIdField`,
-`throughputField`, `dedicatedThroughputField`, `analyticalStoreField`, `confirmIdField`, `copyableIdField`).
+`assistButton`, `helpFooter`.
 
 ```tsx
 import { makeStyles } from "@fluentui/react-components";
@@ -818,7 +737,7 @@ const host: HostContext = { /* ... */ strings: { "setup.reviewAndCreate": "Creat
 
 **E2E selectors.** Forms provide stable `data-testid` hooks; the full convention is in
 [../../docs/e2e-selectors.md](../../docs/e2e-selectors.md). Scope locators to the form root (kebab-case provider key:
-`create-container-form`, `legacy-create-container-form`, `create-database-form`, `delete-database-form`, ...). Footer
+`create-container-form`, `create-database-form`, `delete-database-form`, ...). Footer
 actions are `form-submit` and `form-cancel`. Field ids are kebab-cased (`collectionId` is `collection-id`,
 `newDatabaseId` is `new-database-id`, `confirmDatabaseId` is `confirm-database-id`). Hosts composing primitives can set
 `testId` on `FormFrame`, `FormSection`, `SetupRow` and `ValidationCallout`.

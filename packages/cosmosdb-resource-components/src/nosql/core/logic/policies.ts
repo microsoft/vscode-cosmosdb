@@ -22,8 +22,8 @@ export const parseUniqueKeys = (uniqueKeys: string[]): UniqueKeyPolicy | undefin
         }
         const paths = uniqueKey
             .split(',')
-            .filter((path) => path.length > 0)
-            .map((path) => path.trim());
+            .map((path) => path.trim())
+            .filter((path) => path.length > 0);
         if (paths.length > 0) {
             policy.uniqueKeys.push({ paths });
         }

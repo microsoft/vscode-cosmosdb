@@ -5,15 +5,11 @@
 
 import * as React from 'react';
 import {
-    LegacyCreateContainerForm,
     CreateDatabaseForm,
     createRuleBasedPartitionKeyAdvisor,
     DeleteContainerForm,
     DeleteDatabaseForm,
     CreateContainerForm,
-    LegacyCreateDatabaseForm,
-    LegacyDeleteContainerForm,
-    LegacyDeleteDatabaseForm,
     useCreateContainer,
     useCreateDatabase,
     useDeleteContainer,
@@ -24,7 +20,7 @@ import {
 import { createScenarioState, getDatabaseId, type PreviewHost, type Scenario } from './fixtures.js';
 import { defaultFormLayoutOptions, PreviewFrame, type FormLayoutOptions } from './shared/preview.js';
 
-/** Playground-only switches for the New Container form (default "Recommended setup" design or legacy). */
+/** Playground-only switches for the New Container form. */
 export interface ContainerPreviewOptions extends FormLayoutOptions {
     /** Simulates a host that widens its panel by 440px while the Copilot pane is open (inline layout). */
     widenForAdvisor: boolean;
@@ -36,7 +32,6 @@ export interface ContainerPreviewOptions extends FormLayoutOptions {
 }
 
 export const defaultContainerPreviewOptions: ContainerPreviewOptions = {
-    layout: 'default',
     theme: 'light',
     paneWidth: 'fill',
     widenForAdvisor: true,
@@ -120,48 +115,42 @@ export const ContainerPreview = ({
                 Reload form data
             </button>
             <PreviewFrame options={options} extraWidth={widen ? 440 : 0}>
-                {options.layout === 'default' ? (
-                    <CreateContainerForm
-                        controller={controller}
-                        onCancel={() => log('onCancel()')}
-                        onAdvancedExpand={() => log('onAdvancedExpand()')}
-                        assist={{
-                            copilot: options.copilot === 'off' ? false : options.copilot,
-                            advisorProvider: provider,
-                            advisorLayout: options.advisorLayout,
-                            vsCodeAdvisorHref: options.vsCode ? undefined : false,
-                            onOpenCopilot: (request) => log(`onOpenCopilot(${JSON.stringify(request)})`),
-                        }}
-                        throughputOptions={{
-                            showCostDisclaimer: options.throughputExtras,
-                            showCapacityCalculatorLink: options.throughputExtras,
-                        }}
-                        onAdvisorOpenChange={(open) => {
-                            setAdvisorOpen(open);
-                            log(`onAdvisorOpenChange(${open})`);
-                        }}
-                        onAdvisorEvent={(event) => log(`onAdvisorEvent(${JSON.stringify(event)})`)}
-                    />
-                ) : (
-                    <LegacyCreateContainerForm controller={controller} />
-                )}
+                <CreateContainerForm
+                    controller={controller}
+                    onCancel={() => log('onCancel()')}
+                    onAdvancedExpand={() => log('onAdvancedExpand()')}
+                    assist={{
+                        copilot: options.copilot === 'off' ? false : options.copilot,
+                        advisorProvider: provider,
+                        advisorLayout: options.advisorLayout,
+                        vsCodeAdvisorHref: options.vsCode ? undefined : false,
+                        onOpenCopilot: (request) => log(`onOpenCopilot(${JSON.stringify(request)})`),
+                    }}
+                    throughputOptions={{
+                        showCostDisclaimer: options.throughputExtras,
+                        showCapacityCalculatorLink: options.throughputExtras,
+                    }}
+                    onAdvisorOpenChange={(open) => {
+                        setAdvisorOpen(open);
+                        log(`onAdvisorOpenChange(${open})`);
+                    }}
+                    onAdvisorEvent={(event) => log(`onAdvisorEvent(${JSON.stringify(event)})`)}
+                />
             </PreviewFrame>
-            {options.layout === 'default' && (
-                <details>
-                    <summary>Host callbacks ({hostEvents.length})</summary>
-                    {hostEvents.length === 0 ? (
-                        <p>No host callbacks yet.</p>
-                    ) : (
-                        <ol>
-                            {hostEvents.map((entry, index) => (
-                                <li key={index}>
-                                    <code>{entry}</code>
-                                </li>
-                            ))}
-                        </ol>
-                    )}
-                </details>
-            )}
+            <details>
+                <summary>Host callbacks ({hostEvents.length})</summary>
+                {hostEvents.length === 0 ? (
+                    <p>No host callbacks yet.</p>
+                ) : (
+                    <ol>
+                        {hostEvents.map((entry, index) => (
+                            <li key={index}>
+                                <code>{entry}</code>
+                            </li>
+                        ))}
+                    </ol>
+                )}
+            </details>
         </>
     );
 };
@@ -173,7 +162,7 @@ export const DatabasePreview = ({
     options = defaultFormLayoutOptions,
 }: FormProps & { scenario: Scenario; options?: FormLayoutOptions }): React.ReactElement => {
     const controller = useCreateDatabase(host, {
-        sharedThroughput: options.layout === 'default',
+        sharedThroughput: true,
         onCreated: (event) => onComplete(`Created mock database ${event.databaseId}.`),
     });
     const { setDatabaseId } = controller;
@@ -186,11 +175,7 @@ export const DatabasePreview = ({
                 Reload form data
             </button>
             <PreviewFrame options={options}>
-                {options.layout === 'default' ? (
-                    <CreateDatabaseForm controller={controller} />
-                ) : (
-                    <LegacyCreateDatabaseForm controller={controller} />
-                )}
+                <CreateDatabaseForm controller={controller} />
             </PreviewFrame>
         </>
     );
@@ -216,11 +201,7 @@ export const DeleteDatabasePreview = ({
     });
     return (
         <PreviewFrame options={options}>
-            {options.layout === 'default' ? (
-                <DeleteDatabaseForm controller={controller} />
-            ) : (
-                <LegacyDeleteDatabaseForm controller={controller} />
-            )}
+            <DeleteDatabaseForm controller={controller} />
         </PreviewFrame>
     );
 };
@@ -245,11 +226,7 @@ export const DeleteContainerPreview = ({
     });
     return (
         <PreviewFrame options={options}>
-            {options.layout === 'default' ? (
-                <DeleteContainerForm controller={controller} />
-            ) : (
-                <LegacyDeleteContainerForm controller={controller} />
-            )}
+            <DeleteContainerForm controller={controller} />
         </PreviewFrame>
     );
 };

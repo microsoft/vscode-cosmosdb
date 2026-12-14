@@ -564,19 +564,13 @@ export const createMockSession = ({ scenario, values, accountId, previewHost, se
         const tableId = cqlName(tableStatement[2]);
         let schemaText = tableStatement[3];
         let offer: MockOffer | undefined;
-        const throughput = schemaText.match(/ WITH cosmosdb_(autoscale_max|provisioned)_throughput=(\d+)$/);
+        const throughput = schemaText.match(/ (?:WITH|AND) cosmosdb_(autoscale_max|provisioned)_throughput=(\d+)$/);
         if (throughput) {
             schemaText = schemaText.slice(0, throughput.index);
             offer =
                 throughput[1] === 'autoscale_max'
                     ? { autoscale: Number(throughput[2]) }
                     : { throughput: Number(throughput[2]) };
-            if (/\bWITH\b/i.test(schemaText)) {
-                throw failure(
-                    400,
-                    "Mock Cassandra: line 1: mismatched input 'WITH' expecting <EOF> (two WITH clauses).",
-                );
-            }
         }
         const parsed = parseCqlTableSchema(schemaText);
         // Static columns and table options are valid CQL; only ARM cannot express them.

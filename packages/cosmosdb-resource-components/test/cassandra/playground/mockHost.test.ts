@@ -145,14 +145,13 @@ describe('Data Explorer mock', () => {
         ]);
     });
 
-    it('accepts a static column but rejects two WITH clauses (AT-20 row h, AT-24)', async () => {
+    it('accepts a static column and throughput joined to an existing WITH clause (AT-20 row h, AT-24)', async () => {
         const rowH = setup('AT-20', 'explorer', 7);
         await rowH.service.createTable((await rowH.load()).input);
         expect(keyspace(rowH.mock, 'dedicated_ks')?.tables.map((table) => table.id)).toContain('bad_h');
         const twoWith = setup('AT-24', 'explorer');
-        await expect(twoWith.service.createTable((await twoWith.load()).input)).rejects.toMatchObject({
-            message: expect.stringContaining('two WITH clauses'),
-        });
+        await twoWith.service.createTable((await twoWith.load()).input);
+        expect(keyspace(twoWith.mock, 'dedicated_ks')?.tables.map((table) => table.id)).toContain('at_desc');
     });
 
     it('keeps the keyspace after the table fails, then retries into it (AT-22)', async () => {

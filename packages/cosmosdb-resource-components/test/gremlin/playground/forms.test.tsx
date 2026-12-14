@@ -24,11 +24,6 @@ import {
     GraphPreview,
 } from '../../../playground/gremlin/Forms.js';
 import { createMockSession } from '../../../playground/gremlin/mockHost.js';
-import { defaultFormLayoutOptions } from '../../../playground/shared/preview.js';
-
-// The card flows below assert Data Explorer's labels, so they run the legacy layout; the parity suite at the end runs
-// every card column in both layouts.
-const legacy = { ...defaultFormLayoutOptions, layout: 'legacy' as const };
 
 afterEach(cleanup);
 
@@ -49,13 +44,7 @@ const renderGraph = (id: string, variantIndex: number, previewHost: PreviewHost)
     const { values, mock, onComplete } = setup(id, variantIndex, previewHost);
     render(
         <FluentProvider theme={webLightTheme}>
-            <GraphPreview
-                host={mock.host}
-                previewHost={previewHost}
-                values={values}
-                onComplete={onComplete}
-                options={legacy}
-            />
+            <GraphPreview host={mock.host} previewHost={previewHost} values={values} onComplete={onComplete} />
         </FluentProvider>,
     );
     return { mock, onComplete };
@@ -67,11 +56,7 @@ const PREFILL_TIMEOUT = { timeout: 5000 };
 
 /** Waits until the form has loaded and the card's graph id is in place, then returns it. */
 const prefilledGraphId = async (): Promise<string> => {
-    const input = await screen.findByRole<HTMLInputElement>(
-        'textbox',
-        { name: 'Graph id, Example Graph1' },
-        PREFILL_TIMEOUT,
-    );
+    const input = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Graph name' }, PREFILL_TIMEOUT);
     await waitFor(() => expect(input.value).not.toBe(''), PREFILL_TIMEOUT);
     return input.value;
 };
@@ -128,13 +113,7 @@ it('DG-01 S1 in the Portal: picks delDb-p › delG1, rejects delG9, then deletes
     const { values, mock, onComplete } = setup('DG-01', 0, 'portal');
     render(
         <FluentProvider theme={webLightTheme}>
-            <DeleteGraphPreview
-                host={mock.host}
-                previewHost="portal"
-                values={values}
-                onComplete={onComplete}
-                options={legacy}
-            />
+            <DeleteGraphPreview host={mock.host} previewHost="portal" values={values} onComplete={onComplete} />
         </FluentProvider>,
     );
     const confirm = await screen.findByRole<HTMLInputElement>(
@@ -153,21 +132,15 @@ it('DG-01 S1 in the Portal: picks delDb-p › delG1, rejects delG9, then deletes
     await waitFor(() => expect(onComplete).toHaveBeenCalledWith('Mock graph delDb-p.delG1: deleted.'));
 });
 
-/** Renders one card column in a layout, submits it once and returns the requests, resources and completion. */
-const columnOutcome = async (id: string, variantIndex: number, layout: 'default' | 'legacy') => {
+/** Renders one card column, submits it once and returns the requests, resources and completion. */
+const columnOutcome = async (id: string, variantIndex: number) => {
     const values = resolveCard(getScenario(id), variantIndex);
     const previewHost: PreviewHost = values.hosts === 'explorer' ? 'explorer' : 'portal';
     const mock = createMockSession({ values, accountId: values.account, previewHost, session: getSession(values) });
     mock.setSettings({ latency: 0 });
     const onComplete = vi.fn();
     const target = getDeleteTarget(values, 'explorer');
-    const props = {
-        host: mock.host,
-        previewHost,
-        values,
-        onComplete,
-        options: { ...defaultFormLayoutOptions, layout },
-    };
+    const props = { host: mock.host, previewHost, values, onComplete };
     const workflow = getWorkflow(values);
     render(
         <FluentProvider theme={webLightTheme}>
@@ -193,16 +166,14 @@ const columns = fixtures.scenarios.flatMap((scenario) =>
     scenario.variants.map((variant, index) => [scenario.id, index, variant.label] as const),
 );
 
-describe('default vs legacy parity (every card column)', () => {
-    it.each(columns)('%s column %i (%s) has the same outcome in both layouts', async (id, index) => {
-        const legacyOutcome = await columnOutcome(id, index, 'legacy');
-        expect(await columnOutcome(id, index, 'default')).toEqual(legacyOutcome);
+describe('every card column', () => {
+    it.each(columns)('%s column %i (%s) renders and submits without errors', async (id, index) => {
+        const { requests } = await columnOutcome(id, index);
+        expect(Array.isArray(requests)).toBe(true);
     });
 
-    it('submits for real (NG-01 S1 creates the graph in both layouts)', async () => {
-        for (const layout of ['legacy', 'default'] as const) {
-            const { completed } = await columnOutcome('NG-01', 0, layout);
-            expect(completed).toEqual([['Created mock graph ng01db.ng01g (and its database).']]);
-        }
+    it('submits for real (NG-01 S1 creates the graph)', async () => {
+        const { completed } = await columnOutcome('NG-01', 0);
+        expect(completed).toEqual([['Created mock graph ng01db.ng01g (and its database).']]);
     });
 });

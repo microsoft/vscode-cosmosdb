@@ -70,4 +70,3 @@ export * from './arm/urls.js';
 export * from './services/resourceCore.js';
 export * from './model/databaseForm.js';
 export * from './model/messages.js';
-export * from './packageInfo.js';

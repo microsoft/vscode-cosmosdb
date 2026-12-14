@@ -125,6 +125,7 @@ describe('useCreateContainer', () => {
                 maxThroughput: 4000,
             }),
             expect.any(AbortSignal),
+            true,
         );
     });
 

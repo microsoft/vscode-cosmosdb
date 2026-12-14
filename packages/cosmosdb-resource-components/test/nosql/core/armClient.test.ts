@@ -5,7 +5,6 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { ArmClient, CreateResourceError, parseRetryAfter } from '../../../src/nosql/core/index.js';
-import { PACKAGE_REQUEST_HEADER, PACKAGE_REQUEST_HEADER_VALUE } from '../../../src/shared/core/packageInfo.js';
 import { createFakeHttpClient, noSleep, type Responder } from '../../shared/fakes.js';
 
 const createClient = (routes: Record<string, Responder[]>, sleep = vi.fn(noSleep)) => {
@@ -28,17 +27,35 @@ describe('ArmClient', () => {
         });
         await expect(client.get('/dbs/a')).resolves.toEqual({ id: 'a' });
         expect(requests[0].url).toBe('https://management.azure.com/dbs/a?api-version=2025-11-01-preview');
-        expect(requests[0].headers.Authorization).toBe('Bearer token');
-        expect(requests[0].headers[PACKAGE_REQUEST_HEADER]).toBe(PACKAGE_REQUEST_HEADER_VALUE);
+        expect(requests[0].headers).toEqual({ Authorization: 'Bearer token', 'Content-Type': 'application/json' });
         expect(getAuthorizationHeader).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not send a write when the signal aborts while the authorization header is pending', async () => {
+        const fake = createFakeHttpClient({ 'PUT /dbs/a': [{ status: 200, body: { id: 'a' } }] });
+        const controller = new AbortController();
+        const client = new ArmClient({
+            apiVersion: '2025-11-01-preview',
+            httpClient: fake.client,
+            getAuthorizationHeader: async () => {
+                controller.abort();
+                return 'Bearer token';
+            },
+            sleep: vi.fn(noSleep),
+        });
+
+        await expect(client.put('/dbs/a', { id: 'a' }, controller.signal)).rejects.toMatchObject({
+            message: 'The operation was aborted.',
+        });
+
+        expect(fake.requests).toHaveLength(0);
     });
 
     it("sends no Authorization header when the host's httpClient authorizes requests itself", async () => {
         const fake = createFakeHttpClient({ 'PUT /dbs/a': [{ status: 200, body: { id: 'a' } }] });
         const client = new ArmClient({ apiVersion: '2025-11-01-preview', httpClient: fake.client });
         await client.put('/dbs/a', { properties: {} });
-        expect(fake.requests[0].headers).not.toHaveProperty('Authorization');
-        expect(fake.requests[0].headers[PACKAGE_REQUEST_HEADER]).toBe(PACKAGE_REQUEST_HEADER_VALUE);
+        expect(fake.requests[0].headers).toEqual({ 'Content-Type': 'application/json' });
     });
 
     it('returns undefined for 404 and maps other failures to typed errors', async () => {

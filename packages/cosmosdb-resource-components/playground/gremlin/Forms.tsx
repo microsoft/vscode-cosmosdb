@@ -11,10 +11,6 @@ import {
     CreateGremlinDatabaseForm,
     DeleteGraphForm,
     DeleteGremlinDatabaseForm,
-    LegacyCreateGraphForm,
-    LegacyCreateGremlinDatabaseForm,
-    LegacyDeleteGraphForm,
-    LegacyDeleteGremlinDatabaseForm,
     useCreateGraph,
     useCreateGremlinDatabase,
     useDeleteGraph,
@@ -31,7 +27,7 @@ interface FormProps {
     previewHost: PreviewHost;
     values: CardValues;
     onComplete(message: string): void;
-    /** Default ("Recommended setup") or legacy forms, theme and host panel width. */
+    /** Theme and host panel width. */
     options?: FormLayoutOptions;
 }
 
@@ -55,11 +51,7 @@ export const DatabasePreview = ({
                 Reload form data
             </button>
             <PreviewFrame options={options}>
-                {options.layout === 'default' ? (
-                    <CreateGremlinDatabaseForm controller={controller} autoFocus={previewHost === 'explorer'} />
-                ) : (
-                    <LegacyCreateGremlinDatabaseForm controller={controller} autoFocus={previewHost === 'explorer'} />
-                )}
+                <CreateGremlinDatabaseForm controller={controller} autoFocus={previewHost === 'explorer'} />
             </PreviewFrame>
         </>
     );
@@ -100,11 +92,7 @@ export const GraphPreview = ({
                 Reload form data
             </button>
             <PreviewFrame options={options}>
-                {options.layout === 'default' ? (
-                    <CreateGraphForm controller={controller} autoFocus={previewHost === 'explorer'} />
-                ) : (
-                    <LegacyCreateGraphForm controller={controller} autoFocus={previewHost === 'explorer'} />
-                )}
+                <CreateGraphForm controller={controller} autoFocus={previewHost === 'explorer'} />
             </PreviewFrame>
         </>
     );
@@ -195,11 +183,7 @@ export const DeleteDatabasePreview = ({
     usePrefillDelete(controller, values, previewHost);
     return (
         <PreviewFrame options={options}>
-            {options.layout === 'default' ? (
-                <DeleteGremlinDatabaseForm controller={controller} />
-            ) : (
-                <LegacyDeleteGremlinDatabaseForm controller={controller} />
-            )}
+            <DeleteGremlinDatabaseForm controller={controller} />
         </PreviewFrame>
     );
 };
@@ -226,11 +210,7 @@ export const DeleteGraphPreview = ({
     usePrefillDelete(controller, values, previewHost);
     return (
         <PreviewFrame options={options}>
-            {options.layout === 'default' ? (
-                <DeleteGraphForm controller={controller} />
-            ) : (
-                <LegacyDeleteGraphForm controller={controller} />
-            )}
+            <DeleteGraphForm controller={controller} />
         </PreviewFrame>
     );
 };

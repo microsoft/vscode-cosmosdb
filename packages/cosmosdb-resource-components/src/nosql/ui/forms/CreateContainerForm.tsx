@@ -141,8 +141,7 @@ const COST_ACK_ERRORS: ReadonlyArray<StringKey | undefined> = [
 /**
  * The New Container form for Azure Cosmos DB for NoSQL ("Recommended setup" design): database and container names, a
  * setup card with the Throughput summary row and the Partition key row (guardrails, hierarchy, Copilot), and optional
- * settings behind a disclosure. Partition keys that the guardrails flag as errors block creation. Same hook,
- * validation and request as {@link LegacyCreateContainerForm}, which keeps Data Explorer's panel layout.
+ * settings behind a disclosure. Partition keys that the guardrails flag as errors block creation.
  */
 export const CreateContainerForm: React.FunctionComponent<CreateContainerFormProps> = ({
     controller,

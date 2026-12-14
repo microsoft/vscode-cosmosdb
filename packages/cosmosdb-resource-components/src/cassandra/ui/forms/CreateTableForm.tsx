@@ -54,7 +54,7 @@ const COST_ACK_ERRORS: ReadonlyArray<StringKey | undefined> = [
  * "Add Table" form for Azure Cosmos DB for Apache Cassandra in the "Recommended setup" design: the keyspace name (with
  * the non-blocking CQL-name warning), a setup card with the Throughput summary row and the Schema row (Data Explorer's
  * `CREATE TABLE {keyspace}.` + table id control and the column definitions, unchanged), and a Cancel / Review + create
- * footer. Same hook, validation and request as `LegacyCreateTableForm`, which keeps Data Explorer's panel layout.
+ * footer.
  */
 export const CreateTableForm: React.FunctionComponent<CreateTableFormProps> = ({
     controller,

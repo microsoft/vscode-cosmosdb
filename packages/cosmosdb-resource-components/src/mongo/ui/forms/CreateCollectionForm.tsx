@@ -77,8 +77,7 @@ const COST_ACK_ERRORS: ReadonlyArray<StringKey | undefined> = [
  * "New Collection" form for Azure Cosmos DB for MongoDB in the "Recommended setup" design: database and collection
  * names, a setup card with the Throughput summary row (capped at 10,000 RU/s when unsharded) and the Shard key row
  * (Unsharded / Sharded, the key as typed, the VS Code help footer), free-tier indexing, analytical store and the
- * wildcard index behind "Additional collection settings", and a Cancel / Review + create footer. Same hook, validation
- * and request as `LegacyCreateCollectionForm`, which keeps Data Explorer's panel layout.
+ * wildcard index behind "Additional collection settings", and a Cancel / Review + create footer.
  */
 export const CreateCollectionForm: React.FunctionComponent<CreateCollectionFormProps> = ({
     controller,

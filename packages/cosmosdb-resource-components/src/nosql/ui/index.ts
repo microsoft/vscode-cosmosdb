@@ -40,39 +40,10 @@ export type {
 } from '../../shared/ui/layout/ValidationCallout.js';
 
 // New Database / New Container fields
-export { LegacyAnalyticalStoreField, AnalyticalStoreField } from '../../shared/ui/legacy/AnalyticalStoreField.js';
-export type {
-    LegacyAnalyticalStoreFieldProps,
-    AnalyticalStoreFieldProps,
-    LegacyAnalyticalStoreFieldStringKey,
-    AnalyticalStoreFieldStringKey,
-} from '../../shared/ui/legacy/AnalyticalStoreField.js';
 export { CheckboxField } from '../../shared/ui/fields/CheckboxField.js';
 export type { CheckboxFieldProps } from '../../shared/ui/fields/CheckboxField.js';
-export { LegacyContainerIdField, ContainerIdField } from '../../shared/ui/legacy/ContainerIdField.js';
-export type {
-    LegacyContainerIdFieldProps,
-    ContainerIdFieldProps,
-    LegacyContainerIdFieldStringKey,
-    ContainerIdFieldStringKey,
-} from '../../shared/ui/legacy/ContainerIdField.js';
 export { DatabaseField } from '../../shared/ui/fields/DatabaseField.js';
 export type { DatabaseFieldProps, DatabaseFieldStringKey } from '../../shared/ui/fields/DatabaseField.js';
-export { LegacyDatabaseIdField, DatabaseIdField } from '../../shared/ui/legacy/DatabaseIdField.js';
-export type { LegacyDatabaseIdFieldProps, DatabaseIdFieldProps } from '../../shared/ui/legacy/DatabaseIdField.js';
-export { LegacyDatabaseSelectField, DatabaseSelectField } from '../../shared/ui/legacy/DatabaseSelectField.js';
-export type {
-    LegacyDatabaseSelectFieldProps,
-    DatabaseSelectFieldProps,
-} from '../../shared/ui/legacy/DatabaseSelectField.js';
-export {
-    LegacyDedicatedThroughputField,
-    DedicatedThroughputField,
-} from '../../shared/ui/legacy/DedicatedThroughputField.js';
-export type {
-    LegacyDedicatedThroughputFieldProps,
-    DedicatedThroughputFieldProps,
-} from '../../shared/ui/legacy/DedicatedThroughputField.js';
 export { FullTextPolicyField } from './fields/FullTextPolicyField.js';
 export type { FullTextPolicyFieldProps } from './fields/FullTextPolicyField.js';
 export { IndexingField } from '../../shared/ui/fields/IndexingField.js';
@@ -95,8 +66,6 @@ export type {
 } from './fields/PartitionKeySetupRow.js';
 export { StopwordSettings } from './fields/StopwordSettings.js';
 export type { StopwordSettingsProps } from './fields/StopwordSettings.js';
-export { LegacyThroughputField, ThroughputField } from '../../shared/ui/legacy/ThroughputField.js';
-export type { LegacyThroughputFieldProps, ThroughputFieldProps } from '../../shared/ui/legacy/ThroughputField.js';
 export { ThroughputSetupRow } from '../../shared/ui/fields/ThroughputSetupRow.js';
 export type {
     SharedThroughputOptions,
@@ -108,23 +77,7 @@ export type { UniqueKeysFieldProps } from './fields/UniqueKeysField.js';
 export { VectorPolicyField } from './fields/VectorPolicyField.js';
 export type { VectorPolicyFieldProps } from './fields/VectorPolicyField.js';
 
-// Legacy forms (strict Data Explorer parity) and their fields
-export { LegacyCreateContainerForm } from './legacy/CreateContainerForm.js';
-export type { LegacyCreateContainerFormProps } from './legacy/CreateContainerForm.js';
-export { LegacyCreateDatabaseForm } from './legacy/CreateDatabaseForm.js';
-export type { LegacyCreateDatabaseFormProps } from './legacy/CreateDatabaseForm.js';
-export { LegacyDeleteContainerForm, LegacyDeleteDatabaseForm } from './legacy/DeleteForm.js';
-export type { LegacyDeleteContainerFormProps, LegacyDeleteDatabaseFormProps } from './legacy/DeleteForm.js';
-export { LegacyPartitionKeyField, PartitionKeyField } from './legacy/PartitionKeyField.js';
-export type { LegacyPartitionKeyFieldProps, PartitionKeyFieldProps } from './legacy/PartitionKeyField.js';
-export { LegacyUniqueKeysField } from './legacy/UniqueKeysField.js';
-export type { LegacyUniqueKeysFieldProps } from './legacy/UniqueKeysField.js';
-
 // Delete Database / Delete Container fields
-export { LegacyConfirmIdField, ConfirmIdField } from '../../shared/ui/legacy/ConfirmIdField.js';
-export type { LegacyConfirmIdFieldProps, ConfirmIdFieldProps } from '../../shared/ui/legacy/ConfirmIdField.js';
-export { LegacyCopyableIdField, CopyableIdField } from '../../shared/ui/legacy/CopyableIdField.js';
-export type { LegacyCopyableIdFieldProps, CopyableIdFieldProps } from '../../shared/ui/legacy/CopyableIdField.js';
 export { DeleteFeedbackField } from '../../shared/ui/fields/DeleteFeedbackField.js';
 export type { DeleteFeedbackFieldProps } from '../../shared/ui/fields/DeleteFeedbackField.js';
 export { ResourcePickerField } from '../../shared/ui/fields/ResourcePickerField.js';

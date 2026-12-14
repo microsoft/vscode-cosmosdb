@@ -12,21 +12,28 @@ import { CreateCollectionForm, useCreateCollection } from "@azure/cosmosdb-resou
 
 ### Layers
 
+The React-free layers (headless core and `createDataPlaneTransport`) are also available from
+`@azure/cosmosdb-resource-components/mongo/headless`, which loads neither React nor Fluent UI:
+
+```ts
+import { createDataPlaneTransport } from "@azure/cosmosdb-resource-components/mongo/headless";
+```
+
 | Layer                | Exports                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Headless core        | Host contract types, collection form model, request builders, `createMongoService`, ARM URL helpers, strings (React-free). See [Headless core](#headless-core). |
 | Hooks                | `useCreateMongoDatabase`, `useCreateCollection`, `useDeleteMongoDatabase`, `useDeleteCollection`. See [Hooks](#hooks).                                          |
-| Fluent UI v9 UI      | Forms, legacy (Data Explorer parity) forms, fields, `FormFrame`, `ResourceCreatorStylesProvider`. Requires `react` and `@fluentui/react-components` (v9).       |
+| Fluent UI v9 UI      | Forms, fields, `FormFrame`, `ResourceCreatorStylesProvider`. Requires `react` and `@fluentui/react-components` (v9).                                            |
 | Data plane transport | `createDataPlaneTransport` over a host-owned Cosmos DB client (types `CosmosClientLike`, `DataPlaneTransportSource`, ...).                                      |
 
 ### Supported operations
 
-| Operation         | Hook                     | Form (default)            | Form (legacy)                   |
-| ----------------- | ------------------------ | ------------------------- | ------------------------------- |
-| New Database      | `useCreateMongoDatabase` | `CreateMongoDatabaseForm` | `LegacyCreateMongoDatabaseForm` |
-| New Collection    | `useCreateCollection`    | `CreateCollectionForm`    | `LegacyCreateCollectionForm`    |
-| Delete Database   | `useDeleteMongoDatabase` | `DeleteMongoDatabaseForm` | `LegacyDeleteMongoDatabaseForm` |
-| Delete Collection | `useDeleteCollection`    | `DeleteCollectionForm`    | `LegacyDeleteCollectionForm`    |
+| Operation         | Hook                     | Form                      |
+| ----------------- | ------------------------ | ------------------------- |
+| New Database      | `useCreateMongoDatabase` | `CreateMongoDatabaseForm` |
+| New Collection    | `useCreateCollection`    | `CreateCollectionForm`    |
+| Delete Database   | `useDeleteMongoDatabase` | `DeleteMongoDatabaseForm` |
+| Delete Collection | `useDeleteCollection`    | `DeleteCollectionForm`    |
 
 Quick start (a pre-filled sample collection with a guided tour) is an option of `useCreateCollection`, not a separate
 component.
@@ -178,39 +185,6 @@ const controller = useDeleteCollection(host, {
 return <DeleteCollectionForm controller={controller} onCancel={close} />;
 ```
 
-### Legacy forms (strict Data Explorer parity)
-
-The legacy forms keep Data Explorer's panel layout, field order, element ids and strings, with an OK / Cancel footer.
-They use the same hooks and controllers as the default forms, so switching layout needs no other change.
-
-| Component                       | Controller                      | Notes                                                                                                                                                                            |
-| ------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LegacyCreateCollectionForm`    | `CreateCollectionController`    | Database, collection id, free-tier Indexing, Sharding, shard key, dedicated throughput, throughput, analytical store, Advanced (wildcard index). Advanced shows even when empty. |
-| `LegacyCreateMongoDatabaseForm` | `CreateMongoDatabaseController` | "Database id" only; never shows shared throughput.                                                                                                                               |
-| `LegacyDeleteMongoDatabaseForm` | `DeleteMongoDatabaseController` | Same behavior as `DeleteMongoDatabaseForm`, classic layout.                                                                                                                      |
-| `LegacyDeleteCollectionForm`    | `DeleteCollectionController`    | Same behavior as `DeleteCollectionForm`, classic layout.                                                                                                                         |
-
-Props of `LegacyCreateCollectionForm`:
-
-| Prop               | Type                               | Required | Why it is needed                                                                                            |
-| ------------------ | ---------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------- |
-| `controller`       | `CreateCollectionController`       | Yes      | From `useCreateCollection`.                                                                                 |
-| `onCancel`         | `() => void`                       | No       | Shows a Cancel button when supplied.                                                                        |
-| `onAdvancedExpand` | `() => void`                       | No       | Called when the Advanced section is opened (Data Explorer traces `ExpandAddCollectionPaneAdvancedSection`). |
-| `autoFocus`        | `boolean`                          | No       | Focuses the new database id once the form is ready.                                                         |
-| `styles`           | `LegacyCreateCollectionFormStyles` | No       | Class names per slot; `fields.*` entries go to the matching field.                                          |
-
-`LegacyCreateMongoDatabaseForm` takes `controller` (required), `onCancel`, `autoFocus` and
-`styles?: LegacyCreateDatabaseFormStyles` (`fields.databaseId`). `LegacyDeleteMongoDatabaseForm` and
-`LegacyDeleteCollectionForm` take `controller` (required), `onCancel` and `styles?: LegacyDeleteFormStyles`.
-
-```tsx
-import { LegacyCreateCollectionForm, useCreateCollection } from "@azure/cosmosdb-resource-components/mongo";
-
-const controller = useCreateCollection(host);
-return <LegacyCreateCollectionForm controller={controller} onCancel={close} />;
-```
-
 ### Fields
 
 Exported so hosts can compose their own forms inside `FormFrame`. Every field takes `t` (a translator, usually
@@ -218,22 +192,18 @@ Exported so hosts can compose their own forms inside `FormFrame`. Every field ta
 
 **Mongo-specific fields**
 
-| Component                                                           | Key props (all required unless marked `?`)                                                                                                          | Why                                                                                                                                                                                      |
-| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ShardKeySetupRow`                                                  | `t`, `showSharding`, `isSharded`, `onShardedChange`, `showShardKey`, `value`, `onChange`, `showDefaultSubtext?`, `error?`, `vsCodeHref?`, `styles?` | The New Collection setup-card row. `showSharding` / `showShardKey` come from `controller.view`; `error` is shown in a callout; the VS Code footer appears only when `vsCodeHref` is set. |
-| `LegacyShardingField` (alias `ShardingField`, deprecated)           | `t`, `isSharded`, `onChange`, `styles?`                                                                                                             | Classic Unsharded (20GB) / Sharded radio with Data Explorer's ids.                                                                                                                       |
-| `LegacyShardKeyField` (alias `ShardKeyField`, deprecated)           | `t`, `value`, `onChange`, `showDefaultSubtext?`, `errorMessage?`, `styles?`                                                                         | Classic required "Shard key" input. The key is stored as typed.                                                                                                                          |
-| `LegacyWildcardIndexField` (alias `WildcardIndexField`, deprecated) | `t`, `checked`, `onChange`, `styles?`                                                                                                               | Advanced-section "Create a Wildcard Index on all fields" checkbox.                                                                                                                       |
+| Component          | Key props (all required unless marked `?`)                                                                                                          | Why                                                                                                                                                                                      |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ShardKeySetupRow` | `t`, `showSharding`, `isSharded`, `onShardedChange`, `showShardKey`, `value`, `onChange`, `showDefaultSubtext?`, `error?`, `vsCodeHref?`, `styles?` | The New Collection setup-card row. `showSharding` / `showShardKey` come from `controller.view`; `error` is shown in a callout; the VS Code footer appears only when `vsCodeHref` is set. |
 
 **Shared fields** (also used by `/nosql`; collection wording comes from the controller's translator)
 
-| Component                                                                                                                                                                | Purpose                                                                                                                                                                                                                                             |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DatabaseField`, `NameField`, `CheckboxField`, `ThroughputSetupRow`                                                                                                      | "Recommended setup" New Collection fields.                                                                                                                                                                                                          |
-| `FreeTierIndexingField` (`IndexingField`)                                                                                                                                | Free-tier Automatic / Off indexing choice.                                                                                                                                                                                                          |
-| `LegacyDatabaseIdField`, `LegacyDatabaseSelectField`, `LegacyCollectionIdField`, `LegacyThroughputField`, `LegacyDedicatedThroughputField`, `LegacyAnalyticalStoreField` | Classic New Database / New Collection fields (non-prefixed aliases are exported too).                                                                                                                                                               |
-| `LegacyConfirmIdField`, `LegacyCopyableIdField`, `DeleteFeedbackField`, `ResourcePickerField`                                                                            | Delete-form building blocks.                                                                                                                                                                                                                        |
-| `FormFrame`                                                                                                                                                              | Form chrome: submit / cancel footer, spinner. Props: `t`, `noValidate`, `submitDisabled`, `isExecuting`, `onSubmit` (required); `onCancel`, `submitLabel`, `executingLabel`, `footerLayout` (`"start"` or `"end"`), `testId`, `styles`, `children`. |
+| Component                                                           | Purpose                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DatabaseField`, `NameField`, `CheckboxField`, `ThroughputSetupRow` | "Recommended setup" New Collection fields.                                                                                                                                                                                                          |
+| `FreeTierIndexingField` (`IndexingField`)                           | Free-tier Automatic / Off indexing choice.                                                                                                                                                                                                          |
+| `DeleteFeedbackField`, `ResourcePickerField`                        | Delete-form building blocks.                                                                                                                                                                                                                        |
+| `FormFrame`                                                         | Form chrome: submit / cancel footer, spinner. Props: `t`, `noValidate`, `submitDisabled`, `isExecuting`, `onSubmit` (required); `onCancel`, `submitLabel`, `executingLabel`, `footerLayout` (`"start"` or `"end"`), `testId`, `styles`, `children`. |
 
 Prop interfaces of every field are exported as `<Name>Props` (for example `ThroughputSetupRowProps`,
 `DatabaseFieldProps`); see `api-extractor/reports/cosmosdb-resource-components-mongo.api.md`.
@@ -515,7 +485,7 @@ Open the printed Vite URL and select the `#mongo` page (`http://localhost:<port>
 | File           | Role                                                                                                                                                                                |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `MongoApp.tsx` | Page: host UI, session, account preset, feature flag and mock-behavior controls, the form preview and the inspector (in-memory databases, resource JSON, recorded mock requests).   |
-| `Forms.tsx`    | One preview component per workflow; shows the hook plus form pairing (default or legacy layout).                                                                                    |
+| `Forms.tsx`    | One preview component per workflow; shows the hook plus form pairing.                                                                                                               |
 | `mockHost.ts`  | `createMockSession`: builds a `HostContext` and in-memory ARM (`ArmHttpClient`), SDK (`DataPlaneTransport`) and `MongoProxyTransport` adapters that mutate the same in-memory data. |
 | `fixtures.ts`  | Account presets `M1` to `M7`, seed databases and the `AccountSnapshot` builder.                                                                                                     |
 
@@ -541,7 +511,7 @@ Link (analytical store), `M7` 5,000 RU/s total throughput limit. Seed data: `sha
    sessions `E-CS` and `E-SDK` send the request through the proxy.
 3. **Delete Database / Delete Collection:** under Portal the forms start with pickers; under Data Explorer pick a target
    database (and collection) first; type the id to confirm.
-4. Use the layout controls to switch between the default and legacy forms, the theme and the panel width.
+4. Use the playground controls to switch the theme and the panel width.
 
 ## Styling and strings
 
@@ -549,12 +519,9 @@ The forms use Fluent UI v9 tokens, so they follow the surrounding `FluentProvide
 [docs/styling.md](../../docs/styling.md). Mongo-specific parts:
 
 - **Provider keys** (`ResourceCreatorStyles`): `createMongoDatabaseForm`, `createCollectionForm`, `shardKeySetupRow`,
-  `deleteMongoDatabaseForm`, `deleteCollectionForm`, and for the legacy forms `legacyCreateMongoDatabaseForm`,
-  `legacyCreateCollectionForm`, `legacyDeleteMongoDatabaseForm`, `legacyDeleteCollectionForm`, `shardingField`,
-  `shardKeyField`, `wildcardIndexField`. The New Database form reuses `databaseIdField`; the collection forms reuse the
-  shared container entries (`containerIdField`, `indexingField`, `analyticalStoreField`, `throughputField`, ...).
-- **Slots.** `ShardKeySetupRowStyles`: `root`, `radios`, `input`, `guidance` (and `setupRow`). `ShardKeyFieldStyles`:
-  `root`, `hint`, `input`. `ShardingFieldStyles` and `WildcardIndexFieldStyles`: `root`. `CreateCollectionFormStyles`
+  `deleteMongoDatabaseForm`, `deleteCollectionForm`. The New Database form reuses `databaseIdField`; the collection forms
+  reuse the shared container entries (`containerIdField`, `indexingField`, `analyticalStoreField`, ...).
+- **Slots.** `ShardKeySetupRowStyles`: `root`, `radios`, `input`, `guidance` (and `setupRow`). `CreateCollectionFormStyles`
   has the form chrome slots plus `fields` (`database`, `collectionName`, `throughput`, `shardKey`, `indexing`,
   `analyticalStore`, `wildcardIndex`).
 - **Precedence.** Package defaults, then the provider's component entry, then the provider's form `fields` entry, then

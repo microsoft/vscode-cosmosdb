@@ -149,24 +149,20 @@ const spacing = (element: Element): string[] => {
 };
 
 describe.each(cases)('$api preview host alignment', ({ preview }) => {
-    it.each(['default', 'legacy'] as const)(
-        'keeps %s body and footer spacing identical between hosts',
-        async (layout) => {
-            const options = { ...defaultFormLayoutOptions, layout };
-            const { container } = render(
-                <FluentProvider theme={webLightTheme}>
-                    {preview('portal', options)}
-                    {preview('explorer', options)}
-                </FluentProvider>,
-            );
-            await waitFor(() => {
-                expect(container.querySelector('[data-testid="form-loading"]')).toBeNull();
-                expect(container.querySelectorAll('form input').length).toBeGreaterThanOrEqual(2);
-            });
-            const [portal, explorer] = Array.from(container.querySelectorAll('form')).map((form) =>
-                Array.from(form.children).slice(0, 2).map(spacing),
-            );
-            expect(explorer).toEqual(portal);
-        },
-    );
+    it('keeps body and footer spacing identical between hosts', async () => {
+        const { container } = render(
+            <FluentProvider theme={webLightTheme}>
+                {preview('portal', defaultFormLayoutOptions)}
+                {preview('explorer', defaultFormLayoutOptions)}
+            </FluentProvider>,
+        );
+        await waitFor(() => {
+            expect(container.querySelector('[data-testid="form-loading"]')).toBeNull();
+            expect(container.querySelectorAll('form input').length).toBeGreaterThanOrEqual(2);
+        });
+        const [portal, explorer] = Array.from(container.querySelectorAll('form')).map((form) =>
+            Array.from(form.children).slice(0, 2).map(spacing),
+        );
+        expect(explorer).toEqual(portal);
+    });
 });

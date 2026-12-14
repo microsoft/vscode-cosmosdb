@@ -19,6 +19,7 @@ import {
     type ContainerFormContext,
     type ContainerFormState,
 } from '../../../src/nosql/core/index.js';
+import { checkThroughputCap } from '../../../src/shared/core/logic/throughput.js';
 
 const account = (overrides: Partial<AccountSnapshot> = {}): AccountSnapshot => ({
     apiKind: 'SQL',
@@ -114,17 +115,30 @@ describe('container form view', () => {
         );
     });
 
-    it("flags a throughput cap breach using Data Explorer's comparison", () => {
+    it('flags a throughput cap breach across regions', () => {
         const ctx = context({
             account: account({ totalThroughputLimit: 5000, locationCount: 2 }),
             provisionedThroughput: 2000,
         });
-        // used = 2000 * 2 = 4000; remaining 1000 < 4000 requested
         const view = getContainerFormView(createInitialContainerFormState(ctx), ctx);
         expect(view.throughputCap).toEqual({ exceeded: true, cap: 5000, projectedTotal: 12000 });
         expect(validateContainerForm(createInitialContainerFormState(ctx), ctx).throughput).toBe(
             'throughput.capExceededError',
         );
+    });
+
+    it('compares requested throughput across all regions, including the cap boundary', () => {
+        const args = { totalThroughputLimit: 5000, locationCount: 2, provisionedThroughput: 2000 };
+        expect(checkThroughputCap({ ...args, requestedThroughput: 1000 })).toEqual({
+            exceeded: true,
+            cap: 5000,
+            projectedTotal: 6000,
+        });
+        expect(checkThroughputCap({ ...args, requestedThroughput: 500 })).toEqual({ exceeded: false, cap: 5000 });
+        expect(checkThroughputCap({ ...args, requestedThroughput: 400 })).toEqual({ exceeded: false, cap: 5000 });
+        expect(checkThroughputCap({ ...args, totalThroughputLimit: -1, requestedThroughput: 1000 })).toEqual({
+            exceeded: false,
+        });
     });
 
     it('computes the cost estimate from read regions and multi-region writes', () => {

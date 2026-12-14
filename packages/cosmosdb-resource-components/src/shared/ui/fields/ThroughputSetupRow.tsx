@@ -209,7 +209,7 @@ export const ThroughputSetupRow: React.FunctionComponent<ThroughputSetupRowProps
             summary.note
         );
 
-    const onInput = (input: string): void => onValueChange(parseInt(input, 10));
+    const onInput = (input: string): void => onValueChange(input === '' ? NaN : Number(input));
     const inputValue = Number.isFinite(value) ? value.toString() : '';
 
     const dedicatedCheckbox = shared && (

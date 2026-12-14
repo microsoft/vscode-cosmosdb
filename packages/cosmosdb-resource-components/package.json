@@ -141,6 +141,7 @@
     "test:watch": "vitest",
     "verify": "npm run generate:i18n-keys && npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build && npm run api:check",
     "pack:local": "npm run verify && npm pack",
+    "prepack": "npm run build",
     "prepublishOnly": "npm run verify"
   },
   "peerDependencies": {

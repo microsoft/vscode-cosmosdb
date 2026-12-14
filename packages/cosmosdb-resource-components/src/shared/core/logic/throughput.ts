@@ -46,8 +46,7 @@ export interface ThroughputCapResult {
 }
 
 /**
- * Data Explorer parity: `usedAcrossRegions = sum(offers) * locations`; exceeded when
- * `cap - usedAcrossRegions < requested` (the requested value is not multiplied by regions in the comparison).
+ * Account-wide throughput includes existing and requested throughput in every region.
  */
 export const checkThroughputCap = (args: {
     totalThroughputLimit: number | undefined;
@@ -60,11 +59,12 @@ export const checkThroughputCap = (args: {
         return { exceeded: false };
     }
     const usedAcrossRegions = args.provisionedThroughput * args.locationCount;
-    if (cap - usedAcrossRegions < args.requestedThroughput) {
+    const projectedTotal = usedAcrossRegions + args.requestedThroughput * args.locationCount;
+    if (cap < projectedTotal) {
         return {
             exceeded: true,
             cap,
-            projectedTotal: usedAcrossRegions + args.requestedThroughput * args.locationCount,
+            projectedTotal,
         };
     }
     return { exceeded: false, cap };

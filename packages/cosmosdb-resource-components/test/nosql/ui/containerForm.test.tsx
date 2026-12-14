@@ -266,6 +266,30 @@ describe('throughput row', () => {
         expect(byId(container, 'autoscaleRUValueField')).toBeTruthy();
     });
 
+    it('preserves numeric throughput values and rejects fractional or empty manual input', async () => {
+        await setup();
+        fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+        fireEvent.click(screen.getByRole('radio', { name: 'Manual' }));
+        const input = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Required RU/s' });
+        expect(screen.getByText('Required RU/s')).toBeTruthy();
+
+        fireEvent.change(input, { target: { value: '4e3' } });
+        expect(input.value).toBe('4000');
+        expect(screen.getByText(/Manual at 4,000 RU\/s/)).toBeTruthy();
+
+        fireEvent.change(input, { target: { value: '400.5' } });
+        expect(input.value).toBe('400.5');
+        fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+        expect(await screen.findByRole('alert')).toBeTruthy();
+        expect(screen.getByRole('spinbutton', { name: 'Required RU/s' })).toBe(input);
+
+        fireEvent.change(input, { target: { value: '' } });
+        expect(input.value).toBe('');
+        fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+        expect(screen.getByRole('alert')).toBeTruthy();
+        expect(screen.getByRole('spinbutton', { name: 'Required RU/s' })).toBe(input);
+    });
+
     it('puts the dedicated-throughput choice in the editor for a shared database', async () => {
         const { container, dataPlane } = await setup({ initialDatabaseId: 'shared' });
         expect(screen.getByText('Shared with database shared')).toBeTruthy();

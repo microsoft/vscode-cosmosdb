@@ -9,7 +9,7 @@ import {
     type TableFormContext,
     type TableFormState,
 } from '../../src/cassandra/core/index.js';
-import values from './manual-values.json' assert { type: 'json' };
+import values from './manual-values.json' with { type: 'json' };
 
 export type PreviewHost = 'portal' | 'explorer';
 export type Workflow = 'create-keyspace' | 'create-table' | 'delete-keyspace' | 'delete-table';

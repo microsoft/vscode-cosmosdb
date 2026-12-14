@@ -6,7 +6,6 @@
 // @vitest-environment jsdom
 import { FluentProvider, webLightTheme } from '@fluentui/react-components';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
-import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defaultFormLayoutOptions } from '../../../playground/shared/preview.js';
 import { presets, type PreviewHost } from '../../../playground/tables/fixtures.js';

@@ -6,7 +6,6 @@
 import { FluentProvider, webLightTheme } from '@fluentui/react-components';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 // @vitest-environment jsdom
-import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     fixtures,

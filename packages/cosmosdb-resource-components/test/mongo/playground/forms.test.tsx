@@ -6,7 +6,6 @@
 import { FluentProvider, webLightTheme } from '@fluentui/react-components';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 // @vitest-environment jsdom
-import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { accountPresets, type PreviewHost } from '../../../playground/mongo/fixtures.js';
 import { CollectionPreview } from '../../../playground/mongo/Forms.js';

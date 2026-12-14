@@ -6,7 +6,6 @@
 // @vitest-environment jsdom
 import { FluentProvider, makeStyles, webLightTheme } from '@fluentui/react-components';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     createTranslator,

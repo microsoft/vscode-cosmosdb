@@ -9,7 +9,7 @@ import {
     type GraphFormContext,
     type GraphFormState,
 } from '../../src/gremlin/core/index.js';
-import values from './manual-values.json' assert { type: 'json' };
+import values from './manual-values.json' with { type: 'json' };
 
 export type PreviewHost = 'portal' | 'explorer';
 export type Workflow = 'create-database' | 'create-graph' | 'delete-database' | 'delete-graph';

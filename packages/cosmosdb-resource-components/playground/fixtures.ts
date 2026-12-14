@@ -11,7 +11,7 @@ import {
     type FullTextPolicy,
     type VectorEmbeddingEntry,
 } from '../src/nosql/core/index.js';
-import values from './manual-values.json' assert { type: 'json' };
+import values from './manual-values.json' with { type: 'json' };
 
 export type PreviewHost = 'portal' | 'explorer';
 

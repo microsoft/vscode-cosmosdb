@@ -688,7 +688,7 @@
   "Databases and containers inventory is only available for NoSQL (Core) API accounts.": "Veritabanları ve kapsayıcıların envanteri yalnızca NoSQL (Çekirdek) API hesapları için kullanılabilir.",
   "DataPlaneRequests availability": "DataPlaneRequests kullanılabilirliği",
   "DataPlaneRequests5M availability": "DataPlaneRequests5M hizmet kullanılabilirliği",
-  "Datasets": "Datasets",
+  "Datasets": "Veri kümeleri",
   "DataUsageV2: {gb} decimal GB across {containers} logical containers at {timestamp}, observed once in {region}.": "DataUsageV2: {timestamp}'de {containers} mantıksal kapsayıcılarda ondalık GB {gb}, {region} içinde bir kez gözlemlenir.",
   "Date/time (ISO 8601 string)": "Tarih/saat (ISO 8601 dizesi)",
   "DDL parsing choice": "DDL ayrıştırma seçeneği",

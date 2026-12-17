@@ -2192,7 +2192,7 @@
   "This functionality requires installing the Azure Account extension.": "此功能要求安装 Azure 帐户扩展。",
   "This functionality requires updating the Azure Account extension to at least version \"{0}\".": "此功能要求将 Azure 帐户扩展更新到“{0}”及更高版本。",
   "This grants read and write access to data across the Cosmos DB account {account} for principal {principal}.": "这将为主体 {principal} 授予对 Cosmos DB 帐户 {account} 中数据的读写访问权限。",
-  "This grants read and write access to data across the Cosmos DB account {account} for the Microsoft Entra account {name} (principal ID: {principal}).": "这将为主体 ID {name} ({principal}) 的 Microsoft Entra 帐户授予对 Cosmos DB 帐户 {account} 中数据的读写访问权限。",
+  "This grants read and write access to data across the Cosmos DB account {account} for the Microsoft Entra account {name} (principal ID: {principal}).": "这将为 Microsoft Entra 帐户 {name} (主体 ID: {principal})授予对 Cosmos DB 帐户 {account} 中数据的读写访问权限。",
   "This indicates a genuine capacity shortfall rather than a single hot partition.": "这表明是真正的容量不足，而不是单个分区过热。",
   "This is a throttling assessment, not overall container health.": "这是限制评估，而不是整体容器运行状况。",
   "This is at or above the `{saturation}%` saturation mark. The coolest sat at `{coolest}%`, below the `{headroom}%` headroom mark.": "该值已达到或超过 `{saturation}%` 的饱和度水平。最不繁忙的分区为 `{coolest}%`，低于 `{headroom}%` 的余量水平。",

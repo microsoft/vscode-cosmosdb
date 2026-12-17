@@ -19,21 +19,21 @@ export const ViewItemButton = (props: ToolbarOverflowItemProps<HTMLButtonElement
     const dispatcher = useQueryEditorDispatcher();
     const label = l10n.t('View item');
 
+    const selectedDocuments = useMemo(
+        () =>
+            getSelectedDocumentIds(state.selectedRows, state.currentQueryResult, state.partitionKey, state.deletedRows),
+        [state.selectedRows, state.currentQueryResult, state.partitionKey, state.deletedRows],
+    );
     const isEditDisabled =
         !state.isConnected ||
         state.isChangingConnection ||
         !state.isEditMode ||
-        state.selectedRows.length === 0 ||
+        selectedDocuments.length === 0 ||
         state.isExecuting;
 
-    const getSelectedDocuments = useCallback(
-        () => getSelectedDocumentIds(state.selectedRows, state.currentQueryResult, state.partitionKey),
-        [state],
-    );
-
     const viewSelectedItem = useCallback(
-        () => dispatcher.openDocuments('view', getSelectedDocuments(), state.currentExecutionId),
-        [dispatcher, getSelectedDocuments, state.currentExecutionId],
+        () => dispatcher.openDocuments('view', selectedDocuments, state.currentExecutionId),
+        [dispatcher, selectedDocuments, state.currentExecutionId],
     );
 
     const viewItemHotkeyTooltip = useMemo(() => getShortcutDisplay(ResultPanelHotkeys, 'ViewItem'), []);

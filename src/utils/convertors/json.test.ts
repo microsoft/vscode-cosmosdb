@@ -26,6 +26,11 @@ describe('queryResultToJSON', () => {
         expect(queryResultToJSON(result, [0, 2])).toBe(JSON.stringify([{ a: 1 }, { c: 3 }], null, 4));
     });
 
+    it('preserves explicit null results when included by the row selection', () => {
+        const result = makeResult({ documents: [{ a: 1 }, null] });
+        expect(queryResultToJSON(result, [1])).toBe(JSON.stringify([null], null, 4));
+    });
+
     it('returns "[]" when the selection matches nothing', () => {
         const result = makeResult({ documents: [{ a: 1 }] });
         expect(queryResultToJSON(result, [5])).toBe(JSON.stringify([], null, 4));

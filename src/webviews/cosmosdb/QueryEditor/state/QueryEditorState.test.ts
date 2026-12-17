@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { type SerializedQueryResult } from '../../../../cosmosdb/types/queryResult';
+import { getDocumentId } from '../../../../utils/document';
 import { defaultState, dispatch, type DispatchAction } from './QueryEditorState';
 
 function makeResult(query: string, countPerPage = 100): SerializedQueryResult {
@@ -20,6 +21,53 @@ function makeResult(query: string, countPerPage = 100): SerializedQueryResult {
 }
 
 describe('QueryEditorState', () => {
+    describe('documentsDeleted', () => {
+        it('retains the snapshot and matches successful IDs by partition across pages', () => {
+            const first = { id: 'same-id', tenant: 'first', _rid: 'original' };
+            const second = { id: 'same-id', tenant: 'second' };
+            const replacement = { ...first, _rid: 'replacement' };
+            const partitionKey = { paths: ['/tenant'] };
+            const page1 = { ...makeResult('SELECT * FROM c'), iteration: 1, documents: [first, second, replacement] };
+            const page2 = { ...page1, iteration: 2, documents: [second, first] };
+            const state = {
+                ...defaultState,
+                currentExecutionId: 'A',
+                currentQueryResult: page1,
+                partitionKey,
+                selectedRows: [0, 1],
+            };
+            const deletedId = getDocumentId(first, partitionKey)!;
+
+            const afterDelete = dispatch(state, {
+                type: 'documentsDeleted',
+                executionId: 'A',
+                documentIds: [structuredClone(deletedId)],
+            });
+            expect(afterDelete.currentQueryResult).toBe(page1);
+            expect(afterDelete.deletedRows).toEqual(new Set([0]));
+            expect(afterDelete.selectedRows).toEqual([0, 1]);
+
+            const afterPage = dispatch(afterDelete, {
+                type: 'updateQueryResult',
+                executionId: 'A',
+                result: page2,
+                currentPage: 2,
+            });
+            expect(afterPage.deletedRows).toEqual(new Set([1]));
+
+            const restarted = dispatch(afterPage, {
+                type: 'executionStarted',
+                executionId: 'B',
+                startExecutionTime: 0,
+            });
+            expect(restarted.deletedRows.size).toBe(0);
+            expect(restarted.deletedDocumentIds).toEqual([]);
+            expect(dispatch(restarted, { type: 'documentsDeleted', executionId: 'A', documentIds: [deletedId] })).toBe(
+                restarted,
+            );
+        });
+    });
+
     describe('updateQueryResult', () => {
         it('applies a result whose executionId matches the current execution', () => {
             const state = { ...defaultState, currentExecutionId: 'exec-B' };

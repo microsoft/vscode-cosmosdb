@@ -122,8 +122,8 @@ test.describe('queryEditor-crud', { tag: '@queryEditor' }, () => {
         await stubMessageBoxButton(vscodeApp, 'Yes');
         await qe.invokeSelectionAction(0, 'delete');
 
-        // The result grid is not refreshed by a delete, so the row is still
-        // shown (stale) until the query is re-run.
+        // The result grid retains the snapshot and marks the row only after the delete succeeds.
+        await expect(qe.tableRows().first().getByText('Deleted:', { exact: true })).toBeVisible();
         await expect(qe.tableRows()).toHaveCount(1);
 
         // ── Re-run: the document is gone, confirming the delete + cleanup ──────
@@ -166,6 +166,8 @@ test.describe('queryEditor-crud', { tag: '@queryEditor' }, () => {
         await stubMessageBoxButton(vscodeApp, 'Yes');
         await qe.selectRow(0);
         await qe.window.keyboard.press('Alt+D');
+
+        await expect(qe.tableRows().first().getByText('Deleted:', { exact: true })).toBeVisible();
 
         // Re-run: the document is gone, proving the hotkey delete + cleanup.
         await qe.run();

@@ -1,0 +1,3211 @@
+{
+  "source": "cosmos-explorer/docs/claude-gremlin-resource-manager-manual-tests.md",
+  "notes": "One preset per card; each column (S1, S2, …) is a variant with its own host, account and session, and every value of a \"Variants:\" cell is its own variant. Ids are used as written: every reset starts a fresh in-memory account, so the session suffixes of §0.4 are not needed. Partition keys are prefilled with the value the field shows (K1 already applied); steps say how to retype them. EP-01..03 (entry points) and AX-01 (keyboard, screen reader, themes) have no form fields and are not presets. The mock accepts any partition key path and rejects ids longer than 255 characters and throughput on serverless accounts with 400. These are assumptions, not Azure results: [S] columns need a real account.",
+  "accounts": [
+    {
+      "id": "G1",
+      "label": "Provisioned, no free tier, no limit"
+    },
+    {
+      "id": "G2",
+      "label": "Serverless",
+      "capabilities": ["EnableServerless"]
+    },
+    {
+      "id": "G3",
+      "label": "Free tier, no databases",
+      "enableFreeTier": true
+    },
+    {
+      "id": "G4",
+      "label": "Total throughput limit 4,000 RU/s (3,000 used)",
+      "totalThroughputLimit": 4000
+    },
+    {
+      "id": "G5",
+      "label": "Workload type Production",
+      "workloadType": "Production"
+    },
+    {
+      "id": "G7",
+      "label": "Feedback scratch account (fbDb.fbG1 only)"
+    }
+  ],
+  "databases": {
+    "G1": [
+      {
+        "id": "sharedDb",
+        "throughput": 400,
+        "graphs": [
+          {
+            "id": "sharedGraph"
+          }
+        ]
+      },
+      {
+        "id": "plainDb",
+        "graphs": [
+          {
+            "id": "plainGraph",
+            "throughput": 400
+          }
+        ]
+      },
+      {
+        "id": "emptyDb"
+      },
+      {
+        "id": "delDb-e",
+        "graphs": [
+          {
+            "id": "delG1",
+            "throughput": 400
+          },
+          {
+            "id": "delG2",
+            "throughput": 400
+          }
+        ]
+      },
+      {
+        "id": "delDb2-e",
+        "graphs": [
+          {
+            "id": "delG3",
+            "throughput": 400
+          }
+        ]
+      },
+      {
+        "id": "delDb-p",
+        "graphs": [
+          {
+            "id": "delG1",
+            "throughput": 400
+          },
+          {
+            "id": "delG2",
+            "throughput": 400
+          }
+        ]
+      },
+      {
+        "id": "delDb2-p",
+        "graphs": [
+          {
+            "id": "delG3",
+            "throughput": 400
+          }
+        ]
+      },
+      {
+        "id": "delDb-cs",
+        "graphs": [
+          {
+            "id": "delG1",
+            "throughput": 400
+          },
+          {
+            "id": "delG2",
+            "throughput": 400
+          }
+        ]
+      },
+      {
+        "id": "delDb2-cs",
+        "graphs": [
+          {
+            "id": "delG3",
+            "throughput": 400
+          }
+        ]
+      }
+    ],
+    "G4": [
+      {
+        "id": "capDb",
+        "graphs": [
+          {
+            "id": "capGraph",
+            "throughput": 2600
+          }
+        ]
+      },
+      {
+        "id": "capSharedDb",
+        "throughput": 400
+      }
+    ],
+    "G7": [
+      {
+        "id": "fbDb",
+        "graphs": [
+          {
+            "id": "fbG1",
+            "throughput": 400
+          }
+        ]
+      }
+    ]
+  },
+  "scenarios": [
+    {
+      "id": "ND-01",
+      "title": "Database id values",
+      "section": "New Database",
+      "group": "Field group: Database id",
+      "account": "G1",
+      "hosts": "both",
+      "expected": "`GET …/gremlinDatabases/nd01db` (404), then `PUT` with `{\"properties\":{\"resource\":{\"id\":\"nd01db\"},\"options\":{}}}`. Console \"Creating a new database nd01db\" → \"Successfully created database nd01db\". E: the panel closes, then the tree refreshes (K7). P: \"Database nd01db was created.\"",
+      "variants": [
+        {
+          "label": "S1 · Valid id ✅",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-database",
+          "databaseId": "nd01db",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Sidebar New Database / blade New database"],
+            ["Database id", "`nd01db`"]
+          ],
+          "expected": "`GET …/gremlinDatabases/nd01db` (404), then `PUT` with `{\"properties\":{\"resource\":{\"id\":\"nd01db\"},\"options\":{}}}`. Console \"Creating a new database nd01db\" → \"Successfully created database nd01db\". E: the panel closes, then the tree refreshes (K7). P: \"Database nd01db was created.\""
+        },
+        {
+          "label": "S2 · Empty ⛔",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-database",
+          "databaseId": "",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database id", "— (empty)"]
+          ],
+          "expected": "Under the field: \"Database id is required\". No `PUT`"
+        },
+        {
+          "label": "S3 · Forbidden characters ⛔: \"nd/01\"",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-database",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database id", "Variants: `nd/01`, `nd#01`, `nd?01`, `nd\\01`, `nd01 ` (trailing space)"]
+          ],
+          "expected": "Each: \"May not end with space nor contain characters '\\\\' '/' '#' '?'\". No `PUT`",
+          "databaseId": "nd/01"
+        },
+        {
+          "label": "S3 · Forbidden characters ⛔: \"nd#01\"",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-database",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database id", "Variants: `nd/01`, `nd#01`, `nd?01`, `nd\\01`, `nd01 ` (trailing space)"]
+          ],
+          "expected": "Each: \"May not end with space nor contain characters '\\\\' '/' '#' '?'\". No `PUT`",
+          "databaseId": "nd#01"
+        },
+        {
+          "label": "S3 · Forbidden characters ⛔: \"nd?01\"",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-database",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database id", "Variants: `nd/01`, `nd#01`, `nd?01`, `nd\\01`, `nd01 ` (trailing space)"]
+          ],
+          "expected": "Each: \"May not end with space nor contain characters '\\\\' '/' '#' '?'\". No `PUT`",
+          "databaseId": "nd?01"
+        },
+        {
+          "label": "S3 · Forbidden characters ⛔: \"nd\\01\"",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-database",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database id", "Variants: `nd/01`, `nd#01`, `nd?01`, `nd\\01`, `nd01 ` (trailing space)"]
+          ],
+          "expected": "Each: \"May not end with space nor contain characters '\\\\' '/' '#' '?'\". No `PUT`",
+          "databaseId": "nd\\01"
+        },
+        {
+          "label": "S3 · Forbidden characters ⛔: \"nd01 \"",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-database",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database id", "Variants: `nd/01`, `nd#01`, `nd?01`, `nd\\01`, `nd01 ` (trailing space)"]
+          ],
+          "expected": "Each: \"May not end with space nor contain characters '\\\\' '/' '#' '?'\". No `PUT`",
+          "databaseId": "nd01 "
+        },
+        {
+          "label": "S4 · Already exists",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-database",
+          "databaseId": "plainDb",
+          "steps": "Also run it with the Explorer session E-CS: the SDK POST returns 409.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P, E-CS · G1 · E / P / E-CS"],
+            ["Opened from", "Same"],
+            ["Database id", "`plainDb` (no suffix)"]
+          ],
+          "expected": "Banner \"Create database failed: database with id plainDb already exists\"; the panel stays open. ARM: only the `GET` (200), no `PUT` (I2). E-CS: the SDK `POST` returns 409 with the same text"
+        }
+      ]
+    },
+    {
+      "id": "ND-02",
+      "title": "Database id as typed and session routes",
+      "section": "New Database",
+      "group": "Field group: Database id",
+      "account": "G1",
+      "hosts": "both",
+      "expected": "Not trimmed: the request id is `\" nd02db\"`, as in the old panel. Record whether the service accepts it; delete it afterwards",
+      "variants": [
+        {
+          "label": "S1 · ⚠ Leading space kept (K8)",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-database",
+          "databaseId": " nd02db",
+          "serviceDependent": true,
+          "mockNote": "The mock accepts the leading space and stores \" nd02db\".",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Sidebar New Database / blade New database"],
+            ["Database id", "` nd02db` (one leading space)"]
+          ],
+          "expected": "Not trimmed: the request id is `\" nd02db\"`, as in the old panel. Record whether the service accepts it; delete it afterwards"
+        },
+        {
+          "label": "S2 · Connection string (SDK) ✅",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E-CS",
+          "workflow": "create-database",
+          "databaseId": "nd02db-cs",
+          "fields": [
+            ["Hosts · Account · Session", "E only · G1 · E-CS"],
+            ["Opened from", "Sidebar New Database"],
+            ["Database id", "`nd02db-cs`"]
+          ],
+          "expected": "`POST /proxy/dbs` with body `{\"id\":\"nd02db-cs\"}` and the package header → 201. No ARM call and no token-service call. The tree shows it"
+        },
+        {
+          "label": "S3 · SDK operations ✅",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E-SDK",
+          "workflow": "create-database",
+          "databaseId": "nd02db-sdk",
+          "fields": [
+            ["Hosts · Account · Session", "E only · G1 · E-SDK"],
+            ["Opened from", "Sidebar New Database"],
+            ["Database id", "`nd02db-sdk`"]
+          ],
+          "expected": "SDK `POST /proxy/dbs` with the package header; no ARM `PUT`; created"
+        },
+        {
+          "label": "S4 · Data-plane RBAC refused ⛔ (I5)",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E-SDK-RBAC",
+          "workflow": "create-database",
+          "databaseId": "nd02db-rbac",
+          "fields": [
+            ["Hosts · Account · Session", "E only · G1 · E-SDK-RBAC"],
+            ["Opened from", "Sidebar New Database"],
+            ["Database id", "`nd02db-rbac`"]
+          ],
+          "expected": "Banner \"Creating databases or graphs is not supported with Microsoft Entra ID data-plane authorization. Sign in with an account that has Azure Resource Manager access, or use account keys.\" No `POST`"
+        }
+      ]
+    },
+    {
+      "id": "ND-03",
+      "title": "Wording and free-tier banner",
+      "section": "New Database",
+      "group": "Field group: Tooltip and banners",
+      "account": "G1",
+      "hosts": "both",
+      "expected": "\"A database is a logical container of one or more graphs\". Old panel: \"… one or more collections\". Cancel",
+      "variants": [
+        {
+          "label": "S1 · Tooltip says \"graphs\" (F4) → Cancel",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-database",
+          "databaseId": "",
+          "steps": "Hover or click the info icon next to Database id, then Cancel.",
+          "notSimulated": "The old-panel comparison (flag off) needs Data Explorer; the playground shows only the new form.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P, then Old panel"],
+            ["Opened from", "Sidebar New Database / blade New database"],
+            ["Database id", "— (hover or click the info icon next to \"Database id\")"]
+          ],
+          "expected": "\"A database is a logical container of one or more graphs\". Old panel: \"… one or more collections\". Cancel"
+        },
+        {
+          "label": "S2 · Free tier, first resource (G3 empty) → Cancel",
+          "hosts": "both",
+          "account": "G3",
+          "session": "E",
+          "workflow": "create-database",
+          "databaseId": "",
+          "steps": "Check the blue banner, then Cancel.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G3 (no databases) · E / P"],
+            ["Opened from", "Same"],
+            ["Database id", "—"]
+          ],
+          "expected": "Blue banner \"With free tier, you'll get the first 1000 RU/s and 25 GB of storage in this account for free. Billing will apply if you provision more than 1000 RU/s of manual throughput, or if the graph scales beyond 1000 RU/s with autoscale. Learn more\". Cancel"
+        },
+        {
+          "label": "S3 · Free tier after a resource exists → Cancel",
+          "hosts": "both",
+          "account": "G3",
+          "session": "E",
+          "workflow": "create-database",
+          "databaseId": "",
+          "seed": [
+            {
+              "id": "ftSharedDb",
+              "throughput": 400
+            }
+          ],
+          "steps": "Check the blue banner, then Cancel.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G3 after `ftSharedDb` exists · E / P"],
+            ["Opened from", "Same"],
+            ["Database id", "—"]
+          ],
+          "expected": "Blue banner \"Your account currently has at least 1 database or graph with provisioned RU/s. Billing will apply to this graph if the total RU/s in your account exceeds 1000 RU/s. Learn more\". Cancel"
+        }
+      ]
+    },
+    {
+      "id": "NG-01",
+      "title": "Database: Create new",
+      "section": "New Graph",
+      "group": "Field group: Database",
+      "account": "G1",
+      "hosts": "both",
+      "expected": "`GET …/gremlinDatabases/ng01db` (404) → `PUT` database `{\"resource\":{\"id\":\"ng01db\"},\"options\":{}}` → `PUT …/graphs/ng01g` with `resource` = `id`, the default indexing policy (§0.5), `partitionKey` `{\"paths\":[\"/pk\"],\"kind\":\"Hash\",\"version\":2}` and `options` `{\"autoscaleSettings\":{\"maxThroughput\":4000}}`. No `location` or `tags` (K10). E: tree refreshes, then the panel closes (P14). P: \"Graph ng01g was created in database ng01db.\"",
+      "variants": [
+        {
+          "label": "S1 · All defaults ✅",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng01db",
+          "graphId": "ng01g",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "steps": "K1: clear the partition key and type pk; the field shows /pk.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Command bar New Graph / blade New graph"],
+            ["Database", "Create new · `ng01db`"],
+            ["Graph id", "`ng01g`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "Type `pk` (shows `/pk`)"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000 (default)"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "`GET …/gremlinDatabases/ng01db` (404) → `PUT` database `{\"resource\":{\"id\":\"ng01db\"},\"options\":{}}` → `PUT …/graphs/ng01g` with `resource` = `id`, the default indexing policy (§0.5), `partitionKey` `{\"paths\":[\"/pk\"],\"kind\":\"Hash\",\"version\":2}` and `options` `{\"autoscaleSettings\":{\"maxThroughput\":4000}}`. No `location` or `tags` (K10). E: tree refreshes, then the panel closes (P14). P: \"Graph ng01g was created in database ng01db.\""
+        },
+        {
+          "label": "S2 · New database id empty ⛔",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "",
+          "graphId": "ng01g2",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · — (empty)"],
+            ["Graph id", "`ng01g2`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Under the field: \"Database id is required\". No `PUT`"
+        },
+        {
+          "label": "S3 · New database id with forbidden characters ⛔",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng/01",
+          "graphId": "ng01g3",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng/01`"],
+            ["Graph id", "`ng01g3`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "\"May not end with space nor contain characters '\\\\' '/' '#' '?'\". No `PUT`"
+        },
+        {
+          "label": "S4 · Create new with an existing name",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "plainDb",
+          "graphId": "ng01g4",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `plainDb`"],
+            ["Graph id", "`ng01g4`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Banner \"Create database failed: database with id plainDb already exists\"; only the database `GET` (200), no `PUT` (I2)"
+        }
+      ]
+    },
+    {
+      "id": "NG-02",
+      "title": "Database: Use existing",
+      "section": "New Graph",
+      "group": "Field group: Database",
+      "account": "G1",
+      "hosts": "both",
+      "expected": "Banner \"Please select an existing database\". No `PUT`",
+      "variants": [
+        {
+          "label": "S1 · No database chosen ⛔",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "existing",
+          "databaseId": "",
+          "graphId": "ng02g1",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Command bar New Graph / blade New graph"],
+            ["Database", "Use existing · — (nothing picked)"],
+            ["Graph id", "`ng02g1`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Banner \"Please select an existing database\". No `PUT`"
+        },
+        {
+          "label": "S2 · Existing database without throughput ✅",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "existing",
+          "databaseId": "plainDb",
+          "graphId": "ng02g2",
+          "partitionKey": "/pk",
+          "throughputMode": "manual",
+          "throughputValue": 400,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Use existing · `plainDb`"],
+            ["Graph id", "`ng02g2`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_ (`plainDb` is not shared)"],
+            ["Graph throughput", "Manual · 400"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "`GET …/plainDb/graphs/ng02g2` (404), then `PUT` graph with `options` `{\"throughput\":400}`; no database `PUT`"
+        },
+        {
+          "label": "S3 · Preselected from the tree ✅ (Explorer only)",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "existing",
+          "databaseId": "plainDb",
+          "graphId": "ng02g3",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "openFromDatabase": "plainDb",
+          "fields": [
+            ["Hosts · Account · Session", "E only · G1 · E"],
+            ["Opened from", "Tree → `plainDb` `…` → New Graph"],
+            ["Database", "Use existing · `plainDb` (preset)"],
+            ["Graph id", "`ng02g3`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Created in `plainDb`; tree refreshes then the panel closes"
+        }
+      ]
+    },
+    {
+      "id": "NG-03",
+      "title": "Graph id values",
+      "section": "New Graph",
+      "group": "Field group: Graph id",
+      "account": "G1",
+      "hosts": "both",
+      "expected": "Under the field: \"Graph id is required\". No `PUT`",
+      "variants": [
+        {
+          "label": "S1 · Empty ⛔",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng03db1",
+          "graphId": "",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Command bar New Graph / blade New graph"],
+            ["Database", "Create new · `ng03db1`"],
+            ["Graph id", "— (empty)"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Under the field: \"Graph id is required\". No `PUT`"
+        },
+        {
+          "label": "S2 · Forbidden characters ⛔: \"g/1\"",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng03db2`"],
+            ["Graph id", "Variants: `g/1`, `g#1`, `g?1`, `g\\1`, `g1 ` (trailing space)"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Each: \"May not end with space nor contain characters '\\\\' '/' '#' '?'\". No `PUT`",
+          "databaseMode": "new",
+          "databaseId": "ng03db2",
+          "graphId": "g/1",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000
+        },
+        {
+          "label": "S2 · Forbidden characters ⛔: \"g#1\"",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng03db2`"],
+            ["Graph id", "Variants: `g/1`, `g#1`, `g?1`, `g\\1`, `g1 ` (trailing space)"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Each: \"May not end with space nor contain characters '\\\\' '/' '#' '?'\". No `PUT`",
+          "databaseMode": "new",
+          "databaseId": "ng03db2",
+          "graphId": "g#1",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000
+        },
+        {
+          "label": "S2 · Forbidden characters ⛔: \"g?1\"",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng03db2`"],
+            ["Graph id", "Variants: `g/1`, `g#1`, `g?1`, `g\\1`, `g1 ` (trailing space)"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Each: \"May not end with space nor contain characters '\\\\' '/' '#' '?'\". No `PUT`",
+          "databaseMode": "new",
+          "databaseId": "ng03db2",
+          "graphId": "g?1",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000
+        },
+        {
+          "label": "S2 · Forbidden characters ⛔: \"g\\1\"",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng03db2`"],
+            ["Graph id", "Variants: `g/1`, `g#1`, `g?1`, `g\\1`, `g1 ` (trailing space)"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Each: \"May not end with space nor contain characters '\\\\' '/' '#' '?'\". No `PUT`",
+          "databaseMode": "new",
+          "databaseId": "ng03db2",
+          "graphId": "g\\1",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000
+        },
+        {
+          "label": "S2 · Forbidden characters ⛔: \"g1 \"",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng03db2`"],
+            ["Graph id", "Variants: `g/1`, `g#1`, `g?1`, `g\\1`, `g1 ` (trailing space)"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Each: \"May not end with space nor contain characters '\\\\' '/' '#' '?'\". No `PUT`",
+          "databaseMode": "new",
+          "databaseId": "ng03db2",
+          "graphId": "g1 ",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000
+        },
+        {
+          "label": "S3 · Already exists (I2)",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "existing",
+          "databaseId": "plainDb",
+          "graphId": "plainGraph",
+          "partitionKey": "/pk",
+          "throughputMode": "manual",
+          "throughputValue": 400,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Use existing · `plainDb`"],
+            ["Graph id", "`plainGraph`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Manual · 400"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Banner \"Create graph failed: graph with id plainGraph already exists\"; only the graph `GET` (200), no `PUT`"
+        },
+        {
+          "label": "S4 · Spaces around both ids are trimmed ✅",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": " ng03db4 ",
+          "graphId": " ng03g4 ",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng03db4` (spaces around)"],
+            ["Graph id", "`ng03g4` (spaces around)"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Created as `ng03db4` / `ng03g4` (trimmed); the URLs have no spaces"
+        }
+      ]
+    },
+    {
+      "id": "NG-04",
+      "title": "Partition key typing and trimming (K1, K3)",
+      "section": "New Graph",
+      "group": "Field group: Partition key",
+      "account": "G1",
+      "hosts": "both",
+      "expected": "Graph `partitionKey.paths` = `[\"/pk\"]`; created",
+      "variants": [
+        {
+          "label": "S1 · Auto-prefix ✅",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng04db1",
+          "graphId": "ng04g1",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "steps": "K1: clear the partition key and type pk; the field shows /pk.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Command bar New Graph / blade New graph"],
+            ["Database", "Create new · `ng04db1`"],
+            ["Graph id", "`ng04g1`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "Type `pk` → the field shows `/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Graph `partitionKey.paths` = `[\"/pk\"]`; created"
+        },
+        {
+          "label": "S2 · ⚠ Select all and retype without `/` (K1, K3)",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng04db2",
+          "graphId": "ng04g2",
+          "partitionKey": "x",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "serviceDependent": true,
+          "notSimulated": "The old-panel comparison (flag off) needs Data Explorer; the playground shows only the new form.",
+          "steps": "Prefilled with the result (x). To retype: type pk (shows /pk), select all, type x.",
+          "mockNote": "The mock accepts any partition key path.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P, then Old panel"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng04db2`"],
+            ["Graph id", "`ng04g2`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "Type `pk` (→ `/pk`), select all, type `x` → the field shows `x`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Request sent with `paths` `[\"x\"]` (no slash added, K3). Record the service answer and banner. The old panel sends the same value"
+        },
+        {
+          "label": "S3 · Spaces around the key are trimmed ✅ (K3)",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng04db3",
+          "graphId": "ng04g3",
+          "partitionKey": " /pk ",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng04db3`"],
+            ["Graph id", "`ng04g3`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "Type `/pk`, then add a space before and after → `/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "`paths` = `[\"/pk\"]` (trimmed); created"
+        },
+        {
+          "label": "S4 · ⚠ A space typed first (K1)",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng04db4",
+          "graphId": "ng04g4",
+          "partitionKey": "/ pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "serviceDependent": true,
+          "notSimulated": "The old-panel comparison (flag off) needs Data Explorer; the playground shows only the new form.",
+          "steps": "Prefilled with the result (/ pk). To retype: clear the field, type a space, then pk.",
+          "mockNote": "The mock accepts any partition key path.",
+          "fields": [
+            ["Hosts · Account · Session", "E · G1 · E, then Old panel"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng04db4`"],
+            ["Graph id", "`ng04g4`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "In the empty field type a space, then `pk` → the field shows `/ pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Request sent with `paths` `[\"/ pk\"]`. Record the service answer. Same in the old panel"
+        }
+      ]
+    },
+    {
+      "id": "NG-05",
+      "title": "Partition key required and defaults",
+      "section": "New Graph",
+      "group": "Field group: Partition key",
+      "account": "G1",
+      "hosts": "both",
+      "expected": "Under the field: \"Partition key is required\" (no browser \"Please fill out this field\"). No `PUT`. Old panel: the browser bubble",
+      "variants": [
+        {
+          "label": "S1 · Empty ⛔ (GR16)",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng05db1",
+          "graphId": "ng05g1",
+          "partitionKey": "",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "notSimulated": "The old-panel comparison (flag off) needs Data Explorer; the playground shows only the new form.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P, then Old panel"],
+            ["Opened from", "Command bar New Graph / blade New graph"],
+            ["Database", "Create new · `ng05db1`"],
+            ["Graph id", "`ng05g1`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "— (empty)"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Under the field: \"Partition key is required\" (no browser \"Please fill out this field\"). No `PUT`. Old panel: the browser bubble"
+        },
+        {
+          "label": "S2 · Spaces only ⛔ (GR16)",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng05db2",
+          "graphId": "ng05g2",
+          "partitionKey": "   ",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng05db2`"],
+            ["Graph id", "`ng05g2`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "Type `/`, select all, type three spaces"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Under the field: \"Partition key is required\". No `PUT`"
+        },
+        {
+          "label": "S3 · `partitionKeyDefault` flags have no effect (K4) → Cancel",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng05db3",
+          "graphId": "ng05g3",
+          "partitionKey": "",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "steps": "Look at the partition key (don't type), then Cancel.",
+          "notSimulated": "The feature.partitionKeyDefault and partitionKeyDefault2 URL flags are Data Explorer's; the package never reads them (K4), so the playground shows the same empty field.",
+          "fields": [
+            [
+              "Hosts · Account · Session",
+              "E only · G1 · E with `&feature.partitionKeyDefault=true`, then with `&feature.partitionKeyDefault2=true`"
+            ],
+            ["Opened from", "Command bar New Graph"],
+            ["Database", "Create new · `ng05db3`"],
+            ["Graph id", "`ng05g3`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "— (look at it, don't type)"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "The partition key stays empty and there is no \"For small workloads, the item ID…\" note under the label (same as the old panel). Cancel"
+        }
+      ]
+    },
+    {
+      "id": "NG-06",
+      "title": "Reserved partition keys are blocked (F1, F2, GR17, GR18)",
+      "section": "New Graph",
+      "group": "Field group: Partition key",
+      "account": "G1",
+      "hosts": "both",
+      "expected": "Banner (not under the field) \"/id and /label as partition keys are not allowed for graph.\" No database or graph `PUT`",
+      "variants": [
+        {
+          "label": "S1 · Exact `/id` and `/label` ⛔: \"/id\"",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Command bar New Graph / blade New graph"],
+            ["Database", "Create new · `ng06db1`"],
+            ["Graph id", "`ng06g1`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "Variants: `/id`, `/label`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Banner (not under the field) \"/id and /label as partition keys are not allowed for graph.\" No database or graph `PUT`",
+          "databaseMode": "new",
+          "databaseId": "ng06db1",
+          "graphId": "ng06g1",
+          "partitionKey": "/id",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000
+        },
+        {
+          "label": "S1 · Exact `/id` and `/label` ⛔: \"/label\"",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Command bar New Graph / blade New graph"],
+            ["Database", "Create new · `ng06db1`"],
+            ["Graph id", "`ng06g1`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "Variants: `/id`, `/label`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Banner (not under the field) \"/id and /label as partition keys are not allowed for graph.\" No database or graph `PUT`",
+          "databaseMode": "new",
+          "databaseId": "ng06db1",
+          "graphId": "ng06g1",
+          "partitionKey": "/label",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000
+        },
+        {
+          "label": "S2 · Other letter case ⛔ (F1): \"/ID\"",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng06db2`"],
+            ["Graph id", "`ng06g2`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "Variants: `/ID`, `/Id`, `/Label`, `/LABEL`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Same banner, no `PUT`. The old panel lets these through",
+          "databaseMode": "new",
+          "databaseId": "ng06db2",
+          "graphId": "ng06g2",
+          "partitionKey": "/ID",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000
+        },
+        {
+          "label": "S2 · Other letter case ⛔ (F1): \"/Id\"",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng06db2`"],
+            ["Graph id", "`ng06g2`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "Variants: `/ID`, `/Id`, `/Label`, `/LABEL`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Same banner, no `PUT`. The old panel lets these through",
+          "databaseMode": "new",
+          "databaseId": "ng06db2",
+          "graphId": "ng06g2",
+          "partitionKey": "/Id",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000
+        },
+        {
+          "label": "S2 · Other letter case ⛔ (F1): \"/Label\"",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng06db2`"],
+            ["Graph id", "`ng06g2`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "Variants: `/ID`, `/Id`, `/Label`, `/LABEL`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Same banner, no `PUT`. The old panel lets these through",
+          "databaseMode": "new",
+          "databaseId": "ng06db2",
+          "graphId": "ng06g2",
+          "partitionKey": "/Label",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000
+        },
+        {
+          "label": "S2 · Other letter case ⛔ (F1): \"/LABEL\"",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng06db2`"],
+            ["Graph id", "`ng06g2`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "Variants: `/ID`, `/Id`, `/Label`, `/LABEL`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Same banner, no `PUT`. The old panel lets these through",
+          "databaseMode": "new",
+          "databaseId": "ng06db2",
+          "graphId": "ng06g2",
+          "partitionKey": "/LABEL",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000
+        },
+        {
+          "label": "S3 · Surrounding spaces ⛔ (F1): \"/id \"",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng06db3`"],
+            ["Graph id", "`ng06g3`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "Variants: `/id ` (trailing space), ` /label` (type `/label`, then a leading space)"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Same banner, no `PUT`. The old panel sends `/id ` trimmed to `/id`",
+          "databaseMode": "new",
+          "databaseId": "ng06db3",
+          "graphId": "ng06g3",
+          "partitionKey": "/id ",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000
+        },
+        {
+          "label": "S3 · Surrounding spaces ⛔ (F1): \" /label\"",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng06db3`"],
+            ["Graph id", "`ng06g3`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "Variants: `/id ` (trailing space), ` /label` (type `/label`, then a leading space)"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Same banner, no `PUT`. The old panel sends `/id ` trimmed to `/id`",
+          "databaseMode": "new",
+          "databaseId": "ng06db3",
+          "graphId": "ng06g3",
+          "partitionKey": " /label",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000
+        },
+        {
+          "label": "S4 · Auto-prefixed `id` ⛔",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng06db4",
+          "graphId": "ng06g4",
+          "partitionKey": "/id",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "steps": "K1: clear the partition key and type id; the field shows /id.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng06db4`"],
+            ["Graph id", "`ng06g4`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "Type `id` → the field shows `/id`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Same banner, no `PUT` (the old panel blocks it too)"
+        },
+        {
+          "label": "S5 · Old panel lets `/ID` through: \"/ID\"",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "serviceDependent": true,
+          "notSimulated": "Old panel only (flag off). The playground's new form blocks these keys (F1); run the column in Data Explorer.",
+          "fields": [
+            ["Hosts · Account · Session", "E · G1 · Old panel"],
+            ["Opened from", "Command bar New Graph (flag off)"],
+            ["Database", "Create new · `ng06db5`"],
+            ["Graph id", "`ng06g5`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "Variants: `/ID`, `/Label`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "The request goes out. Record the ARM answer for each (rejected, or accepted as another property?). Delete what was created",
+          "databaseMode": "new",
+          "databaseId": "ng06db5",
+          "graphId": "ng06g5",
+          "partitionKey": "/ID",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000
+        },
+        {
+          "label": "S5 · Old panel lets `/ID` through: \"/Label\"",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "serviceDependent": true,
+          "notSimulated": "Old panel only (flag off). The playground's new form blocks these keys (F1); run the column in Data Explorer.",
+          "fields": [
+            ["Hosts · Account · Session", "E · G1 · Old panel"],
+            ["Opened from", "Command bar New Graph (flag off)"],
+            ["Database", "Create new · `ng06db5`"],
+            ["Graph id", "`ng06g5`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "Variants: `/ID`, `/Label`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "The request goes out. Record the ARM answer for each (rejected, or accepted as another property?). Delete what was created",
+          "databaseMode": "new",
+          "databaseId": "ng06db5",
+          "graphId": "ng06g5",
+          "partitionKey": "/Label",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000
+        }
+      ]
+    },
+    {
+      "id": "NG-07",
+      "title": "Partition keys that only look reserved",
+      "section": "New Graph",
+      "group": "Field group: Partition key",
+      "account": "G1",
+      "hosts": "both",
+      "expected": "Not blocked; created with `paths` `[\"/identity\"]`",
+      "variants": [
+        {
+          "label": "S1 · `/identity` ✅",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng07db1",
+          "graphId": "ng07g1",
+          "partitionKey": "/identity",
+          "throughputMode": "manual",
+          "throughputValue": 400,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Command bar New Graph / blade New graph"],
+            ["Database", "Create new · `ng07db1`"],
+            ["Graph id", "`ng07g1`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/identity`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Manual · 400"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Not blocked; created with `paths` `[\"/identity\"]`"
+        },
+        {
+          "label": "S2 · `/labels` ✅",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng07db2",
+          "graphId": "ng07g2",
+          "partitionKey": "/labels",
+          "throughputMode": "manual",
+          "throughputValue": 400,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng07db2`"],
+            ["Graph id", "`ng07g2`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/labels`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Manual · 400"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Not blocked; created with `paths` `[\"/labels\"]`"
+        },
+        {
+          "label": "S3 · Nested `/id/x` (GR18)",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng07db3",
+          "graphId": "ng07g3",
+          "partitionKey": "/id/x",
+          "throughputMode": "manual",
+          "throughputValue": 400,
+          "serviceDependent": true,
+          "mockNote": "The mock accepts any partition key path.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng07db3`"],
+            ["Graph id", "`ng07g3`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/id/x`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Manual · 400"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Not blocked by the reserved-key rule. Then see NG-08 (composite hint); record what the browser and the service do"
+        }
+      ]
+    },
+    {
+      "id": "NG-08",
+      "title": "Composite-key hint (G3 kept, K2, GR15) [SG5] [SG6]",
+      "section": "New Graph",
+      "group": "Field group: Partition key",
+      "account": "G1",
+      "hosts": "both",
+      "expected": "Native tooltip \"May not use composite partition key\" (English, not localized). In DevTools the `<input>` has `pattern=\"^/[^/]*\"` and that `title`. Cancel",
+      "variants": [
+        {
+          "label": "S1 · Hover tooltip → Cancel",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng08db1",
+          "graphId": "ng08g1",
+          "partitionKey": "",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "steps": "Rest the mouse on the partition key input, then Cancel.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Command bar New Graph / blade New graph"],
+            ["Database", "Create new · `ng08db1`"],
+            ["Graph id", "`ng08g1`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "Rest the mouse on the input"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Native tooltip \"May not use composite partition key\" (English, not localized). In DevTools the `<input>` has `pattern=\"^/[^/]*\"` and that `title`. Cancel"
+        },
+        {
+          "label": "S2 · Composite `/a/b`",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng08db2",
+          "graphId": "ng08g2",
+          "partitionKey": "/a/b",
+          "throughputMode": "manual",
+          "throughputValue": 400,
+          "serviceDependent": true,
+          "steps": "The playground runs in your browser, so the native pattern check behaves as in the hosts. Record what you see.",
+          "mockNote": "If the browser lets it through, the mock accepts /a/b.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng08db2`"],
+            ["Graph id", "`ng08g2`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/a/b`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Manual · 400"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Either the browser shows its own bubble with \"May not use composite partition key\" and nothing is sent (pattern applied), or no bubble appears and the graph `PUT` goes out with `paths` `[\"/a/b\"]` and the service decides (pattern ignored, the expected case for `v`-flag browsers). Record which, per browser, and the service answer"
+        },
+        {
+          "label": "S3 · Same in the old panel (parity)",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng08db3",
+          "graphId": "ng08g3",
+          "partitionKey": "/a/b",
+          "throughputMode": "manual",
+          "throughputValue": 400,
+          "notSimulated": "Old panel only (flag off); run the column in Data Explorer.",
+          "fields": [
+            ["Hosts · Account · Session", "E · G1 · Old panel"],
+            ["Opened from", "Command bar New Graph (flag off)"],
+            ["Database", "Create new · `ng08db3`"],
+            ["Graph id", "`ng08g3`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/a/b`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Manual · 400"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Record the same per browser; S2 and S3 must match"
+        },
+        {
+          "label": "S4 · Single segment ✅",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng08db4",
+          "graphId": "ng08g4",
+          "partitionKey": "/a",
+          "throughputMode": "manual",
+          "throughputValue": 400,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Command bar New Graph / blade New graph"],
+            ["Database", "Create new · `ng08db4`"],
+            ["Graph id", "`ng08g4`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/a`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Manual · 400"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Created with `paths` `[\"/a\"]`"
+        }
+      ]
+    },
+    {
+      "id": "NG-09",
+      "title": "Free-tier indexing radio (K6)",
+      "section": "New Graph",
+      "group": "Field group: Indexing (free tier only, G3)",
+      "account": "G3",
+      "hosts": "both",
+      "expected": "Created with the default indexing policy and `{\"autoscaleSettings\":{\"maxThroughput\":1000}}`",
+      "variants": [
+        {
+          "label": "S1 · Create new: no radio ✅",
+          "hosts": "both",
+          "account": "G3",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng09db1",
+          "graphId": "ng09g1",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 1000,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G3 · E / P"],
+            ["Opened from", "Command bar New Graph / blade New graph"],
+            ["Database", "Create new · `ng09db1`"],
+            ["Graph id", "`ng09g1`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 1000 (free-tier default)"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Created with the default indexing policy and `{\"autoscaleSettings\":{\"maxThroughput\":1000}}`"
+        },
+        {
+          "label": "S2 · Shared database, Automatic ✅",
+          "hosts": "both",
+          "account": "G3",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "existing",
+          "databaseId": "ftSharedDb",
+          "graphId": "ng09g2",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "dedicated": false,
+          "enableIndexing": true,
+          "seed": [
+            {
+              "id": "ftSharedDb",
+              "throughput": 400
+            }
+          ],
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G3 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Use existing · `ftSharedDb`"],
+            ["Graph id", "`ng09g2`"],
+            ["Indexing", "Shown (\"Indexing\": Automatic / Off) · Automatic (default)"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "☐ (unchecked)"],
+            ["Graph throughput", "_hidden_ (shared)"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Created with the default indexing policy and `options` `{}`; `az … throughput show` → NotFound"
+        },
+        {
+          "label": "S3 · Shared database, Off ✅ (K6)",
+          "hosts": "both",
+          "account": "G3",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "existing",
+          "databaseId": "ftSharedDb",
+          "graphId": "ng09g3",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "dedicated": false,
+          "enableIndexing": false,
+          "seed": [
+            {
+              "id": "ftSharedDb",
+              "throughput": 400
+            }
+          ],
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G3 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Use existing · `ftSharedDb`"],
+            ["Graph id", "`ng09g3`"],
+            [
+              "Indexing",
+              "Off (info \"Indexing will be turned off. Recommended if you don't need to run queries or only have key value operations.\")"
+            ],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "☐"],
+            ["Graph throughput", "_hidden_"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Created with the Off policy (`includedPaths: []`, `excludedPaths: [{\"path\":\"/*\"}]`); `az cosmosdb gremlin graph show` shows it. Unlike Mongo, Gremlin sends it"
+        }
+      ]
+    },
+    {
+      "id": "NG-10",
+      "title": "Shared database with and without dedicated throughput",
+      "section": "New Graph",
+      "group": "Field group: Dedicated throughput (existing shared database)",
+      "account": "G1",
+      "hosts": "both",
+      "expected": "ARM: graph `options` `{}`. E-CS: the `POST …/colls` has no throughput header. `az … throughput show` → NotFound (shares the database's 400)",
+      "variants": [
+        {
+          "label": "S1 · No dedicated throughput ✅",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "existing",
+          "databaseId": "sharedDb",
+          "graphId": "ng10g1",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "dedicated": false,
+          "steps": "Also run it with the Explorer session E-CS.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P, E-CS · G1 · E / P / E-CS"],
+            ["Opened from", "Command bar New Graph / blade New graph"],
+            ["Database", "Use existing · `sharedDb`"],
+            ["Graph id", "`ng10g1`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "☐ \"Provision dedicated throughput for this graph\""],
+            ["Graph throughput", "_hidden_"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "ARM: graph `options` `{}`. E-CS: the `POST …/colls` has no throughput header. `az … throughput show` → NotFound (shares the database's 400)"
+        },
+        {
+          "label": "S2 · Dedicated autoscale ✅",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "existing",
+          "databaseId": "sharedDb",
+          "graphId": "ng10g2",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "dedicated": true,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Use existing · `sharedDb`"],
+            ["Graph id", "`ng10g2`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "☑"],
+            ["Graph throughput", "Autoscale · 4000 (appears after ticking)"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "`options` `{\"autoscaleSettings\":{\"maxThroughput\":4000}}`. Record whether `az … throughput show` reports a dedicated 4000 offer"
+        },
+        {
+          "label": "S3 · Dedicated manual ✅ (Explorer from the tree)",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "existing",
+          "databaseId": "sharedDb",
+          "graphId": "ng10g3",
+          "partitionKey": "/pk",
+          "throughputMode": "manual",
+          "throughputValue": 400,
+          "dedicated": true,
+          "openFromDatabase": "sharedDb",
+          "fields": [
+            ["Hosts · Account · Session", "E only · G1 · E"],
+            ["Opened from", "Tree → `sharedDb` `…` → New Graph"],
+            ["Database", "Use existing · `sharedDb` (preset)"],
+            ["Graph id", "`ng10g3`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "☑"],
+            ["Graph throughput", "Manual · 400"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "`options` `{\"throughput\":400}`; dedicated 400"
+        }
+      ]
+    },
+    {
+      "id": "NG-11",
+      "title": "Throughput values",
+      "section": "New Graph",
+      "group": "Field group: Graph throughput",
+      "account": "G1",
+      "hosts": "both",
+      "expected": "`options` `{\"throughput\":400}`; created",
+      "variants": [
+        {
+          "label": "S1 · Manual 400 ✅",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng11db1",
+          "graphId": "ng11g1",
+          "partitionKey": "/pk",
+          "throughputMode": "manual",
+          "throughputValue": 400,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Command bar New Graph / blade New graph"],
+            ["Database", "Create new · `ng11db1`"],
+            ["Graph id", "`ng11g1`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Manual · 400 (header \"Graph throughput (400 - unlimited RU/s)\")"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "`options` `{\"throughput\":400}`; created"
+        },
+        {
+          "label": "S2 · Manual below the minimum ⛔",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng11db2",
+          "graphId": "ng11g2",
+          "partitionKey": "/pk",
+          "throughputMode": "manual",
+          "throughputValue": 350,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng11db2`"],
+            ["Graph id", "`ng11g2`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Manual · 350"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Under the throughput: \"Throughput must be at least 400 RU/s\". No `PUT`"
+        },
+        {
+          "label": "S3 · Manual off-step ⛔",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng11db3",
+          "graphId": "ng11g3",
+          "partitionKey": "/pk",
+          "throughputMode": "manual",
+          "throughputValue": 450,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng11db3`"],
+            ["Graph id", "`ng11g3`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Manual · 450"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "\"Throughput must be a multiple of 100\". No `PUT`"
+        },
+        {
+          "label": "S4 · Autoscale off-step ⛔",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng11db4",
+          "graphId": "ng11g4",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 1500,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng11db4`"],
+            ["Graph id", "`ng11g4`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 1500"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "\"Autoscale max RU/s must be a multiple of 1000 and at least 1000\". No `PUT`"
+        },
+        {
+          "label": "S5 · No 10,000 limit for graphs → Cancel",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng11db5",
+          "graphId": "ng11g5",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 20000,
+          "steps": "Check that there is no 10,000 limit, then Cancel.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng11db5`"],
+            ["Graph id", "`ng11g5`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 20000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "No \"Unsharded collections support up to 10,000 RUs\" message (a graph is always partitioned); OK stays enabled. Cancel"
+        }
+      ]
+    },
+    {
+      "id": "NG-12",
+      "title": "Cost acknowledgement and validation order (P10)",
+      "section": "New Graph",
+      "group": "Field group: Graph throughput",
+      "account": "G1",
+      "hosts": "both",
+      "expected": "Banner \"Please acknowledge the estimated monthly spend.\" No `PUT`. Cancel",
+      "variants": [
+        {
+          "label": "S1 · Autoscale above 100,000 ⛔",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng12db1",
+          "graphId": "ng12g1",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 200000,
+          "costAcknowledged": false,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Command bar New Graph / blade New graph"],
+            ["Database", "Create new · `ng12db1`"],
+            ["Graph id", "`ng12g1`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 200000"],
+            [
+              "Cost acknowledgement",
+              "Shown (\"I acknowledge the estimated $… - $… monthly cost for the throughput above.\") · ☐"
+            ]
+          ],
+          "expected": "Banner \"Please acknowledge the estimated monthly spend.\" No `PUT`. Cancel"
+        },
+        {
+          "label": "S2 · Manual above 100,000 ⛔",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng12db2",
+          "graphId": "ng12g2",
+          "partitionKey": "/pk",
+          "throughputMode": "manual",
+          "throughputValue": 200000,
+          "costAcknowledged": false,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng12db2`"],
+            ["Graph id", "`ng12g2`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Manual · 200000"],
+            [
+              "Cost acknowledgement",
+              "Shown (\"I acknowledge the estimated $… daily cost for the throughput above.\") · ☐"
+            ]
+          ],
+          "expected": "Banner \"Please acknowledge the estimated daily spend.\" No `PUT`. Cancel"
+        },
+        {
+          "label": "S3 · Exactly 100,000",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng12db3",
+          "graphId": "ng12g3",
+          "partitionKey": "/pk",
+          "throughputMode": "manual",
+          "throughputValue": 100000,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng12db3`"],
+            ["Graph id", "`ng12g3`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Manual · 100000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "No acknowledgement checkbox. Cancel"
+        },
+        {
+          "label": "S4 · Acknowledgement persistence",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng12db4",
+          "graphId": "ng12g4",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 200000,
+          "costAcknowledged": true,
+          "steps": "Prefilled at 200000 with the box ticked. Change to 300000, then switch to Manual and back to Autoscale.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng12db4`"],
+            ["Graph id", "`ng12g4`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 200000, then 300000, then switch to Manual and back to Autoscale"],
+            ["Cost acknowledgement", "☑ at 200000"]
+          ],
+          "expected": "Still ticked after 300000; cleared by the mode switch (the value resets to 400, then to 4000). Cancel"
+        },
+        {
+          "label": "S5 · Order: cost before the reserved key ⛔",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng12db5",
+          "graphId": "ng12g5",
+          "partitionKey": "/id",
+          "throughputMode": "autoscale",
+          "throughputValue": 200000,
+          "costAcknowledged": false,
+          "steps": "OK with the box unticked; then tick it and press OK again.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng12db5`"],
+            ["Graph id", "`ng12g5`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/id`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 200000"],
+            ["Cost acknowledgement", "☐, OK; then ☑, OK"]
+          ],
+          "expected": "First OK: the monthly-spend banner. After ticking: \"/id and /label as partition keys are not allowed for graph.\" No `PUT`. Cancel"
+        }
+      ]
+    },
+    {
+      "id": "NG-13",
+      "title": "Account throughput limit (G4: 3,000 of 4,000 RU/s used)",
+      "section": "New Graph",
+      "group": "Field group: Graph throughput",
+      "account": "G4",
+      "hosts": "both",
+      "expected": "Under the throughput, without pressing OK: \"Your account is currently configured with a total throughput limit of 4000 RU/s. This update isn't possible because it would increase the total throughput to 7000 RU/s. Change total throughput limit in cost management.\" OK is disabled",
+      "variants": [
+        {
+          "label": "S1 · Default autoscale over the limit ⛔",
+          "hosts": "both",
+          "account": "G4",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng13db1",
+          "graphId": "ng13g1",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G4 · E / P"],
+            ["Opened from", "Command bar New Graph / blade New graph"],
+            ["Database", "Create new · `ng13db1`"],
+            ["Graph id", "`ng13g1`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000 (default)"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Under the throughput, without pressing OK: \"Your account is currently configured with a total throughput limit of 4000 RU/s. This update isn't possible because it would increase the total throughput to 7000 RU/s. Change total throughput limit in cost management.\" OK is disabled"
+        },
+        {
+          "label": "S2 · Exactly at the limit ✅",
+          "hosts": "both",
+          "account": "G4",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng13db2",
+          "graphId": "ng13g2",
+          "partitionKey": "/pk",
+          "throughputMode": "manual",
+          "throughputValue": 1000,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G4 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng13db2`"],
+            ["Graph id", "`ng13g2`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Manual · 1000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "No message; created with `{\"throughput\":1000}`. Delete it afterwards so G4 stays at 3,000"
+        },
+        {
+          "label": "S3 · Just over the limit ⛔",
+          "hosts": "both",
+          "account": "G4",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng13db3",
+          "graphId": "ng13g3",
+          "partitionKey": "/pk",
+          "throughputMode": "manual",
+          "throughputValue": 1100,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G4 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng13db3`"],
+            ["Graph id", "`ng13g3`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Manual · 1100"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "The limit message with \"… total throughput to 4100 RU/s\"; OK disabled"
+        }
+      ]
+    },
+    {
+      "id": "NG-14",
+      "title": "Serverless and default throughput",
+      "section": "New Graph",
+      "group": "Field group: Graph throughput",
+      "account": "G2",
+      "hosts": "both",
+      "expected": "Graph `options` `{}`; created",
+      "variants": [
+        {
+          "label": "S1 · Serverless: no throughput ✅",
+          "hosts": "both",
+          "account": "G2",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng14db1",
+          "graphId": "ng14g1",
+          "partitionKey": "/pk",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G2 · E / P"],
+            ["Opened from", "Command bar New Graph / blade New graph"],
+            ["Database", "Create new · `ng14db1`"],
+            ["Graph id", "`ng14g1`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "_hidden_ (no section at all)"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Graph `options` `{}`; created"
+        },
+        {
+          "label": "S2 · ⚠ Serverless over a connection string (K11)",
+          "hosts": "explorer",
+          "account": "G2",
+          "session": "E-CS",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng14db2-cs",
+          "graphId": "ng14g2",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "serviceDependent": true,
+          "mockNote": "The mock rejects throughput on a serverless account with 400 (one possible service outcome).",
+          "fields": [
+            ["Hosts · Account · Session", "E only · G2 · E-CS"],
+            ["Opened from", "Command bar New Graph"],
+            ["Database", "Create new · `ng14db2-cs`"],
+            ["Graph id", "`ng14g2`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Shown (K11) · Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "The SDK `POST …/colls` carries the autoscale header on a serverless account. Record the service answer (same as the old panel)"
+        },
+        {
+          "label": "S3 · Production workload → Cancel",
+          "hosts": "both",
+          "account": "G5",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng14db3",
+          "graphId": "ng14g3",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 10000,
+          "workloadType": "Production",
+          "steps": "Check the default, then Cancel.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G5 (`Production`) · E / P"],
+            ["Opened from", "Command bar New Graph / blade New graph"],
+            ["Database", "Create new · `ng14db3`"],
+            ["Graph id", "`ng14g3`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 10000 (default)"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Default 10000 shown. Cancel"
+        },
+        {
+          "label": "S4 · Development/Testing workload → Cancel",
+          "hosts": "both",
+          "account": "G5",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng14db4",
+          "graphId": "ng14g4",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 1000,
+          "workloadType": "Development/Testing",
+          "steps": "Check the default, then Cancel.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G5 re-tagged `Development/Testing` · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng14db4`"],
+            ["Graph id", "`ng14g4`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 1000 (default)"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Default 1000 shown. Cancel"
+        },
+        {
+          "label": "S5 · Free tier, first resource → Cancel (G3 empty)",
+          "hosts": "both",
+          "account": "G3",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng14db5",
+          "graphId": "ng14g5",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 1000,
+          "steps": "Check the default and the hint, then type 2000, then Cancel.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G3 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng14db5`"],
+            ["Graph id", "`ng14g5`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 1000 (default), then type 2000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "At 2000 the hint \"The first 1000 RU/s in this account are free. Billing will apply to any throughput beyond 1000 RU/s.\" Cancel"
+        }
+      ]
+    },
+    {
+      "id": "NG-15",
+      "title": "Hidden features (F3) → Cancel",
+      "section": "New Graph",
+      "group": "Field group: Form layout and banners",
+      "account": "G1",
+      "hosts": "both",
+      "expected": "No Advanced section (F3), no unique keys, no analytical store, no hierarchical \"Add hierarchical partition key\", no large-partition-key checkbox, no vector or full-text fields. Cancel",
+      "variants": [
+        {
+          "label": "S1 · New form",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng15db1",
+          "graphId": "ng15g1",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "steps": "Check the form, then Cancel.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Command bar New Graph / blade New graph"],
+            ["Database", "Create new · `ng15db1`"],
+            ["Graph id", "`ng15g1`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "No Advanced section (F3), no unique keys, no analytical store, no hierarchical \"Add hierarchical partition key\", no large-partition-key checkbox, no vector or full-text fields. Cancel"
+        },
+        {
+          "label": "S2 · Old panel comparison",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng15db2",
+          "graphId": "ng15g2",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "notSimulated": "Old panel only (flag off); run the column in Data Explorer.",
+          "fields": [
+            ["Hosts · Account · Session", "E · G1 · Old panel"],
+            ["Opened from", "Command bar New Graph (flag off)"],
+            ["Database", "Create new · `ng15db2`"],
+            ["Graph id", "`ng15g2`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "An expandable Advanced header with nothing inside (the difference F3 removes). Cancel"
+        }
+      ]
+    },
+    {
+      "id": "NG-16",
+      "title": "Free-tier banner and partial success",
+      "section": "New Graph",
+      "group": "Field group: Form layout and banners",
+      "account": "G3",
+      "hosts": "both",
+      "expected": "Blue banner \"With free tier, you'll get the first 1000 RU/s and 25 GB of storage in this account for free. Billing will apply if you provision more than 1000 RU/s of manual throughput, or if the graph scales beyond 1000 RU/s with autoscale. Learn more\". Cancel",
+      "variants": [
+        {
+          "label": "S1 · Free tier, first resource → Cancel",
+          "hosts": "both",
+          "account": "G3",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng16db1",
+          "graphId": "ng16g1",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 1000,
+          "steps": "Check the banner, then Cancel.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G3 (no databases) · E / P"],
+            ["Opened from", "Command bar New Graph / blade New graph"],
+            ["Database", "Create new · `ng16db1`"],
+            ["Graph id", "`ng16g1`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 1000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Blue banner \"With free tier, you'll get the first 1000 RU/s and 25 GB of storage in this account for free. Billing will apply if you provision more than 1000 RU/s of manual throughput, or if the graph scales beyond 1000 RU/s with autoscale. Learn more\". Cancel"
+        },
+        {
+          "label": "S2 · Free tier after a resource exists → Cancel",
+          "hosts": "both",
+          "account": "G3",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng16db2",
+          "graphId": "ng16g2",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 1000,
+          "seed": [
+            {
+              "id": "ftSharedDb",
+              "throughput": 400
+            }
+          ],
+          "steps": "Check the banner, then Cancel.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G3 with `ftSharedDb` · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng16db2`"],
+            ["Graph id", "`ng16g2`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 1000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Blue banner \"Your account currently has at least 1 database or graph with provisioned RU/s. Billing will apply to this graph if the total RU/s in your account exceeds 1000 RU/s. Learn more\". Cancel"
+        },
+        {
+          "label": "S3 · Partial success: database created, graph failed (I8)",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng16db3",
+          "graphId": "g",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "graphIdRepeat": 256,
+          "serviceDependent": true,
+          "steps": "OK with the 256-character id; after the failure, replace the graph id with ng16g3 and press OK again.",
+          "mockNote": "The mock rejects ids longer than 255 characters with 400 (an assumption).",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng16db3`"],
+            ["Graph id", "The 256-character id (§0.4); after the failure, replace it with `ng16g3`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_ (first try); _hidden_ after the switch (`ng16db3` has no throughput)"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "First OK: the database `PUT` succeeds, the graph `PUT` fails; banner \"Database ng16db3 was created, but creating graph ggg… failed: …\". The form switches to Use existing with `ng16db3` selected. Second OK (with `ng16g3`): only `GET …/graphs/ng16g3` and the graph `PUT`; created. Record the service error text"
+        }
+      ]
+    },
+    {
+      "id": "NG-17",
+      "title": "Session routes (Explorer only)",
+      "section": "New Graph",
+      "group": "Field group: Session routes and submit",
+      "account": "G1",
+      "hosts": "explorer",
+      "expected": "`GET /proxy/dbs/ng17db1-cs` (404), `POST /proxy/dbs` `{\"id\":\"ng17db1-cs\"}`, then `POST /proxy/dbs/ng17db1-cs/colls` with body `id`, `partitionKey`, `indexingPolicy` only (no `fullTextPolicy`, F5) and `x-ms-offer-throughput: 400`; package header on the writes; no ARM call. Record that the graph accepts Gremlin traffic (Data Explorer → open the graph, run `g.addV('p').property('pk','1')`)",
+      "variants": [
+        {
+          "label": "S1 · Connection string, new database ✅ (F5)",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E-CS",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng17db1-cs",
+          "graphId": "ng17g1",
+          "partitionKey": "/pk",
+          "throughputMode": "manual",
+          "throughputValue": 400,
+          "fields": [
+            ["Hosts · Account · Session", "E only · G1 · E-CS"],
+            ["Opened from", "Command bar New Graph"],
+            ["Database", "Create new · `ng17db1-cs`"],
+            ["Graph id", "`ng17g1`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Manual · 400"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "`GET /proxy/dbs/ng17db1-cs` (404), `POST /proxy/dbs` `{\"id\":\"ng17db1-cs\"}`, then `POST /proxy/dbs/ng17db1-cs/colls` with body `id`, `partitionKey`, `indexingPolicy` only (no `fullTextPolicy`, F5) and `x-ms-offer-throughput: 400`; package header on the writes; no ARM call. Record that the graph accepts Gremlin traffic (Data Explorer → open the graph, run `g.addV('p').property('pk','1')`)"
+        },
+        {
+          "label": "S2 · Connection string, duplicate graph (I15)",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E-CS",
+          "workflow": "create-graph",
+          "databaseMode": "existing",
+          "databaseId": "plainDb",
+          "graphId": "plainGraph",
+          "partitionKey": "/pk",
+          "throughputMode": "manual",
+          "throughputValue": 400,
+          "openFromDatabase": "plainDb",
+          "fields": [
+            ["Hosts · Account · Session", "E only · G1 · E-CS"],
+            ["Opened from", "Tree → `plainDb` `…` → New Graph"],
+            ["Database", "Use existing · `plainDb` (preset)"],
+            ["Graph id", "`plainGraph`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Manual · 400"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "No pre-check; the `POST …/colls` returns 409; banner \"Create graph failed: graph with id plainGraph already exists\". Record the raw 409 text in the response"
+        },
+        {
+          "label": "S3 · SDK operations, existing database ✅",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E-SDK",
+          "workflow": "create-graph",
+          "databaseMode": "existing",
+          "databaseId": "plainDb",
+          "graphId": "ng17g3-sdk",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "openFromDatabase": "plainDb",
+          "fields": [
+            ["Hosts · Account · Session", "E only · G1 · E-SDK"],
+            ["Opened from", "Tree → `plainDb` `…` → New Graph"],
+            ["Database", "Use existing · `plainDb` (preset)"],
+            ["Graph id", "`ng17g3-sdk`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "`POST /proxy/dbs/plainDb/colls` with the autoscale header; no ARM `PUT`; created"
+        },
+        {
+          "label": "S4 · Data-plane RBAC refused ⛔ (I5)",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E-SDK-RBAC",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng17db4",
+          "graphId": "ng17g4",
+          "partitionKey": "/pk",
+          "throughputMode": "autoscale",
+          "throughputValue": 4000,
+          "fields": [
+            ["Hosts · Account · Session", "E only · G1 · E-SDK-RBAC"],
+            ["Opened from", "Command bar New Graph"],
+            ["Database", "Create new · `ng17db4`"],
+            ["Graph id", "`ng17g4`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Autoscale · 4000"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Banner \"Creating databases or graphs is not supported with Microsoft Entra ID data-plane authorization. …\". No `POST` on `dbs`. Reads (the database list) still work"
+        }
+      ]
+    },
+    {
+      "id": "NG-18",
+      "title": "Submit behaviour",
+      "section": "New Graph",
+      "group": "Field group: Session routes and submit",
+      "account": "G1",
+      "hosts": "both",
+      "expected": "One database `PUT` and one graph `PUT`; OK is disabled while it runs and a spinner shows",
+      "variants": [
+        {
+          "label": "S1 · Double-click OK ✅",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng18db1",
+          "graphId": "ng18g1",
+          "partitionKey": "/pk",
+          "throughputMode": "manual",
+          "throughputValue": 400,
+          "steps": "Double-click OK (pick 1500 ms latency to make it easier).",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Command bar New Graph / blade New graph"],
+            ["Database", "Create new · `ng18db1`"],
+            ["Graph id", "`ng18g1`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Manual · 400"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "One database `PUT` and one graph `PUT`; OK is disabled while it runs and a spinner shows"
+        },
+        {
+          "label": "S2 · Cancel",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng18db2",
+          "graphId": "ng18g2",
+          "partitionKey": "/pk",
+          "throughputMode": "manual",
+          "throughputValue": 400,
+          "steps": "Press Cancel.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Same"],
+            ["Database", "Create new · `ng18db2`"],
+            ["Graph id", "`ng18g2`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Manual · 400"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Cancel closes the panel / pane; nothing is sent; Portal shows no message"
+        },
+        {
+          "label": "S3 · Close the panel while creating",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "ng18db3",
+          "graphId": "ng18g3",
+          "partitionKey": "/pk",
+          "throughputMode": "manual",
+          "throughputValue": 400,
+          "notSimulated": "Closing Data Explorer's panel. Closest in the playground: pick 1500 ms latency, press OK, then switch the workflow to unmount the form.",
+          "fields": [
+            ["Hosts · Account · Session", "E only · G1 · E"],
+            ["Opened from", "Command bar New Graph"],
+            ["Database", "Create new · `ng18db3`"],
+            ["Graph id", "`ng18g3`"],
+            ["Indexing", "_hidden_"],
+            ["Partition key", "`/pk`"],
+            ["Dedicated throughput", "_hidden_"],
+            ["Graph throughput", "Manual · 400"],
+            ["Cost acknowledgement", "_hidden_"]
+          ],
+          "expected": "Press OK, then close the panel (×) right away. The request is aborted or completes; no error appears afterwards. Record whether `ng18db3` / `ng18g3` exist"
+        }
+      ]
+    },
+    {
+      "id": "DG-01",
+      "title": "Confirmation and routes",
+      "section": "Delete Graph",
+      "group": "Field group: Confirmation",
+      "account": "G1",
+      "hosts": "both",
+      "expected": "First OK: \"Input id delG9 does not match the selected delG1\"; nothing deleted. Second OK: `DELETE …/graphs/delG1`; console \"Deleting container delG1\" → \"Successfully deleted container delG1\". E: the graph's tabs close and the tree refreshes. P: \"Graph delG1 was deleted from database delDb-p.\"",
+      "variants": [
+        {
+          "label": "S1 · Wrong id, then the id with spaces ✅",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "delete-graph",
+          "target": {
+            "databaseId": "delDb-e",
+            "graphId": "delG1"
+          },
+          "portalTarget": {
+            "databaseId": "delDb-p",
+            "graphId": "delG1"
+          },
+          "confirmation": "delG9",
+          "steps": "OK with delG9; then type delG1 with spaces around and press OK.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "E: tree → `delDb-e` › `delG1` `…` → Delete Graph. P: blade → Delete graph"],
+            ["Database", "E: preset `delDb-e`. P: picker → `delDb-p`"],
+            ["Graph", "E: preset `delG1`. P: picker → `delG1`"],
+            [
+              "Confirmation input",
+              "`delG9`, OK; then `delG1` (spaces around), OK. Textbox \"Confirm by typing the graph id\"; copyable \"Graph Id:\" shows `delG1`"
+            ],
+            ["Feedback", "_hidden_ (other graphs exist)"]
+          ],
+          "expected": "First OK: \"Input id delG9 does not match the selected delG1\"; nothing deleted. Second OK: `DELETE …/graphs/delG1`; console \"Deleting container delG1\" → \"Successfully deleted container delG1\". E: the graph's tabs close and the tree refreshes. P: \"Graph delG1 was deleted from database delDb-p.\""
+        },
+        {
+          "label": "S2 · Graph already deleted (D9)",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "delete-graph",
+          "target": {
+            "databaseId": "delDb2-e",
+            "graphId": "delG3"
+          },
+          "portalTarget": {
+            "databaseId": "delDb2-p",
+            "graphId": "delG3"
+          },
+          "confirmation": "delG3",
+          "steps": "Before OK: press Delete elsewhere next to delG3 in the inspector (the az step).",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "E: tree → `delDb2-e` › `delG3` → Delete Graph. P: blade → Delete graph"],
+            ["Database", "E: preset `delDb2-e`. P: picker → `delDb2-p`"],
+            ["Graph", "`delG3`. Before OK: `az cosmosdb gremlin graph delete … -d delDb2-… -n delG3 --yes`"],
+            ["Confirmation input", "`delG3`"],
+            ["Feedback", "_hidden_"]
+          ],
+          "expected": "The 404 counts as success: E: console \"Graph delG3 was already deleted\" and the panel closes. P: \"Graph delG3 in database delDb2-p was already deleted.\""
+        },
+        {
+          "label": "S3 · Connection string (SDK) ✅",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E-CS",
+          "workflow": "delete-graph",
+          "target": {
+            "databaseId": "delDb-cs",
+            "graphId": "delG1"
+          },
+          "confirmation": "delG1",
+          "fields": [
+            ["Hosts · Account · Session", "E only · G1 · E-CS"],
+            ["Opened from", "Tree → `delDb-cs` › `delG1` → Delete Graph"],
+            ["Database", "Preset `delDb-cs`"],
+            ["Graph", "Preset `delG1`"],
+            ["Confirmation input", "`delG1`"],
+            ["Feedback", "_hidden_"]
+          ],
+          "expected": "SDK `DELETE /proxy/dbs/delDb-cs/colls/delG1` with the package header; no ARM call; deleted"
+        },
+        {
+          "label": "S4 · Data-plane RBAC refused ⛔ (D3)",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E-SDK-RBAC",
+          "workflow": "delete-graph",
+          "target": {
+            "databaseId": "delDb-e",
+            "graphId": "delG2"
+          },
+          "fields": [
+            ["Hosts · Account · Session", "E only · G1 · E-SDK-RBAC"],
+            ["Opened from", "Tree → `delDb-e` › `delG2` → Delete Graph"],
+            ["Database", "Preset `delDb-e`"],
+            ["Graph", "Preset `delG2`"],
+            ["Confirmation input", "—"],
+            ["Feedback", "_hidden_"]
+          ],
+          "expected": "Banner \"Deleting databases or graphs is not supported with Microsoft Entra ID data-plane authorization. …\"; OK disabled; no `DELETE`"
+        }
+      ]
+    },
+    {
+      "id": "DG-02",
+      "title": "Portal pickers (Portal only)",
+      "section": "Delete Graph",
+      "group": "Field group: Confirmation",
+      "account": "G1",
+      "hosts": "portal",
+      "expected": "The graph picker reloads for the new database and loses its selection. Cancel",
+      "variants": [
+        {
+          "label": "S1 · Pickers reset when the database changes → Cancel",
+          "hosts": "portal",
+          "account": "G1",
+          "session": "E",
+          "workflow": "delete-graph",
+          "steps": "Pick delDb-p, then delG2; then change the database to plainDb. Then Cancel.",
+          "fields": [
+            ["Hosts · Account · Session", "P only · G1 · P"],
+            ["Opened from", "Blade → Delete graph"],
+            ["Database", "Picker \"Select a database\" → `delDb-p`, then `plainDb`"],
+            ["Graph", "Picker \"Select a graph\" → `delG2`; after the database change it reloads and is empty again"],
+            ["Confirmation input", "Hidden until a graph is picked"],
+            ["Feedback", "_hidden_"]
+          ],
+          "expected": "The graph picker reloads for the new database and loses its selection. Cancel"
+        },
+        {
+          "label": "S2 · Database without graphs → Cancel",
+          "hosts": "portal",
+          "account": "G1",
+          "session": "E",
+          "workflow": "delete-graph",
+          "steps": "Pick emptyDb. Then Cancel.",
+          "fields": [
+            ["Hosts · Account · Session", "P only · G1 · P"],
+            ["Opened from", "Blade → Delete graph"],
+            ["Database", "Picker → `emptyDb`"],
+            ["Graph", "The picker shows \"There are no graphs in this database.\""],
+            ["Confirmation input", "_hidden_"],
+            ["Feedback", "_hidden_"]
+          ],
+          "expected": "Nothing to delete. Cancel closes the pane"
+        }
+      ]
+    },
+    {
+      "id": "DG-03",
+      "title": "Feedback box and open tabs",
+      "section": "Delete Graph",
+      "group": "Field group: Feedback and tabs",
+      "account": "G7",
+      "hosts": "both",
+      "expected": "Deleted. The feedback is traced as `DeleteFeedback` with `apiType` 4 (Graph) (P: an `ActionModifier.Mark` trace)",
+      "variants": [
+        {
+          "label": "S1 · Last graph of the account shows the feedback box ✅",
+          "hosts": "both",
+          "account": "G7",
+          "session": "E",
+          "workflow": "delete-graph",
+          "target": {
+            "databaseId": "fbDb",
+            "graphId": "fbG1"
+          },
+          "portalTarget": {
+            "databaseId": "fbDb",
+            "graphId": "fbG1"
+          },
+          "confirmation": "fbG1",
+          "feedback": "manual test DG-03",
+          "fields": [
+            ["Hosts · Account · Session", "E or P (once) · G7 · E / P"],
+            ["Opened from", "E: tree → `fbDb` › `fbG1` → Delete Graph. P: blade → Delete graph → `fbDb` / `fbG1`"],
+            ["Database", "`fbDb`"],
+            ["Graph", "`fbG1`"],
+            ["Confirmation input", "`fbG1`"],
+            [
+              "Feedback",
+              "Shown: \"Help us improve Azure Cosmos DB!\" / \"What is the reason why you are deleting this graph?\" → `manual test DG-03`"
+            ]
+          ],
+          "expected": "Deleted. The feedback is traced as `DeleteFeedback` with `apiType` 4 (Graph) (P: an `ActionModifier.Mark` trace)"
+        },
+        {
+          "label": "S2 · Open Graph tab closes (Explorer only)",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E",
+          "workflow": "delete-graph",
+          "target": {
+            "databaseId": "delDb-e",
+            "graphId": "delG2"
+          },
+          "confirmation": "delG2",
+          "notSimulated": "Explorer's Graph tabs: the playground has no tabs to close.",
+          "fields": [
+            ["Hosts · Account · Session", "E only · G1 · E"],
+            ["Opened from", "Open `delDb-e` › `delG2` → Graph (the Graph tab), then tree → `delG2` `…` → Delete Graph"],
+            ["Database", "Preset `delDb-e`"],
+            ["Graph", "Preset `delG2`"],
+            ["Confirmation input", "`delG2`"],
+            ["Feedback", "_hidden_"]
+          ],
+          "expected": "Deleted; the Graph tab for `delG2` closes; the tree no longer shows it"
+        }
+      ]
+    },
+    {
+      "id": "DD-01",
+      "title": "Confirmation and routes",
+      "section": "Delete Database",
+      "group": "Field group: Confirmation",
+      "account": "G1",
+      "hosts": "both",
+      "expected": "First OK: `Input Database name \"wrongDb\" does not match the selected Database \"delDb-e\"`; nothing deleted. Second OK: `DELETE …/gremlinDatabases/delDb-e`; console \"Deleting database delDb-e\" → \"Successfully deleted database delDb-e\". E: its tabs close and the tree refreshes. P: \"Database delDb-p was deleted.\"",
+      "variants": [
+        {
+          "label": "S1 · Wrong id, then the id with spaces ✅",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "delete-database",
+          "target": {
+            "databaseId": "delDb-e"
+          },
+          "portalTarget": {
+            "databaseId": "delDb-p"
+          },
+          "confirmation": "wrongDb",
+          "steps": "OK with wrongDb; then type the database id with spaces around and press OK.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "E: tree → `delDb-e` `…` → Delete Database. P: blade → Delete database"],
+            ["Database", "E: preset `delDb-e`. P: picker → `delDb-p`"],
+            [
+              "Confirmation input",
+              "`wrongDb`, OK; then the id with spaces around, OK. Textbox \"Confirm by typing the Database id (name)\""
+            ],
+            ["Feedback", "_hidden_ (other databases exist)"]
+          ],
+          "expected": "First OK: `Input Database name \"wrongDb\" does not match the selected Database \"delDb-e\"`; nothing deleted. Second OK: `DELETE …/gremlinDatabases/delDb-e`; console \"Deleting database delDb-e\" → \"Successfully deleted database delDb-e\". E: its tabs close and the tree refreshes. P: \"Database delDb-p was deleted.\""
+        },
+        {
+          "label": "S2 · Database already deleted (D9)",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "delete-database",
+          "target": {
+            "databaseId": "delDb2-e"
+          },
+          "portalTarget": {
+            "databaseId": "delDb2-p"
+          },
+          "confirmation": "delDb2-e",
+          "portalConfirmation": "delDb2-p",
+          "steps": "Before OK: press Delete elsewhere next to the database in the inspector (the az step).",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "E: tree → `delDb2-e` → Delete Database. P: blade → Delete database"],
+            [
+              "Database",
+              "E: preset `delDb2-e`. P: picker → `delDb2-p`. Before OK: `az cosmosdb gremlin database delete … --yes`"
+            ],
+            ["Confirmation input", "`delDb2-e` / `delDb2-p`"],
+            ["Feedback", "_hidden_"]
+          ],
+          "expected": "\"Database … was already deleted\"; the panel closes as a success"
+        },
+        {
+          "label": "S3 · Connection string (SDK) ✅",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E-CS",
+          "workflow": "delete-database",
+          "target": {
+            "databaseId": "delDb-cs"
+          },
+          "confirmation": "delDb-cs",
+          "fields": [
+            ["Hosts · Account · Session", "E only · G1 · E-CS"],
+            ["Opened from", "Tree → `delDb-cs` → Delete Database"],
+            ["Database", "Preset `delDb-cs`"],
+            ["Confirmation input", "`delDb-cs`"],
+            ["Feedback", "_hidden_"]
+          ],
+          "expected": "SDK `DELETE /proxy/dbs/delDb-cs` with the package header; no ARM call; deleted"
+        },
+        {
+          "label": "S4 · Portal: account without databases (after DD-02)",
+          "hosts": "portal",
+          "account": "G7",
+          "session": "E",
+          "workflow": "delete-database",
+          "emptyAccount": true,
+          "fields": [
+            ["Hosts · Account · Session", "P only · G7 (empty) · P"],
+            ["Opened from", "Blade → Delete database"],
+            ["Database", "Picker shows \"There are no databases in this account.\""],
+            ["Confirmation input", "_hidden_"],
+            ["Feedback", "_hidden_"]
+          ],
+          "expected": "Nothing to delete. Cancel"
+        }
+      ]
+    },
+    {
+      "id": "DD-02",
+      "title": "Feedback box and open tabs",
+      "section": "Delete Database",
+      "group": "Field group: Feedback and tabs",
+      "account": "G7",
+      "hosts": "both",
+      "expected": "Deleted; feedback traced with `apiType` 4",
+      "variants": [
+        {
+          "label": "S1 · Only database, with a graph ✅",
+          "hosts": "both",
+          "account": "G7",
+          "session": "E",
+          "workflow": "delete-database",
+          "target": {
+            "databaseId": "fbDb"
+          },
+          "portalTarget": {
+            "databaseId": "fbDb"
+          },
+          "confirmation": "fbDb",
+          "feedback": "manual test DD-02",
+          "steps": "The playground starts with fbDb.fbG1, so the re-create step is not needed.",
+          "fields": [
+            ["Hosts · Account · Session", "E or P (once) · G7 · E / P"],
+            ["Opened from", "E: tree → `fbDb` → Delete Database. P: blade → Delete database → `fbDb`"],
+            [
+              "Database",
+              "`fbDb`. Before: DG-03 deleted `fbG1`, so re-create it: `az cosmosdb gremlin graph create … -d fbDb -n fbG1 -p /pk --throughput 400`"
+            ],
+            ["Confirmation input", "`fbDb`"],
+            [
+              "Feedback",
+              "Shown (only database, and it has a graph): \"What is the reason why you are deleting this Database?\" → `manual test DD-02`"
+            ]
+          ],
+          "expected": "Deleted; feedback traced with `apiType` 4"
+        },
+        {
+          "label": "S2 · Only database but empty: no feedback box ✅",
+          "hosts": "both",
+          "account": "G7",
+          "session": "E",
+          "workflow": "delete-database",
+          "emptyAccount": true,
+          "seed": [
+            {
+              "id": "fbDb2"
+            }
+          ],
+          "target": {
+            "databaseId": "fbDb2"
+          },
+          "portalTarget": {
+            "databaseId": "fbDb2"
+          },
+          "confirmation": "fbDb2",
+          "fields": [
+            ["Hosts · Account · Session", "E or P (once) · G7 · E / P"],
+            ["Opened from", "Tree / blade → Delete database"],
+            [
+              "Database",
+              "`fbDb2`. Before: `az cosmosdb gremlin database create … -n fbDb2` (no throughput, no graphs)"
+            ],
+            ["Confirmation input", "`fbDb2`"],
+            ["Feedback", "_hidden_ (no graphs and no throughput)"]
+          ],
+          "expected": "Deleted without a feedback box. G7 is now empty (DD-01 S4)"
+        },
+        {
+          "label": "S3 · Open Graph tabs close (Explorer only)",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E",
+          "workflow": "delete-database",
+          "target": {
+            "databaseId": "plainDb"
+          },
+          "confirmation": "plainDb",
+          "notSimulated": "Explorer's Graph tabs: the playground has no tabs to close.",
+          "fields": [
+            ["Hosts · Account · Session", "E only · G1 · E"],
+            ["Opened from", "Open the Graph tab of `plainDb` › `ng02g2`, then tree → `plainDb` `…` → Delete Database"],
+            ["Database", "Preset `plainDb`"],
+            ["Confirmation input", "`plainDb`"],
+            ["Feedback", "_hidden_"]
+          ],
+          "expected": "Deleted; every tab of `plainDb`'s graphs closes. Run it last, after §6 (ER-01 and ER-02 use `plainDb`)"
+        }
+      ]
+    },
+    {
+      "id": "ER-01",
+      "title": "Reader (U1, ARM 403)",
+      "section": "Permissions and errors",
+      "group": "Field group: Feedback and tabs",
+      "account": "G1",
+      "hosts": "both",
+      "expected": "The `PUT` returns 403; red banner with the ARM message (`AuthorizationFailed …`); the panel stays open; no \"Forbidden\" dialog (as today)",
+      "variants": [
+        {
+          "label": "S1 · New Database",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-database",
+          "databaseId": "er01db",
+          "failWrites": true,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 as U1 · E / P"],
+            ["Opened from", "Sidebar New Database / blade New database"],
+            ["Fields", "Database id `er01db`"]
+          ],
+          "expected": "The `PUT` returns 403; red banner with the ARM message (`AuthorizationFailed …`); the panel stays open; no \"Forbidden\" dialog (as today)"
+        },
+        {
+          "label": "S2 · New Graph",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "existing",
+          "databaseId": "plainDb",
+          "graphId": "er01g",
+          "partitionKey": "/pk",
+          "throughputMode": "manual",
+          "throughputValue": 400,
+          "failWrites": true,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 as U1 · E / P"],
+            ["Opened from", "Command bar New Graph / blade New graph"],
+            ["Fields", "Use existing `plainDb` · Graph id `er01g` · Partition key `/pk` · Manual 400"]
+          ],
+          "expected": "Reads work; the graph `PUT` returns 403; readable banner; no partial success"
+        },
+        {
+          "label": "S3 · Delete Graph",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "delete-graph",
+          "target": {
+            "databaseId": "delDb-e",
+            "graphId": "delG2"
+          },
+          "portalTarget": {
+            "databaseId": "delDb-p",
+            "graphId": "delG2"
+          },
+          "confirmation": "delG2",
+          "failWrites": true,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 as U1 · E / P"],
+            ["Opened from", "Tree → `delDb-e` › `delG2` / blade → Delete graph"],
+            ["Fields", "Database `delDb-e` / `delDb-p` · Graph `delG2` · Confirmation `delG2`"]
+          ],
+          "expected": "Banner \"You do not have permission to delete this graph. Deleting databases and graphs requires Azure Resource Manager access (for example, the DocumentDB Account Contributor or Cosmos DB Operator role). …\"; nothing deleted"
+        },
+        {
+          "label": "S4 · Delete Database",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "delete-database",
+          "target": {
+            "databaseId": "emptyDb"
+          },
+          "portalTarget": {
+            "databaseId": "emptyDb"
+          },
+          "confirmation": "emptyDb",
+          "failWrites": true,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 as U1 · E / P"],
+            ["Opened from", "Tree → `emptyDb` / blade → Delete database"],
+            ["Fields", "Database `emptyDb` · Confirmation `emptyDb`"]
+          ],
+          "expected": "\"You do not have permission to delete this database. …\"; nothing deleted"
+        }
+      ]
+    },
+    {
+      "id": "ER-02",
+      "title": "Read-only key (RK, E-CS, SDK 403)",
+      "section": "Permissions and errors",
+      "group": "Field group: Feedback and tabs",
+      "account": "G1",
+      "hosts": "explorer",
+      "expected": "`POST /proxy/dbs` returns 403; readable banner; nothing created",
+      "variants": [
+        {
+          "label": "S1 · New Database",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E-CS",
+          "workflow": "create-database",
+          "databaseId": "er02db-cs",
+          "failWrites": true,
+          "serviceDependent": true,
+          "mockNote": "The mock answers every SDK write with 403.",
+          "fields": [
+            ["Hosts · Account · Session", "E only · G1 · E-CS with RK"],
+            ["Opened from", "Sidebar New Database"],
+            ["Fields", "Database id `er02db-cs`"]
+          ],
+          "expected": "`POST /proxy/dbs` returns 403; readable banner; nothing created"
+        },
+        {
+          "label": "S2 · New Graph",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E-CS",
+          "workflow": "create-graph",
+          "databaseMode": "existing",
+          "databaseId": "plainDb",
+          "graphId": "er02g-cs",
+          "partitionKey": "/pk",
+          "throughputMode": "manual",
+          "throughputValue": 400,
+          "openFromDatabase": "plainDb",
+          "failWrites": true,
+          "serviceDependent": true,
+          "mockNote": "The mock answers every SDK write with 403.",
+          "fields": [
+            ["Hosts · Account · Session", "E only · G1 · E-CS with RK"],
+            ["Opened from", "Tree → `plainDb` → New Graph"],
+            ["Fields", "Use existing `plainDb` · Graph id `er02g-cs` · Partition key `/pk` · Manual 400"]
+          ],
+          "expected": "`POST …/colls` returns 403; readable banner"
+        },
+        {
+          "label": "S3 · Delete Graph",
+          "hosts": "explorer",
+          "account": "G1",
+          "session": "E-CS",
+          "workflow": "delete-graph",
+          "target": {
+            "databaseId": "delDb-cs",
+            "graphId": "delG2"
+          },
+          "confirmation": "delG2",
+          "failWrites": true,
+          "fields": [
+            ["Hosts · Account · Session", "E only · G1 · E-CS with RK"],
+            ["Opened from", "Tree → `delDb-cs` › `delG2` → Delete Graph"],
+            ["Fields", "Confirmation `delG2`"]
+          ],
+          "expected": "Banner \"You do not have permission to delete this graph. Deleting with account keys requires a read-write key, and key-based metadata writes may be disabled on this account (disableKeyBasedMetadataWriteAccess or disableLocalAuth). …\"; nothing deleted"
+        }
+      ]
+    },
+    {
+      "id": "ER-03",
+      "title": "Load failures",
+      "section": "Permissions and errors",
+      "group": "Field group: Feedback and tabs",
+      "account": "G1",
+      "hosts": "both",
+      "expected": "The spinner \"Loading\" ends with a red banner (network error); OK disabled; nothing hangs",
+      "variants": [
+        {
+          "label": "S1 · Offline while the form loads",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "",
+          "graphId": "",
+          "partitionKey": "",
+          "failReads": true,
+          "steps": "The form loads with reads failing (Offline). Then S2: untick Simulate read 403 and press Reload form data.",
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "DevTools → Network → Offline, then New Graph / blade New graph"],
+            ["Fields", "—"]
+          ],
+          "expected": "The spinner \"Loading\" ends with a red banner (network error); OK disabled; nothing hangs"
+        },
+        {
+          "label": "S2 · Recover",
+          "hosts": "both",
+          "account": "G1",
+          "session": "E",
+          "workflow": "create-graph",
+          "databaseMode": "new",
+          "databaseId": "er03db",
+          "graphId": "er03g",
+          "partitionKey": "/pk",
+          "throughputMode": "manual",
+          "throughputValue": 400,
+          "fields": [
+            ["Hosts · Account · Session", "E, P · G1 · E / P"],
+            ["Opened from", "Back Online; close and reopen the form"],
+            ["Fields", "Create new `er03db` · Graph id `er03g` · `/pk` · Manual 400"]
+          ],
+          "expected": "The form loads and creates normally"
+        }
+      ]
+    }
+  ]
+}

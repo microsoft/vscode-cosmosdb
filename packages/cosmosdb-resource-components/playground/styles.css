@@ -1,0 +1,175 @@
+body {
+    margin: 0;
+    font-family: 'Segoe UI', sans-serif;
+}
+
+.playground {
+    max-width: 1600px;
+    margin: auto;
+    padding: 24px;
+    color: #242424;
+    background: #f5f5f5;
+    min-height: 100vh;
+    box-sizing: border-box;
+}
+
+h1 {
+    font-size: 26px;
+}
+h2 {
+    font-size: 18px;
+}
+
+.mock-badge {
+    background: #fff1cc;
+    color: #634400;
+    padding: 5px 10px;
+    border: 1px solid #d6b656;
+    border-radius: 4px;
+    font-weight: 600;
+}
+
+.controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    align-items: end;
+    margin: 20px 0;
+}
+
+.controls label {
+    display: grid;
+    gap: 6px;
+    max-width: 100%;
+}
+.controls select {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    max-width: 100%;
+    min-height: 34px;
+    padding: 4px;
+}
+.controls .checkbox {
+    display: flex;
+    align-items: center;
+    min-height: 34px;
+}
+.scenario-select {
+    flex: 1;
+    min-width: 260px;
+}
+
+.playground button {
+    cursor: pointer;
+}
+
+.playground button:disabled {
+    cursor: default;
+}
+.controls > button,
+.form-preview > button {
+    padding: 8px 14px;
+}
+.expectations {
+    padding: 12px 20px;
+    border-left: 4px solid #0078d4;
+    background: white;
+}
+.workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr);
+    gap: 24px;
+}
+.form-preview,
+aside {
+    background: white;
+    padding: 20px;
+    min-width: 0;
+}
+.form-preview {
+    align-self: start;
+}
+aside {
+    max-height: 1000px;
+    overflow: auto;
+}
+.inventory {
+    overflow-wrap: anywhere;
+    padding-left: 20px;
+}
+details {
+    margin: 12px 0;
+}
+summary {
+    cursor: pointer;
+}
+pre {
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: #f5f5f5;
+    padding: 12px;
+    font-size: 12px;
+}
+.success {
+    color: #107c10;
+}
+.error {
+    color: #a4262c;
+    padding: 12px;
+    border: 1px solid;
+}
+
+@media (max-width: 900px) {
+    .workspace {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .playground {
+        padding: 12px;
+    }
+}
+
+.api-nav {
+    display: flex;
+    gap: 16px;
+    padding: 8px 24px;
+    background: #242424;
+    font-family: 'Segoe UI', sans-serif;
+}
+.api-nav a {
+    color: #f5f5f5;
+    text-decoration: none;
+    padding: 4px 8px;
+    border-radius: 4px;
+}
+.api-nav a[aria-current='page'] {
+    background: #0078d4;
+}
+.expected {
+    white-space: pre-line;
+}
+.card-column {
+    border-collapse: collapse;
+    font-size: 13px;
+    margin: 8px 0;
+}
+.card-column th,
+.card-column td {
+    border: 1px solid #e0e0e0;
+    padding: 4px 8px;
+    text-align: left;
+    vertical-align: top;
+}
+.card-column th {
+    font-weight: 600;
+    white-space: nowrap;
+}
+.playground button.link {
+    border: none;
+    background: none;
+    color: #0f6cbd;
+    padding: 0;
+    font-size: 12px;
+    text-decoration: underline;
+}

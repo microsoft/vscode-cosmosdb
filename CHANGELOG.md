@@ -1,10 +1,30 @@
 # Change Log
 
+## 0.39.5 (Preview)
+
+### Added
+
+- Added **Connection Diagnostics** for Azure Cosmos DB accounts, Query Editor connections, and emulators. Diagnostics report control-plane and data-plane checks separately, provide inline guidance and actions, offer **Sign in** to retry when Microsoft Entra authentication needs user interaction, and can export reports without identifiers, endpoints, credentials, or query text. ([#3623](https://github.com/microsoft/vscode-cosmosdb/pull/3623), [#3653](https://github.com/microsoft/vscode-cosmosdb/pull/3653))
+- Added **Account Overview** advisories with optional cost estimates, and distinguished incomplete metrics evidence from clean results. ([#3566](https://github.com/microsoft/vscode-cosmosdb/pull/3566), [#3567](https://github.com/microsoft/vscode-cosmosdb/pull/3567), [#3638](https://github.com/microsoft/vscode-cosmosdb/pull/3638))
+- Added a **Data Modeler** option when creating a database or container. ([#3630](https://github.com/microsoft/vscode-cosmosdb/pull/3630))
+
+### Fixed
+
+- Fixed **Data Modeler** container renaming for screen readers by using a validated VS Code input box instead of an inline field inside the heading. ([#3641](https://github.com/microsoft/vscode-cosmosdb/pull/3641))
+- Fixed the `cosmosDB.shell.path` setting to be read only from user or remote settings; workspace settings are ignored, even in trusted workspaces. ([#3647](https://github.com/microsoft/vscode-cosmosdb/pull/3647))
+- Fixed partition key recommendations to treat nested paths as single fields. ([#3654](https://github.com/microsoft/vscode-cosmosdb/pull/3654))
+
+### Changed
+
+- Made the migration workflow source-agnostic, including document-oriented sources and schema-only projects, with TTL preservation, migration readiness checks, reuse of remembered decisions, and task-specific guidance loading. ([#3547](https://github.com/microsoft/vscode-cosmosdb/pull/3547), [#3615](https://github.com/microsoft/vscode-cosmosdb/pull/3615), [#3640](https://github.com/microsoft/vscode-cosmosdb/pull/3640), [#3644](https://github.com/microsoft/vscode-cosmosdb/pull/3644), [#3645](https://github.com/microsoft/vscode-cosmosdb/pull/3645), [#3656](https://github.com/microsoft/vscode-cosmosdb/pull/3656))
+- Added migration skill evaluations and completed the Oxlint migration.
+- Updated localization.
+- Updated dependencies.
+
 ## 0.39.4 (Preview)
 
 ### Fixed
 
-- Improved **Connection Diagnostics** screen-reader labels for check results and durations, removed unnecessary action groups, and added **Sign in** to retry diagnostics when Microsoft Entra authentication needs user interaction.
 - Fixed extension activation failures in VS Code Server environments, including Dev Containers, SSH, and WSL, when the extension-host launcher path does not exist on disk. ([#3625](https://github.com/microsoft/vscode-cosmosdb/issues/3625))
 - Fixed query execution and document loading failures when a system-assigned managed identity credential has a null client ID, including when that credential is only a fallback. ([#3612](https://github.com/microsoft/vscode-cosmosdb/issues/3612))
 - Fixed stale **Data Modeler** workload search announcements for screen readers after editing the search text or clearing filters. ([#3590](https://github.com/microsoft/vscode-cosmosdb/issues/3590))

@@ -1353,7 +1353,7 @@
   "No index metrics available": "使用可能なインデックス メトリックがありません",
   "No language models available. Please ensure you have access to Copilot.": "使用可能な言語モデルがありません。Copilot にアクセスできることを確認してください。",
   "No matching resources found.": "一致するリソースが見つかりません。",
-  "No maximum reduction is available under this model. Review workload placement; do not lower below the service minimum.": "このモデルでは最大削減量を算出できません。ワークロードの配置を確認し、サービスの最小値を下回らないようにしてください。",
+  "No maximum reduction is available under this model. Review workload placement; do not lower below the service minimum.": "このモデルでは自動スケーリングの最大値を削減できません。ワークロードの配置を確認し、サービスの最小値を下回らないようにしてください。",
   "No Microsoft Entra token could be acquired without prompting. Sign in or check the configured managed identity, then re-run diagnostics.": "プロンプトを表示せずに取得できる Microsoft Entra トークンはありませんでした。サインインするか構成済みのマネージド ID をチェックしてから、診断を再実行してください。",
   "No open Query Editor is connected to database \"{0}\" / container \"{1}\".": "開いているクエリ エディターは、いずれもデータベース \"{0}\" / コンテナー \"{1}\" には接続されていません。",
   "No open Query Editor is connected to database \"{0}\" / container \"{1}\". Call cosmosdb_listOpenConnections to see the available editors.": "開いているクエリ エディターは、いずれもデータベース \"{0}\" / コンテナー \"{1}\" には接続されていません。使用可能なエディターを表示するには、cosmosdb_listOpenConnections を呼び出してください。",

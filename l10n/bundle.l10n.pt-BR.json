@@ -610,7 +610,7 @@
   "Could not update saved emulator storage.": "Não foi possível atualizar o armazenamento salvo do emulador.",
   "Could not verify Cosmos DB data-plane access.": "Não foi possível verificar o acesso ao plano de dados do Cosmos DB.",
   "Could not verify query access to the selected container.": "Não foi possível verificar o acesso de consulta ao contêiner selecionado.",
-  "Could not verify read access. Retry, and check Azure sign-in or service availability if this persists.": "Não foi possível verificar o acesso de leitura. Tente novamente e marcar Azure a entrada ou a disponibilidade do serviço se isso persistir.",
+  "Could not verify read access. Retry, and check Azure sign-in or service availability if this persists.": "Não foi possível verificar o acesso de leitura. Tente novamente e, se o problema persistir, verifique sua entrada no Azure ou a disponibilidade do serviço.",
   "Coverage is partial; investigate the observed region first.": "A cobertura é parcial; investigue primeiro a região observada.",
   "Create a brand new document in the container from a separate editor tab.": "Crie um documento totalmente novo no contêiner em uma guia separada do editor.",
   "Create a container in database {database}.": "Crie um contêiner no banco de dados {database}.",

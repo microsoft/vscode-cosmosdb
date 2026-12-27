@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { makeStyles, tokens } from '@fluentui/react-components';
+import { makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
 import * as l10n from '@vscode/l10n';
 import { isNil } from 'es-toolkit';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
@@ -42,6 +42,9 @@ const useStyles = makeStyles({
     emptyCell: {
         color: tokens.colorNeutralForeground4,
         fontStyle: 'italic',
+    },
+    deletedValue: {
+        textDecorationLine: 'line-through',
     },
 });
 
@@ -114,7 +117,7 @@ export const ResultTabViewTable = ({ headers, dataset }: ResultTabViewTableProps
 
     // Create columns from headers
     const columns = useMemo((): readonly Column<GridRow>[] => {
-        return headers.map((header): Column<GridRow> => {
+        return headers.map((header, columnIndex): Column<GridRow> => {
             return {
                 key: header,
                 name: header,
@@ -129,11 +132,21 @@ export const ResultTabViewTable = ({ headers, dataset }: ResultTabViewTableProps
                     const value = rowFieldGetter(row, field);
                     const className = isNil(value) || value === '{}' ? styles.emptyCell : undefined;
 
-                    return <span className={className}>{toStringUniversal(value)}</span>;
+                    const isDeleted = state.deletedRows.has(row.__id - 1);
+                    const deletedPrefix = isDeleted && columnIndex === 0 ? `${l10n.t('Deleted:')} ` : '';
+
+                    return (
+                        <>
+                            {deletedPrefix}
+                            <span className={mergeClasses(className, isDeleted && styles.deletedValue)}>
+                                {toStringUniversal(value)}
+                            </span>
+                        </>
+                    );
                 },
             };
         });
-    }, [headers, columnWidths, rowFieldGetter, styles.emptyCell]);
+    }, [headers, columnWidths, rowFieldGetter, state.deletedRows, styles.emptyCell, styles.deletedValue]);
 
     // Create rows from dataset without modifying original data
     const rows = useMemo((): readonly GridRow[] => {
@@ -147,6 +160,7 @@ export const ResultTabViewTable = ({ headers, dataset }: ResultTabViewTableProps
     const handleCellDoubleClick = useCallback(
         (args: { row: GridRow }) => {
             if (!state.isConnected || state.isChangingConnection || state.isExecuting || !state.isEditMode) return;
+            if (state.deletedRows.has(args.row.__id - 1)) return;
 
             globalThis.getSelection()?.removeAllRanges();
 
@@ -161,6 +175,7 @@ export const ResultTabViewTable = ({ headers, dataset }: ResultTabViewTableProps
             state.isExecuting,
             state.isEditMode,
             state.currentExecutionId,
+            state.deletedRows,
             rowFieldGetter,
             dispatcher,
         ],

@@ -17,27 +17,26 @@ export const DeleteItemButton = (props: ToolbarOverflowItemProps<HTMLButtonEleme
     const state = useQueryEditorState();
     const dispatcher = useQueryEditorDispatcher();
     const label = l10n.t('Delete item');
+    const selectedDocuments = useMemo(
+        () =>
+            getSelectedDocumentIds(state.selectedRows, state.currentQueryResult, state.partitionKey, state.deletedRows),
+        [state.selectedRows, state.currentQueryResult, state.partitionKey, state.deletedRows],
+    );
 
     const isEditDisabled =
         !state.isConnected ||
         state.isChangingConnection ||
         !state.isEditMode ||
-        state.selectedRows.length === 0 ||
+        selectedDocuments.length === 0 ||
         state.isExecuting;
 
-    const getSelectedDocuments = useCallback(
-        () => getSelectedDocumentIds(state.selectedRows, state.currentQueryResult, state.partitionKey),
-        [state],
-    );
-
     const deleteSelectedItem = useCallback(() => {
-        const selectedDocuments = getSelectedDocuments();
         if (selectedDocuments.length === 1) {
             void dispatcher.deleteDocument(selectedDocuments[0], state.currentExecutionId);
-        } else {
+        } else if (selectedDocuments.length > 1) {
             void dispatcher.deleteDocuments(selectedDocuments, state.currentExecutionId);
         }
-    }, [dispatcher, getSelectedDocuments, state.currentExecutionId]);
+    }, [dispatcher, selectedDocuments, state.currentExecutionId]);
 
     const deleteItemHotkeyTooltip = useMemo(() => getShortcutDisplay(ResultPanelHotkeys, 'DeleteItem'), []);
 

@@ -12,6 +12,7 @@ import { getShortcutDisplay, useCommandHotkey } from '../../../common/hotkeys';
 import { type ToolbarOverflowItemProps } from '../../../common/ToolbarOverflow/ToolbarOverflowItem';
 import { type QueryEditorHotkeyCommand, type QueryEditorHotkeyScope, ResultPanelHotkeys } from '../QueryEditorHotkeys';
 import { useQueryEditorDispatcher, useQueryEditorState } from '../state/QueryEditorContext';
+import { getExportRowSelection } from './getExportRowSelection';
 
 export const ExportButton = (props: ToolbarOverflowItemProps<HTMLButtonElement> & { selectedTab: string }) => {
     const state = useQueryEditorState();
@@ -28,7 +29,7 @@ export const ExportButton = (props: ToolbarOverflowItemProps<HTMLButtonElement> 
     const onSaveAsCSV = useCallback(async () => {
         const filename = `${state.dbName}_${state.containerName}_${state.currentQueryResult?.activityId ?? 'query'}`;
         if (selectedTab === 'result__tab') {
-            const selectedRows = hasSelection ? state.selectedRows : undefined;
+            const selectedRows = getExportRowSelection(state);
             return dispatcher.saveCSV(`${filename}_result`, state.currentQueryResult, state.partitionKey, selectedRows);
         }
 
@@ -37,13 +38,12 @@ export const ExportButton = (props: ToolbarOverflowItemProps<HTMLButtonElement> 
         }
 
         return Promise.resolve();
-    }, [dispatcher, state, selectedTab, hasSelection]);
+    }, [dispatcher, state, selectedTab]);
 
     const onSaveAsJSON = useCallback(async () => {
         const filename = `${state.dbName}_${state.containerName}_${state.currentQueryResult?.activityId ?? 'query'}`;
         if (selectedTab === 'result__tab') {
-            const selectedRows = hasSelection ? state.selectedRows : undefined;
-            const json = queryResultToJSON(state.currentQueryResult, selectedRows);
+            const json = queryResultToJSON(state.currentQueryResult, getExportRowSelection(state));
             return dispatcher.saveToFile(json, `${filename}_result`, 'json');
         }
 
@@ -53,7 +53,7 @@ export const ExportButton = (props: ToolbarOverflowItemProps<HTMLButtonElement> 
         }
 
         return Promise.resolve();
-    }, [dispatcher, state, selectedTab, hasSelection]);
+    }, [dispatcher, state, selectedTab]);
 
     const [exportHotkeyTooltip, exportHotkeyMenu] = useMemo(() => {
         const title = getShortcutDisplay(ResultPanelHotkeys, 'SaveToDisk');

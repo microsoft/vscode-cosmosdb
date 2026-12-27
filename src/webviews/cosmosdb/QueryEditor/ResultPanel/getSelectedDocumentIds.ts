@@ -25,9 +25,12 @@ export const getSelectedDocumentIds = (
     selectedRows: number[],
     queryResult: SerializedQueryResult | null,
     partitionKey: PartitionKeyDefinition | undefined,
+    deletedRows?: ReadonlySet<number>,
 ): CosmosDBRecordIdentifier[] =>
     selectedRows
         .map((rowIndex): CosmosDBRecordIdentifier | undefined => {
+            if (deletedRows?.has(rowIndex)) return undefined;
+
             const document = queryResult?.documents[rowIndex];
             if (document === undefined || document === null) {
                 return undefined;

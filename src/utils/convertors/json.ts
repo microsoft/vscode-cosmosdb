@@ -150,14 +150,8 @@ export const queryResultToJSON = (queryResult: SerializedQueryResult | null, sel
     }
 
     if (selection) {
-        const selectedDocs = queryResult.documents
-            .map((doc, index) => {
-                if (!selection.includes(index)) {
-                    return null;
-                }
-                return doc;
-            })
-            .filter((doc) => doc !== null);
+        const selectedRows = new Set(selection);
+        const selectedDocs = queryResult.documents.filter((_, index) => selectedRows.has(index));
 
         return JSON.stringify(selectedDocs, null, 4);
     }

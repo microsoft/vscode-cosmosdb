@@ -38,6 +38,11 @@ describe('queryResultToCsv', () => {
         expect(lines.slice(2)).toEqual(['"2"']);
     });
 
+    it('exports only the header for an explicit empty selection', async () => {
+        const result = makeResult({ query: 'SELECT c.id FROM c', documents: [{ id: '1' }] });
+        expect(await queryResultToCsv(result, undefined, [])).toBe('sep=,\n"id"\n');
+    });
+
     it('JSON-stringifies non-string values before escaping', async () => {
         const result = makeResult({ query: 'SELECT c.id, c.meta FROM c', documents: [{ id: '1', meta: { a: 1 } }] });
         const lines = (await queryResultToCsv(result)).split('\n');

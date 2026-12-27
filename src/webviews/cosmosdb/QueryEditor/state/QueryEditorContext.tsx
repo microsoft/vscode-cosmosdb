@@ -44,6 +44,7 @@ export const WithQueryEditorContext = ({ children }: { children: ReactNode }) =>
     const { dispatchToast } = useToastController(toasterId);
     const [state, dispatch] = useReducer(QueryEditorDispatch, { ...defaultState });
     const { announce } = useAnnounce();
+    const deletedCount = state.deletedDocumentIds.length;
 
     useEffect(() => {
         if (state.isChangingConnection) {
@@ -52,6 +53,12 @@ export const WithQueryEditorContext = ({ children }: { children: ReactNode }) =>
             });
         }
     }, [announce, state.isChangingConnection]);
+
+    useEffect(() => {
+        if (deletedCount > 0) {
+            announce(l10n.t('Documents deleted in this query result: {0}', deletedCount), { polite: true });
+        }
+    }, [announce, deletedCount]);
 
     // Use a ref so the central error subscriber can forward errors to the
     // provider once it's created (the provider is built below from

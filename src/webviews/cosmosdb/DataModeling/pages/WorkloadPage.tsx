@@ -71,27 +71,35 @@ const useStyles = makeStyles({
     },
     // Search and trait chips share one panel so they read as a single filter control.
     filterBar: {
-        display: 'flex',
+        display: 'grid',
+        gridTemplateColumns: 'auto minmax(0, 1fr) auto',
         alignItems: 'center',
-        flexWrap: 'wrap',
         columnGap: tokens.spacingHorizontalM,
         rowGap: tokens.spacingVerticalS,
         padding: `${tokens.spacingVerticalS} ${tokens.spacingHorizontalM}`,
         marginBottom: tokens.spacingVerticalL,
         borderRadius: tokens.borderRadiusLarge,
         ...shorthands.border('1px', 'solid', tokens.colorNeutralStroke2),
+        // Narrow: search and Clear all share the first row and the chips take the full row below.
+        '@media (max-width: 720px)': {
+            gridTemplateColumns: 'minmax(0, 1fr) auto',
+        },
     },
-    // Fixed so the box never resizes as chips are toggled or Clear all appears.
+    // Fixed width so the box never resizes as chips are toggled or Clear all appears; it only shrinks to fit its column.
     search: {
-        flex: '0 0 260px',
         width: '260px',
+        maxWidth: '100%',
+        minWidth: 0,
     },
     traits: {
         display: 'flex',
         alignItems: 'center',
         flexWrap: 'wrap',
-        flex: '1 1 0',
         minWidth: 0,
+        '@media (max-width: 720px)': {
+            gridColumn: '1 / -1',
+            gridRow: 2,
+        },
         rowGap: tokens.spacingVerticalXS,
         columnGap: tokens.spacingHorizontalS,
     },
@@ -121,6 +129,7 @@ const useStyles = makeStyles({
     chip: {
         position: 'relative',
         display: 'inline-flex',
+        flexShrink: 0,
         margin: 0,
         padding: 0,
         cursor: 'pointer',
@@ -128,6 +137,8 @@ const useStyles = makeStyles({
         borderRadius: tokens.borderRadiusCircular,
         ...shorthands.borderStyle('none'),
         ':hover': { filter: 'brightness(1.15)' },
+        // Keep the label on one line so narrow widths wrap whole chips instead of their text.
+        '& .fui-Badge': { whiteSpace: 'nowrap' },
         ...createFocusOutlineStyle({ style: { outlineRadius: tokens.borderRadiusCircular } }),
     },
     meta: {

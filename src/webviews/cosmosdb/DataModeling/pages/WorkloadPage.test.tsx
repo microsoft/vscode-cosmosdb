@@ -463,6 +463,14 @@ describe('WorkloadPage filter chips', () => {
         expect(screen.getByText('Clear all')).toHaveStyle({ visibility: 'hidden' });
     });
 
+    it('keeps each chip label on one line so narrow widths wrap whole chips instead of their text', () => {
+        render(<Workload />);
+        const chipElement = chip('Write-heavy');
+        const label = chipElement.querySelector('.fui-Badge')!;
+        expect(getComputedStyle(label).whiteSpace).toBe('nowrap');
+        expect(getComputedStyle(chipElement).flexShrink).toBe('0');
+    });
+
     it('renders an unselected chip exactly like the card badge, and a selected one as the filled badge', async () => {
         const user = userEvent.setup();
         render(<Workload />);

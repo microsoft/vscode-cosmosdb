@@ -94,6 +94,12 @@ export const useHotkeyScope = <Scope extends HotkeyScope, Command extends Hotkey
             );
 
             if (mapping) {
+                // With a text selection, let the native copy run so Ctrl+C copies what the user selected
+                // rather than the command's payload (e.g. the whole JSON document).
+                if (mapping.command === 'CopyToClipboard' && globalThis.getSelection()?.toString()) {
+                    return;
+                }
+
                 // The shortcut is "ours", so claim the event completely and stop here.
                 //
                 // - preventDefault(): suppress the browser/OS default. Without it, Alt-based combos
